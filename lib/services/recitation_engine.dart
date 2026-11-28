@@ -159,6 +159,10 @@ class RecitationEngine {
   }
 
   final List<int> _accumulatedTokens = [];
+  final Set<int> _activeAyahMatchedWords0 = <int>{};
+  final Set<int> _activeAyahFlaggedWords0 = <int>{};
+  int _activeAyahStateSurah = -1;
+  int _activeAyahStateAyah = -1;
   final List<Float32List> _preSpeechChunks = [];
   int _preSpeechSamplesCount = 0;
   int _trailingSilenceSamples = 0;
@@ -245,6 +249,20 @@ class RecitationEngine {
     await _handleNewTokens(tokens, isFlush: isFlush);
   }
 
+  void _clearActiveAyahWordState() {
+    _activeAyahMatchedWords0.clear();
+    _activeAyahFlaggedWords0.clear();
+    _activeAyahStateSurah = _currentSurah;
+    _activeAyahStateAyah = _expectedAyah;
+  }
+
+  void _syncActiveAyahWordState() {
+    if (_activeAyahStateSurah != _currentSurah ||
+        _activeAyahStateAyah != _expectedAyah) {
+      _clearActiveAyahWordState();
+    }
+  }
+
   void _cancelStaleBufferTimer() {
     _staleBufferTimer?.cancel();
     _staleBufferTimer = null;
@@ -268,7 +286,10 @@ class RecitationEngine {
       _accumulatedTokens.clear();
       _firstTokenInBufferTime = null;
       _trailingSilenceSamples = 0;
-      if (!_isSearchMode) {
+      // Only notify "buffer cleared / start verse again" if no words on the current
+      // verse have matched yet. When _activeAyahMatchedWords0 is non-empty, keep
+      // those matched words intact so the reciter can continue from where they left off!
+      if (!_isSearchMode && _activeAyahMatchedWords0.isEmpty) {
         _onEvent?.call(const RecitationBufferClearedEvent());
       }
     });
@@ -741,6 +762,7 @@ class RecitationEngine {
     _cancelStaleBufferTimer();
     _resetStreamingState();
     _accumulatedTokens.clear();
+    _clearActiveAyahWordState();
     _firstTokenInBufferTime = null;
     _resetVadAndNoiseCalibration(resetNoiseAndGain: true);
 
@@ -768,6 +790,7 @@ class RecitationEngine {
     _expectedAyah = ayah;
     _cancelStaleBufferTimer();
     _accumulatedTokens.clear();
+    _clearActiveAyahWordState();
     _firstTokenInBufferTime = null;
     _resetStreamingState();
     _resetVadAndNoiseCalibration(resetNoiseAndGain: false);
@@ -786,6 +809,7 @@ class RecitationEngine {
     _endAyah = endAyah;
     _cancelStaleBufferTimer();
     _accumulatedTokens.clear();
+    _clearActiveAyahWordState();
     _firstTokenInBufferTime = null;
     _resetStreamingState();
     _resetVadAndNoiseCalibration(resetNoiseAndGain: false);
@@ -1371,6 +1395,8 @@ class RecitationEngine {
       return;
     }
 
+    _syncActiveAyahWordState();
+
     // If user restarted from the first words of the expected verse after an incomplete attempt,
     // discard the abandoned prefix so the restart cannot fuse with old tokens.
     if (_accumulatedTokens.isNotEmpty) {
@@ -1386,8 +1412,10 @@ class RecitationEngine {
       }
     }
 
-    // Auto-clear off-passage noise/chatter if >= 7.5s elapsed with no prefix match on expected ayah
-    if (_accumulatedTokens.isNotEmpty && _firstTokenInBufferTime != null) {
+    // Auto-clear off-passage noise/chatter if >= 7.5s elapsed with no prefix or word progress on expected ayah
+    if (_accumulatedTokens.isNotEmpty &&
+        _firstTokenInBufferTime != null &&
+        _activeAyahMatchedWords0.isEmpty) {
       final elapsedMs = DateTime.now().difference(_firstTokenInBufferTime!).inMilliseconds;
       if (elapsedMs >= 7500 &&
           !_matcher!.hasPrefixProgress(
@@ -1410,6 +1438,56 @@ class RecitationEngine {
         currentExpectedAyah: _expectedAyah,
         partialTranscript: activeText,
       ));
+    }
+
+    final hadPriorWordProgress = _activeAyahMatchedWords0.isNotEmpty;
+    final expectedData = _matcher!.ayahsByKey['$_currentSurah:$_expectedAyah'];
+    final expectedTotalWords = expectedData?.words.length ?? 0;
+    final hadPriorLastWord = expectedTotalWords > 0 &&
+        _activeAyahMatchedWords0.contains(expectedTotalWords - 1);
+
+    if (!_isSearchMode && _accumulatedTokens.isNotEmpty) {
+      final wordProgress = _matcher!.evaluateLiveWordProgress(
+        surah: _currentSurah,
+        expectedAyah: _expectedAyah,
+        candidateTokens: _accumulatedTokens,
+        sensitivity: _sensitivity,
+        alreadyMatchedWords0: _activeAyahMatchedWords0,
+      );
+      if (wordProgress != null) {
+        for (final m in wordProgress.matchedIndices0) {
+          if (!_activeAyahMatchedWords0.contains(m)) {
+            _activeAyahFlaggedWords0.remove(m);
+          }
+          _activeAyahMatchedWords0.add(m);
+        }
+        for (final f in wordProgress.flaggedIndices0) {
+          if (!_activeAyahMatchedWords0.contains(f)) {
+            _activeAyahFlaggedWords0.add(f);
+          }
+        }
+        final mergedMatched = _activeAyahMatchedWords0.toList()..sort();
+        final mergedFlagged = _activeAyahFlaggedWords0.toList()..sort();
+        _onEvent?.call(RecitationWordProgressEvent(
+          surah: _currentSurah,
+          ayah: _expectedAyah,
+          wordIndex1Based: mergedMatched.isNotEmpty
+              ? mergedMatched.last + 1
+              : wordProgress.wordIndex1Based,
+          totalWords: wordProgress.totalWords,
+          matchedIndices0: mergedMatched,
+          flaggedIndices0: mergedFlagged,
+          partialTranscript: wordProgress.partialTranscript,
+        ));
+      }
+
+      if (_tryCompleteExpectedAyahFromWordState(
+        isFlush: isFlush,
+        hadPriorWordProgress: hadPriorWordProgress,
+        hadPriorLastWord: hadPriorLastWord,
+      )) {
+        return;
+      }
     }
 
     if (!isFlush) {
@@ -1449,18 +1527,35 @@ class RecitationEngine {
             confidence: match.confidence,
           ));
           _accumulatedTokens.clear();
+          _clearActiveAyahWordState();
           _firstTokenInBufferTime = null;
           break;
         }
 
         debugPrint('[RecitationEngine] REVEAL Wasl Matched Ayah ${match.detectedAyah} (conf: ${match.confidence.toStringAsFixed(2)})');
+        final mergedMatched = <int>{
+          ..._activeAyahMatchedWords0,
+          ...match.matchedWordIndices0,
+        }.toList()
+          ..sort();
+        final mergedFlagged = <int>{
+          ..._activeAyahFlaggedWords0,
+          ...match.flaggedWordIndices0,
+        }
+            .where((f) => !mergedMatched.contains(f))
+            .toList()
+          ..sort();
         _expectedAyah = math.max(_expectedAyah, match.detectedAyah + 1);
+        _clearActiveAyahWordState();
 
         _onEvent?.call(RecitationMatchedEvent(
           surah: match.surah,
           ayah: match.detectedAyah,
           confidence: match.confidence,
           text: match.decodedText,
+          matchedWordIndices0: mergedMatched,
+          flaggedWordIndices0: mergedFlagged,
+          totalWords: match.totalWords,
         ));
 
         if (match.tokensConsumed > 0 && trailingTokens >= 5) {
@@ -1503,18 +1598,35 @@ class RecitationEngine {
           confidence: match.confidence,
         ));
         _accumulatedTokens.clear();
+        _clearActiveAyahWordState();
         _firstTokenInBufferTime = null;
         break;
       }
 
       debugPrint('[RecitationEngine] REVEAL Matched Ayah ${match.detectedAyah} (conf: ${match.confidence.toStringAsFixed(2)})');
+      final mergedMatched = <int>{
+        ..._activeAyahMatchedWords0,
+        ...match.matchedWordIndices0,
+      }.toList()
+        ..sort();
+      final mergedFlagged = <int>{
+        ..._activeAyahFlaggedWords0,
+        ...match.flaggedWordIndices0,
+      }
+          .where((f) => !mergedMatched.contains(f))
+          .toList()
+        ..sort();
       _expectedAyah = math.max(_expectedAyah, match.detectedAyah + 1);
+      _clearActiveAyahWordState();
 
       _onEvent?.call(RecitationMatchedEvent(
         surah: match.surah,
         ayah: match.detectedAyah,
         confidence: match.confidence,
         text: match.decodedText,
+        matchedWordIndices0: mergedMatched,
+        flaggedWordIndices0: mergedFlagged,
+        totalWords: match.totalWords,
       ));
 
       if (match.tokensConsumed > 0 && (_accumulatedTokens.length - match.tokensConsumed) >= 5) {
@@ -1534,6 +1646,157 @@ class RecitationEngine {
     }
   }
 
+  /// Completes [_expectedAyah] from cumulative word progress when:
+  /// 1. The reciter has matched the final word of [_expectedAyah] (either in a single pass
+  ///    with 1-2 flagged middle mistakes, or by continuing from where they paused and
+  ///    reciting only the remaining/last word!), OR
+  /// 2. The reciter matched >= 50% of [_expectedAyah], missed the last word, and flowed
+  ///    directly into [_expectedAyah + 1] (flagging the missed trailing word red and advancing).
+  bool _tryCompleteExpectedAyahFromWordState({
+    required bool isFlush,
+    required bool hadPriorWordProgress,
+    required bool hadPriorLastWord,
+  }) {
+    if (_matcher == null || _expectedAyah > _endAyah) return false;
+    final data = _matcher!.ayahsByKey['$_currentSurah:$_expectedAyah'];
+    if (data == null || data.words.isEmpty || _activeAyahMatchedWords0.isEmpty) {
+      return false;
+    }
+
+    final totalW = data.words.length;
+    final matchedCount = _activeAyahMatchedWords0.length;
+    final coveredCount = _activeAyahMatchedWords0.length +
+        _activeAyahFlaggedWords0
+            .where((f) => !_activeAyahMatchedWords0.contains(f))
+            .length;
+    final reachedLastWord = _activeAyahMatchedWords0.contains(totalW - 1);
+    final minMatchedReq =
+        totalW <= 2 ? totalW : math.max(1, (totalW * 0.50).floor());
+    final minCoveredReq = math.max(1, (totalW * 0.68).ceil());
+
+    // Case 1: Reached and matched the last word of the verse
+    if (reachedLastWord &&
+        matchedCount >= minMatchedReq &&
+        coveredCount >= minCoveredReq) {
+      final completedViaContinuation = hadPriorWordProgress && !hadPriorLastWord;
+      bool flowedIntoNextAyah = false;
+      if (!isFlush && !completedViaContinuation && _expectedAyah + 1 <= _endAyah) {
+        final nextPeek = _matcher!.evaluateLiveWordProgress(
+          surah: _currentSurah,
+          expectedAyah: _expectedAyah + 1,
+          candidateTokens: _accumulatedTokens,
+          sensitivity: _sensitivity,
+          trimAtNextAyahOpening: false,
+        );
+        flowedIntoNextAyah =
+            nextPeek != null && nextPeek.matchedIndices0.contains(0);
+      }
+
+      if (isFlush || completedViaContinuation || flowedIntoNextAyah) {
+        for (int w = 0; w < totalW; w++) {
+          if (!_activeAyahMatchedWords0.contains(w)) {
+            _activeAyahFlaggedWords0.add(w);
+          }
+        }
+        final finalMatched = _activeAyahMatchedWords0.toList()..sort();
+        final finalFlagged = _activeAyahFlaggedWords0
+            .where((f) => !_activeAyahMatchedWords0.contains(f))
+            .toList()
+          ..sort();
+        final completedAyah = _expectedAyah;
+        final conf = (matchedCount / totalW).clamp(0.55, 1.0);
+
+        debugPrint(
+          '[RecitationEngine] REVEAL Cumulative Word Match Ayah $completedAyah '
+          '(matched: ${finalMatched.length}/$totalW, flagged: $finalFlagged, cont: $completedViaContinuation)',
+        );
+
+        _expectedAyah = math.max(_expectedAyah, completedAyah + 1);
+        _clearActiveAyahWordState();
+        _accumulatedTokens.clear();
+        _firstTokenInBufferTime = null;
+
+        _onEvent?.call(RecitationMatchedEvent(
+          surah: _currentSurah,
+          ayah: completedAyah,
+          confidence: conf,
+          text: data.words.join(' '),
+          matchedWordIndices0: finalMatched,
+          flaggedWordIndices0: finalFlagged,
+          totalWords: totalW,
+        ));
+        return true;
+      }
+    }
+
+    // Case 2: User matched >= 50% of _expectedAyah, missed the final word(s),
+    // and started reciting the opening of _expectedAyah + 1.
+    if (!reachedLastWord &&
+        matchedCount >= minMatchedReq &&
+        _expectedAyah + 1 <= _endAyah &&
+        _accumulatedTokens.length >= 6) {
+      final nextProgress = _matcher!.evaluateLiveWordProgress(
+        surah: _currentSurah,
+        expectedAyah: _expectedAyah + 1,
+        candidateTokens: _accumulatedTokens,
+        sensitivity: _sensitivity,
+        trimAtNextAyahOpening: false,
+      );
+      final hasStrongNextOpening = nextProgress != null &&
+          nextProgress.matchedIndices0.contains(0) &&
+          (isFlush ||
+              nextProgress.matchedIndices0.length >= 2 ||
+              nextProgress.totalWords == 1);
+
+      if (hasStrongNextOpening) {
+        for (int w = 0; w < totalW; w++) {
+          if (!_activeAyahMatchedWords0.contains(w)) {
+            _activeAyahFlaggedWords0.add(w);
+          }
+        }
+        final finalMatched = _activeAyahMatchedWords0.toList()..sort();
+        final finalFlagged = _activeAyahFlaggedWords0
+            .where((f) => !_activeAyahMatchedWords0.contains(f))
+            .toList()
+          ..sort();
+        final completedAyah = _expectedAyah;
+        final conf = (matchedCount / totalW).clamp(0.50, 0.95);
+
+        debugPrint(
+          '[RecitationEngine] REVEAL Partial+NextOpening Ayah $completedAyah -> ${completedAyah + 1} '
+          '(matched: ${finalMatched.length}/$totalW, flagged missed tail: $finalFlagged)',
+        );
+
+        _expectedAyah = completedAyah + 1;
+        _clearActiveAyahWordState();
+        _accumulatedTokens.clear();
+        _firstTokenInBufferTime = null;
+
+        _onEvent?.call(RecitationMatchedEvent(
+          surah: _currentSurah,
+          ayah: completedAyah,
+          confidence: conf,
+          text: data.words.join(' '),
+          matchedWordIndices0: finalMatched,
+          flaggedWordIndices0: finalFlagged,
+          totalWords: totalW,
+        ));
+
+        // Carry over the matched opening words onto the new _expectedAyah
+        _activeAyahMatchedWords0.addAll(nextProgress.matchedIndices0);
+        for (final f in nextProgress.flaggedIndices0) {
+          if (!_activeAyahMatchedWords0.contains(f)) {
+            _activeAyahFlaggedWords0.add(f);
+          }
+        }
+        _onEvent?.call(nextProgress);
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   /// Disposes resources.
   void dispose() {
     stopListening();
@@ -1542,15 +1805,20 @@ class RecitationEngine {
     }
     _states.clear();
     final session = _session;
+    final wasInitialized = _isInitialized;
     _session = null;
     _isInitialized = false;
     _audioRecorder?.dispose();
     if (session != null) {
       unawaited(session.release().whenComplete(() {
-        OrtEnv.instance.release();
+        try {
+          OrtEnv.instance.release();
+        } catch (_) {}
       }));
-    } else {
-      OrtEnv.instance.release();
+    } else if (wasInitialized) {
+      try {
+        OrtEnv.instance.release();
+      } catch (_) {}
     }
   }
 }

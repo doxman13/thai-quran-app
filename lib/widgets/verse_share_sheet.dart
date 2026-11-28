@@ -252,10 +252,12 @@ class VerseShareSheet extends StatefulWidget {
   final String surahName;
   final String? arabicText;
   final String? translationText;
+  final String? translationId;
   final String? translationLabel;
   final String? shortTafsir;
   final String? shortTafsirSource;
   final List<FootnoteItem>? footnotes;
+  final String? annotatedTranslationText;
   final String? reflectionText;
   final String? reflectionAuthor;
   final String? shareUrlOverride;
@@ -270,10 +272,12 @@ class VerseShareSheet extends StatefulWidget {
     required this.surahName,
     this.arabicText,
     this.translationText,
+    this.translationId,
     this.translationLabel,
     this.shortTafsir,
     this.shortTafsirSource,
     this.footnotes,
+    this.annotatedTranslationText,
     this.reflectionText,
     this.reflectionAuthor,
     this.shareUrlOverride,
@@ -289,10 +293,12 @@ class VerseShareSheet extends StatefulWidget {
     required String surahName,
     String? arabicText,
     String? translationText,
+    String? translationId,
     String? translationLabel,
     String? shortTafsir,
     String? shortTafsirSource,
     List<FootnoteItem>? footnotes,
+    String? annotatedTranslationText,
     String? reflectionText,
     String? reflectionAuthor,
     String? shareUrlOverride,
@@ -311,10 +317,12 @@ class VerseShareSheet extends StatefulWidget {
         surahName: surahName,
         arabicText: arabicText,
         translationText: translationText,
+        translationId: translationId,
         translationLabel: translationLabel,
         shortTafsir: shortTafsir,
         shortTafsirSource: shortTafsirSource,
         footnotes: footnotes,
+        annotatedTranslationText: annotatedTranslationText,
         reflectionText: reflectionText,
         reflectionAuthor: reflectionAuthor,
         shareUrlOverride: shareUrlOverride,
@@ -392,6 +400,10 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
         ? widget.shortTafsirSource!.trim()
         : 'Al-Mukhtasar';
     _footnotes = widget.footnotes ?? const [];
+    final rawAnnotated = widget.annotatedTranslationText?.trim();
+    if (rawAnnotated != null && rawAnnotated.isNotEmpty) {
+      _annotatedTranslationText = _cleanPlainTranslation(rawAnnotated);
+    }
     _wbwWords = _filterWbwWords(widget.wbwWords);
 
     _includeReflection = _hasReflectionInput;
@@ -436,15 +448,27 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
       );
     } catch (_) {}
 
+    final explicitTranslationId = widget.translationId?.trim();
     if (settings != null) {
-      _primaryTranslationId = settings.primaryTranslationId;
+      _primaryTranslationId = (explicitTranslationId != null &&
+              explicitTranslationId.isNotEmpty)
+          ? explicitTranslationId
+          : settings.primaryTranslationId;
       _effectiveLang = resolveEffectiveTranslationLanguage(
         context,
         settings: settings,
         transManager: transManager,
+        translationId: _primaryTranslationId,
       );
-    } else if (widget.isThai != null) {
-      _effectiveLang = widget.isThai! ? 'th' : 'en';
+    } else {
+      if (widget.isThai != null) {
+        _effectiveLang = widget.isThai! ? 'th' : 'en';
+      }
+      _primaryTranslationId = resolveShareFootnoteTranslationKey(
+        translationId: explicitTranslationId,
+        translationLabel: _translationLabel,
+        isThai: widget.isThai ?? true,
+      );
     }
 
     if (_translationLabel.isEmpty) {
@@ -579,6 +603,7 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
   }
 
   Future<void> _fetchFootnotes() async {
+    if (_primaryTranslationId.isEmpty) return;
     try {
       final service = FootnoteService();
       final fns = await service.getVerseFootnotes(
@@ -588,8 +613,12 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
       final entry = service.getEntry(_verseKey, _primaryTranslationId);
       if (mounted && (fns.isNotEmpty || entry != null)) {
         setState(() {
-          if (fns.isNotEmpty) _footnotes = fns;
-          if (entry != null && entry.annotated.trim().isNotEmpty) {
+          if (widget.footnotes == null && fns.isNotEmpty) {
+            _footnotes = fns;
+          }
+          if (_annotatedTranslationText == null &&
+              entry != null &&
+              entry.annotated.trim().isNotEmpty) {
             _annotatedTranslationText = _cleanPlainTranslation(entry.annotated);
           }
         });
@@ -762,8 +791,9 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
       lines.add('');
     }
 
-    if (_includeTranslation && _translationText.isNotEmpty) {
-      lines.add(_translationText.trim());
+    final translationCopy = _displayTranslationText.trim();
+    if (_includeTranslation && translationCopy.isNotEmpty) {
+      lines.add(translationCopy);
       final cleanLabel = _translationLabel.replaceAll('(ปรับปรุง)', '').trim();
       if (cleanLabel.isNotEmpty) {
         lines.add('($cleanLabel)');
@@ -780,9 +810,9 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
 
     if (_hasFootnotes) {
       lines.add(isThai ? 'เชิงอรรถ:' : 'Footnotes:');
-      for (final fn in _footnotes) {
-        final numLabel = fn.origId > 0 ? fn.origId : fn.id;
-        lines.add('[$numLabel] ${fn.text}');
+      for (var i = 0; i < _footnotes.length; i++) {
+        final fn = _footnotes[i];
+        lines.add(formatShareFootnoteLine(id: fn.id, text: fn.text, index: i));
       }
       lines.add('');
     }
@@ -1840,11 +1870,15 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
                   ],
                 ),
                 const SizedBox(height: 5),
-                for (final fn in _footnotes)
+                for (var i = 0; i < _footnotes.length; i++)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 3),
                     child: Text(
-                      '[${fn.origId > 0 ? fn.origId : fn.id}] ${fn.text}',
+                      formatShareFootnoteLine(
+                        id: _footnotes[i].id,
+                        text: _footnotes[i].text,
+                        index: i,
+                      ),
                       textAlign: TextAlign.center,
                       style: GoogleFonts.notoSansThai(
                         fontSize: footnoteSize,

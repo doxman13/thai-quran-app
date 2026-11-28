@@ -10,6 +10,7 @@
 // - Clean typography hierarchy & 8px grid layout.
 
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:qcf_quran/qcf_quran.dart' as qcf;
 import '../data/medina_mushaf_pages.dart';
@@ -20,6 +21,7 @@ import '../data/quran_foundation_repository.dart';
 import '../data/quran_repository.dart';
 import '../models/hifz_session_config.dart';
 import '../providers/settings_provider.dart';
+import '../theme/app_theme.dart';
 import '../widgets/surah_picker_sheet.dart';
 import 'hifz_memorize_screen.dart';
 import 'hifz_mushaf_range_picker_screen.dart';
@@ -83,15 +85,19 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
   bool get _isSurahScope => _nvScopeIndex == 0;
   set _isSurahScope(bool value) => _nvScopeIndex = value ? 0 : 1;
 
+  // ignore: unnecessary_getters_setters
   int get _surah => _nvSurah;
   set _surah(int value) => _nvSurah = value;
 
+  // ignore: unnecessary_getters_setters
   int get _startVerse => _nvStartVerse;
   set _startVerse(int value) => _nvStartVerse = value;
 
+  // ignore: unnecessary_getters_setters
   int get _endVerse => _nvEndVerse;
   set _endVerse(int value) => _nvEndVerse = value;
 
+  // ignore: unnecessary_getters_setters
   int get _page => _nvStartPage;
   set _page(int value) => _nvStartPage = value;
 
@@ -102,6 +108,8 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
   late int _reviewEndSurah;
   late int _reviewStartPage;
   late int _reviewEndPage;
+  ReviewStyle _reviewStyle = ReviewStyle.standard;
+  WordMaskMode _wordMaskMode = WordMaskMode.visible;
 
   // Session Preferences
   bool _chunkLongVerses = true;
@@ -172,6 +180,8 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
     await prefs.setInt('hifz_review_end_surah', _reviewEndSurah);
     await prefs.setInt('hifz_review_start_page', _reviewStartPage);
     await prefs.setInt('hifz_review_end_page', _reviewEndPage);
+    await prefs.setString('hifz_review_style', _reviewStyle.name);
+    await prefs.setString('hifz_review_word_mask_mode', _wordMaskMode.name);
     await prefs.setBool('hifz_chunk_long_verses', _chunkLongVerses);
   }
 
@@ -180,6 +190,15 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
     if (!mounted) return;
     setState(() {
       _chunkLongVerses = prefs.getBool('hifz_chunk_long_verses') ?? true;
+      final savedStyle = prefs.getString('hifz_review_style');
+      _reviewStyle = savedStyle == 'light'
+          ? ReviewStyle.light
+          : ReviewStyle.standard;
+      final savedMask = prefs.getString('hifz_review_word_mask_mode');
+      _wordMaskMode = WordMaskMode.values.firstWhere(
+        (m) => m.name == savedMask,
+        orElse: () => WordMaskMode.visible,
+      );
 
       if (widget.initialMode == null) {
         final savedIsNew = prefs.getBool('hifz_wizard_is_new_verses');
@@ -512,6 +531,9 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
       );
     } else {
       // Review Mode
+      await prefs.setString('hifz_review_style', _reviewStyle.name);
+      await prefs.setString('hifz_review_word_mask_mode', _wordMaskMode.name);
+      if (!mounted) return;
       ReviewGranularity granularity;
       ReviewTargetParams params;
 
@@ -520,6 +542,8 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
         params = ReviewTargetParams.bySurah(
           startSurah: _reviewStartSurah,
           endSurah: _reviewEndSurah,
+          reviewStyle: _reviewStyle,
+          wordMaskMode: _wordMaskMode,
         );
       } else if (_reviewScopeIndex == 1) {
         granularity = ReviewGranularity.byVerses;
@@ -527,12 +551,16 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
           surahNumber: _surah,
           startVerse: _startVerse,
           endVerse: _endVerse,
+          reviewStyle: _reviewStyle,
+          wordMaskMode: _wordMaskMode,
         );
       } else {
         granularity = ReviewGranularity.byPage;
         params = ReviewTargetParams.byPage(
           startPage: _reviewStartPage,
           endPage: _reviewEndPage,
+          reviewStyle: _reviewStyle,
+          wordMaskMode: _wordMaskMode,
         );
       }
 
@@ -855,6 +883,9 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
             ),
           ),
         ),
+        const SizedBox(height: 16),
+
+        _buildReviewStyleSelector(context, isThai),
         const SizedBox(height: 20),
 
         if (_reviewScopeIndex == 0) ...[
@@ -1314,6 +1345,239 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
           ),
         ],
       ],
+    );
+  }
+
+  String _maskModeSummaryLabel(bool isThai) {
+    switch (_wordMaskMode) {
+      case WordMaskMode.visible:
+        return isThai ? 'เปิดอ่านทั้งหมด' : 'Visible';
+      case WordMaskMode.partial:
+        return isThai ? 'ซ่อนบางคำ' : 'Partial';
+      case WordMaskMode.hidden:
+        return isThai ? 'ซ่อนทั้งหมด' : 'Hidden';
+    }
+  }
+
+  Widget _buildReviewStyleSelector(BuildContext context, bool isThai) {
+    final colors = context.appColors;
+
+    Widget buildStyleCard({
+      required ReviewStyle style,
+      required String title,
+      required String badge,
+      required String subtitle,
+      required IconData icon,
+    }) {
+      final selected = _reviewStyle == style;
+      return InkWell(
+        onTap: () {
+          if (_reviewStyle == style) return;
+          setState(() => _reviewStyle = style);
+          _persistWizardSelection();
+        },
+        borderRadius: BorderRadius.circular(AppTheme.radius),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: selected ? colors.primaryLight : colors.surface,
+            borderRadius: BorderRadius.circular(AppTheme.radius),
+            border: Border.all(
+              color: selected ? colors.primary : colors.borderSoft,
+              width: selected ? 1.5 : 1.0,
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: selected ? colors.primary : colors.surfaceMuted,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                ),
+                child: Icon(
+                  icon,
+                  size: 17,
+                  color: selected ? colors.textInverse : colors.textMuted,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            style: GoogleFonts.notoSansThai(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: selected ? colors.primary : colors.textStrong,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? colors.primary.withValues(alpha: 0.14)
+                                : colors.surfaceMuted,
+                            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                            border: Border.all(
+                              color: selected
+                                  ? colors.primaryLightBorder
+                                  : colors.borderSoft,
+                            ),
+                          ),
+                          child: Text(
+                            badge,
+                            style: GoogleFonts.notoSansThai(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: selected ? colors.primary : colors.textMuted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: GoogleFonts.notoSansThai(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w400,
+                        color: colors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colors.surfaceMuted,
+        borderRadius: BorderRadius.circular(AppTheme.radius),
+        border: Border.all(color: colors.borderSoft),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            isThai ? 'รูปแบบการทบทวน' : 'Review Style',
+            style: GoogleFonts.notoSansThai(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: colors.textStrong,
+            ),
+          ),
+          const SizedBox(height: 10),
+          buildStyleCard(
+            style: ReviewStyle.light,
+            title: isThai ? 'ทบทวนอิสระ Light' : 'Light Review',
+            badge: isThai ? '1 รอบ · ไมค์สด' : '1x · Live Mic',
+            subtitle: isThai
+                ? 'อ่านรวดเดียว ไฮไลต์คำถูกเขียว-ผิดแดง'
+                : 'Single pass with live green/red word highlights',
+            icon: Icons.graphic_eq_rounded,
+          ),
+          const SizedBox(height: 8),
+          buildStyleCard(
+            style: ReviewStyle.standard,
+            title: isThai ? 'ทบทวนมาตรฐาน' : 'Standard Review',
+            badge: isThai ? '2 ดู + 2 ซ่อน' : '2x + 2x',
+            subtitle: isThai
+                ? 'อ่านดูตัวบท 2 รอบ และปิดซ่อน 2 รอบ'
+                : '2x visible + 2x hidden passes',
+            icon: Icons.repeat_rounded,
+          ),
+          if (_reviewStyle == ReviewStyle.light) ...[
+            const SizedBox(height: 12),
+            Text(
+              isThai ? 'ตัวบทเริ่มต้น' : 'Initial Text',
+              style: GoogleFonts.notoSansThai(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: colors.foreground,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final item in [
+                  (
+                    WordMaskMode.visible,
+                    isThai ? 'เปิดอ่านทั้งหมด' : 'Visible',
+                  ),
+                  (
+                    WordMaskMode.partial,
+                    isThai ? 'ซ่อนบางคำ' : 'Partial',
+                  ),
+                  (
+                    WordMaskMode.hidden,
+                    isThai ? 'ซ่อนทั้งหมด' : 'Hidden',
+                  ),
+                ]) ...[
+                  if (item.$1 != WordMaskMode.visible) const SizedBox(width: 6),
+                  Expanded(
+                    child: InkWell(
+                      onTap: () {
+                        if (_wordMaskMode == item.$1) return;
+                        setState(() => _wordMaskMode = item.$1);
+                        _persistWizardSelection();
+                      },
+                      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _wordMaskMode == item.$1
+                              ? colors.primary
+                              : colors.surface,
+                          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                          border: Border.all(
+                            color: _wordMaskMode == item.$1
+                                ? colors.primary
+                                : colors.borderSoft,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          item.$2,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.notoSansThai(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: _wordMaskMode == item.$1
+                                ? colors.textInverse
+                                : colors.foreground,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -1875,6 +2139,7 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
           : '$count Verses · 15x drills per verse + linking';
       estMinutes = (count * 2.5).ceil();
     } else {
+      final isLight = _reviewStyle == ReviewStyle.light;
       if (_reviewScopeIndex == 0) {
         final totalSurahs = (_reviewEndSurah - _reviewStartSurah + 1).clamp(1, 114);
         final sStartName = surahDisplayName(
@@ -1888,26 +2153,44 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
         planTitle = _reviewStartSurah == _reviewEndSurah
             ? sStartName
             : '$sStartName – $sEndName';
-        planSubtitle = isThai
-            ? 'ทบทวนทั้งซูเราะฮฺ รวม $totalSurahs ซูเราะฮฺ (ท่องต่อเนื่องพร้อมตรวจคำผิด)'
-            : 'Reviewing $totalSurahs Surahs in sequence';
-        estMinutes = (totalSurahs * 4).clamp(5, 120);
+        planSubtitle = isLight
+            ? (isThai
+                ? 'ทบทวนอิสระ Light (1 รอบ) · $totalSurahs ซูเราะฮฺ พร้อมไฮไลต์คำถูก-ผิดสด'
+                : 'Light Review (1× pass) · $totalSurahs Surahs with live word highlights')
+            : (isThai
+                ? 'ทบทวนทั้งซูเราะฮฺ รวม $totalSurahs ซูเราะฮฺ (ดู 2 รอบ + ซ่อน 2 รอบ)'
+                : 'Reviewing $totalSurahs Surahs in sequence (2× visible + 2× hidden)');
+        estMinutes = isLight
+            ? (totalSurahs * 1.5).ceil().clamp(2, 60)
+            : (totalSurahs * 4).clamp(5, 120);
       } else if (_reviewScopeIndex == 1) {
         planTitle = '$surahName ($finalSurah:$_startVerse–$_endVerse)';
         final verseCnt = _endVerse - _startVerse + 1;
-        planSubtitle = isThai
-            ? 'จำนวน $verseCnt อายะฮฺ (ท่องรวดเดียวพร้อมตรวจคำผิด)'
-            : '$verseCnt Verses (Continuous recitation check)';
-        estMinutes = (verseCnt * 0.8).ceil().clamp(3, 60);
+        planSubtitle = isLight
+            ? (isThai
+                ? 'ทบทวนอิสระ Light (1 รอบ) · $verseCnt อายะฮฺ พร้อมไฮไลต์คำถูก-ผิดสด'
+                : 'Light Review (1× pass) · $verseCnt Verses with live word highlights')
+            : (isThai
+                ? 'จำนวน $verseCnt อายะฮฺ (ดู 2 รอบ + ซ่อน 2 รอบ)'
+                : '$verseCnt Verses (2× visible + 2× hidden passes)');
+        estMinutes = isLight
+            ? (verseCnt * 0.3).ceil().clamp(1, 30)
+            : (verseCnt * 0.8).ceil().clamp(3, 60);
       } else {
         final totalPages = (_reviewEndPage - _reviewStartPage + 1).clamp(1, 604);
         planTitle = isThai
             ? 'หน้า $_reviewStartPage ถึง $_reviewEndPage'
             : 'Pages $_reviewStartPage to $_reviewEndPage';
-        planSubtitle = isThai
-            ? 'ทบทวนตามหน้ามุศหัฟ รวม $totalPages หน้า'
-            : 'Reviewing $totalPages Mushaf pages';
-        estMinutes = (totalPages * 3).clamp(5, 90);
+        planSubtitle = isLight
+            ? (isThai
+                ? 'ทบทวนอิสระ Light (1 รอบ) · $totalPages หน้ามุศหัฟ'
+                : 'Light Review (1× pass) · $totalPages Mushaf pages')
+            : (isThai
+                ? 'ทบทวนตามหน้ามุศหัฟ รวม $totalPages หน้า (ดู 2 รอบ + ซ่อน 2 รอบ)'
+                : 'Reviewing $totalPages Mushaf pages (2× visible + 2× hidden)');
+        estMinutes = isLight
+            ? totalPages.clamp(2, 45)
+            : (totalPages * 3).clamp(5, 90);
       }
     }
 
@@ -2016,6 +2299,30 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
                     style: textTheme.labelSmall?.copyWith(
                       fontWeight: FontWeight.bold,
                       color: colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ] else ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: context.appColors.surface,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                    border: Border.all(color: context.appColors.borderSoft),
+                  ),
+                  child: Text(
+                    _reviewStyle == ReviewStyle.light
+                        ? (isThai
+                            ? 'ทบทวนอิสระ Light · 1 รอบ · ${_maskModeSummaryLabel(isThai)}'
+                            : 'Light Review · 1× pass · ${_maskModeSummaryLabel(isThai)}')
+                        : (isThai
+                            ? 'ทบทวนมาตรฐาน · 2 ดู + 2 ซ่อน'
+                            : 'Standard Review · 2× visible + 2× hidden'),
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: context.appColors.primary,
                     ),
                   ),
                 ),

@@ -8,6 +8,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:qcf_quran/qcf_quran.dart' as qcf;
 import '../data/medina_mushaf_pages.dart';
@@ -18,6 +19,7 @@ import '../data/quran_repository.dart';
 import '../models/hifz_session_config.dart';
 import '../database/hifz_repository.dart';
 import '../providers/settings_provider.dart';
+import '../theme/app_theme.dart';
 import 'hifz_memorize_screen.dart';
 import 'hifz_mushaf_range_picker_screen.dart';
 import '../widgets/surah_picker_sheet.dart';
@@ -68,6 +70,10 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
   // --- byPage ---
   int _startPage = getMedinaMushafPageNumber(67, 1);
   int _endPage = getMedinaMushafPageNumber(67, 1);
+
+  // --- Review Style & Light Word Mask Mode ---
+  ReviewStyle _reviewStyle = ReviewStyle.standard;
+  WordMaskMode _wordMaskMode = WordMaskMode.visible;
 
   static const _prefKey = 'hifz_review_last_setup';
 
@@ -230,7 +236,6 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
         widget.initialVersesSurah != null ||
         widget.initialStartPage != null ||
         widget.initialTabIndex != null;
-    if (hasExplicit) return;
 
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_prefKey);
@@ -238,19 +243,31 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
 
     try {
       final data = jsonDecode(saved) as Map<String, dynamic>;
-      final tabIndex = data['tabIndex'] as int? ?? 0;
-      _tabController.index = tabIndex.clamp(0, 2);
+      final savedStyle = data['reviewStyle'] as String?;
+      _reviewStyle = savedStyle == 'light'
+          ? ReviewStyle.light
+          : ReviewStyle.standard;
+      final savedMask = data['wordMaskMode'] as String?;
+      _wordMaskMode = WordMaskMode.values.firstWhere(
+        (m) => m.name == savedMask,
+        orElse: () => WordMaskMode.visible,
+      );
 
-      if (tabIndex == 0) {
-        _startSurah = (data['startSurah'] as int?) ?? 67;
-        _endSurah = (data['endSurah'] as int?) ?? 67;
-      } else if (tabIndex == 1) {
-        _versesSurah = (data['versesSurah'] as int?) ?? 67;
-        _versesStart = (data['versesStart'] as int?) ?? 1;
-        _versesEnd = (data['versesEnd'] as int?) ?? 10;
-      } else {
-        _startPage = (data['startPage'] as int?) ?? _startPage;
-        _endPage = (data['endPage'] as int?) ?? _endPage;
+      if (!hasExplicit) {
+        final tabIndex = data['tabIndex'] as int? ?? 0;
+        _tabController.index = tabIndex.clamp(0, 2);
+
+        if (tabIndex == 0) {
+          _startSurah = (data['startSurah'] as int?) ?? 67;
+          _endSurah = (data['endSurah'] as int?) ?? 67;
+        } else if (tabIndex == 1) {
+          _versesSurah = (data['versesSurah'] as int?) ?? 67;
+          _versesStart = (data['versesStart'] as int?) ?? 1;
+          _versesEnd = (data['versesEnd'] as int?) ?? 10;
+        } else {
+          _startPage = (data['startPage'] as int?) ?? _startPage;
+          _endPage = (data['endPage'] as int?) ?? _endPage;
+        }
       }
 
       setState(() {});
@@ -261,6 +278,8 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
     final prefs = await SharedPreferences.getInstance();
     final data = <String, dynamic>{
       'tabIndex': _tabController.index,
+      'reviewStyle': _reviewStyle.name,
+      'wordMaskMode': _wordMaskMode.name,
     };
     if (_tabController.index == 0) {
       data['startSurah'] = _startSurah;
@@ -291,6 +310,8 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
         params = ReviewTargetParams.bySurah(
           startSurah: _startSurah,
           endSurah: _endSurah,
+          reviewStyle: _reviewStyle,
+          wordMaskMode: _wordMaskMode,
         );
         break;
       case 1:
@@ -299,6 +320,8 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
           surahNumber: _versesSurah,
           startVerse: _versesStart,
           endVerse: _versesEnd,
+          reviewStyle: _reviewStyle,
+          wordMaskMode: _wordMaskMode,
         );
         break;
       case 2:
@@ -307,6 +330,8 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
         params = ReviewTargetParams.byPage(
           startPage: _startPage,
           endPage: _endPage,
+          reviewStyle: _reviewStyle,
+          wordMaskMode: _wordMaskMode,
         );
         break;
     }
@@ -376,6 +401,10 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
           _BySurahTab(
             startSurah: _startSurah,
             endSurah: _endSurah,
+            reviewStyle: _reviewStyle,
+            wordMaskMode: _wordMaskMode,
+            onReviewStyleChanged: (s) => setState(() => _reviewStyle = s),
+            onWordMaskModeChanged: (m) => setState(() => _wordMaskMode = m),
             quranRepository: widget.quranRepository,
             onChanged: (s, e) => setState(() {
               _startSurah = s;
@@ -391,6 +420,10 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
             surah: _versesSurah,
             startVerse: _versesStart,
             endVerse: _versesEnd,
+            reviewStyle: _reviewStyle,
+            wordMaskMode: _wordMaskMode,
+            onReviewStyleChanged: (s) => setState(() => _reviewStyle = s),
+            onWordMaskModeChanged: (m) => setState(() => _wordMaskMode = m),
             quranRepository: widget.quranRepository,
             foundationRepository: widget.foundationRepository,
             onChanged: (surah, vs, ve) => setState(() {
@@ -406,6 +439,10 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
           _ByPageTab(
             startPage: _startPage,
             endPage: _endPage,
+            reviewStyle: _reviewStyle,
+            wordMaskMode: _wordMaskMode,
+            onReviewStyleChanged: (s) => setState(() => _reviewStyle = s),
+            onWordMaskModeChanged: (m) => setState(() => _wordMaskMode = m),
             quranRepository: widget.quranRepository,
             foundationRepository: widget.foundationRepository,
             onChanged: (sp, ep) => setState(() {
@@ -442,12 +479,20 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
 class _BySurahTab extends StatefulWidget {
   final int startSurah;
   final int endSurah;
+  final ReviewStyle reviewStyle;
+  final WordMaskMode wordMaskMode;
+  final ValueChanged<ReviewStyle> onReviewStyleChanged;
+  final ValueChanged<WordMaskMode> onWordMaskModeChanged;
   final QuranRepository quranRepository;
   final void Function(int start, int end) onChanged;
 
   const _BySurahTab({
     required this.startSurah,
     required this.endSurah,
+    required this.reviewStyle,
+    required this.wordMaskMode,
+    required this.onReviewStyleChanged,
+    required this.onWordMaskModeChanged,
     required this.quranRepository,
     required this.onChanged,
   });
@@ -506,11 +551,22 @@ class _BySurahTabState extends State<_BySurahTab> {
       children: [
         _SectionHeader(
           isThai ? 'เลือกช่วงซูเราะฮฺ' : 'Select Surah Range',
-          isThai
-              ? 'ทบทวนทั้งซูเราะฮฺ — เห็น  2× แล้วซ่อน 2× เลื่อนอัตโนมัติ'
-              : 'Review entire Surahs — 2× visible then 2× hidden, auto-advance.',
+          widget.reviewStyle == ReviewStyle.light
+              ? (isThai
+                  ? 'ทบทวนทั้งซูเราะฮฺ — อ่าน 1 รอบ พร้อมไฮไลต์คำถูก-ผิดสด'
+                  : 'Review entire Surahs — 1× continuous pass with live word highlights.')
+              : (isThai
+                  ? 'ทบทวนทั้งซูเราะฮฺ — เห็น 2× แล้วซ่อน 2× เลื่อนอัตโนมัติ'
+                  : 'Review entire Surahs — 2× visible then 2× hidden, auto-advance.'),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 18),
+        _ReviewStyleSelector(
+          reviewStyle: widget.reviewStyle,
+          wordMaskMode: widget.wordMaskMode,
+          onReviewStyleChanged: widget.onReviewStyleChanged,
+          onWordMaskModeChanged: widget.onWordMaskModeChanged,
+        ),
+        const SizedBox(height: 20),
         SurahSelectorTile(
           surahNumber: _start,
           label: isThai ? 'ซูเราะฮฺเริ่มต้น' : 'Start Surah',
@@ -596,7 +652,12 @@ class _BySurahTabState extends State<_BySurahTab> {
           textTheme: textTheme,
           items: [
             (isThai ? 'ซูเราะฮฺ' : 'Surahs', '$count'),
-            (isThai ? 'เฟส/ซูเราะฮฺ' : 'Phases/Surah', '2V + 2H'),
+            (
+              isThai ? 'เฟส/ซูเราะฮฺ' : 'Phases/Surah',
+              widget.reviewStyle == ReviewStyle.light
+                  ? (isThai ? '1 รอบ' : '1× Light')
+                  : '2V + 2H',
+            ),
             (isThai ? 'ทั้งหมด' : 'Total Steps', '$count'),
           ],
         ),
@@ -613,6 +674,10 @@ class _ByVersesTab extends StatefulWidget {
   final int surah;
   final int startVerse;
   final int endVerse;
+  final ReviewStyle reviewStyle;
+  final WordMaskMode wordMaskMode;
+  final ValueChanged<ReviewStyle> onReviewStyleChanged;
+  final ValueChanged<WordMaskMode> onWordMaskModeChanged;
   final QuranRepository quranRepository;
   final QuranFoundationRepository? foundationRepository;
   final void Function(int surah, int start, int end) onChanged;
@@ -621,6 +686,10 @@ class _ByVersesTab extends StatefulWidget {
     required this.surah,
     required this.startVerse,
     required this.endVerse,
+    required this.reviewStyle,
+    required this.wordMaskMode,
+    required this.onReviewStyleChanged,
+    required this.onWordMaskModeChanged,
     required this.quranRepository,
     this.foundationRepository,
     required this.onChanged,
@@ -765,9 +834,20 @@ class _ByVersesTabState extends State<_ByVersesTab> {
       children: [
         _SectionHeader(
           isThai ? 'เลือกช่วงอายะฮฺ' : 'Select Verse Range',
-          isThai
-              ? 'ทบทวนอายะฮฺที่เป็นชุด — เห็น 2× แล้วซ่อน 2×'
-              : 'Review a specific verse block — displayed as a single unit, 2× visible then 2× hidden.',
+          widget.reviewStyle == ReviewStyle.light
+              ? (isThai
+                  ? 'ทบทวนอายะฮฺที่เป็นชุด — อ่าน 1 รอบ พร้อมไฮไลต์คำถูก-ผิดสด'
+                  : 'Review a specific verse block — 1× continuous pass with live word highlights.')
+              : (isThai
+                  ? 'ทบทวนอายะฮฺที่เป็นชุด — เห็น 2× แล้วซ่อน 2×'
+                  : 'Review a specific verse block — displayed as a single unit, 2× visible then 2× hidden.'),
+        ),
+        const SizedBox(height: 18),
+        _ReviewStyleSelector(
+          reviewStyle: widget.reviewStyle,
+          wordMaskMode: widget.wordMaskMode,
+          onReviewStyleChanged: widget.onReviewStyleChanged,
+          onWordMaskModeChanged: widget.onWordMaskModeChanged,
         ),
         const SizedBox(height: 16),
         OutlinedButton.icon(
@@ -846,7 +926,12 @@ class _ByVersesTabState extends State<_ByVersesTab> {
           items: [
             (isThai ? 'อายะฮฺ' : 'Verses', '$count'),
             (isThai ? 'ชุดเดียว' : 'Single Block', isThai ? 'ใช่' : 'Yes'),
-            (isThai ? 'เฟส' : 'Phases', '2V + 2H'),
+            (
+              isThai ? 'เฟส' : 'Phases',
+              widget.reviewStyle == ReviewStyle.light
+                  ? (isThai ? '1 รอบ' : '1× Light')
+                  : '2V + 2H',
+            ),
           ],
         ),
       ],
@@ -861,6 +946,10 @@ class _ByVersesTabState extends State<_ByVersesTab> {
 class _ByPageTab extends StatefulWidget {
   final int startPage;
   final int endPage;
+  final ReviewStyle reviewStyle;
+  final WordMaskMode wordMaskMode;
+  final ValueChanged<ReviewStyle> onReviewStyleChanged;
+  final ValueChanged<WordMaskMode> onWordMaskModeChanged;
   final QuranRepository? quranRepository;
   final QuranFoundationRepository? foundationRepository;
   final void Function(int start, int end) onChanged;
@@ -868,6 +957,10 @@ class _ByPageTab extends StatefulWidget {
   const _ByPageTab({
     required this.startPage,
     required this.endPage,
+    required this.reviewStyle,
+    required this.wordMaskMode,
+    required this.onReviewStyleChanged,
+    required this.onWordMaskModeChanged,
     this.quranRepository,
     this.foundationRepository,
     required this.onChanged,
@@ -934,9 +1027,20 @@ class _ByPageTabState extends State<_ByPageTab> {
       children: [
         _SectionHeader(
           isThai ? 'เลือกช่วงหน้า' : 'Select Page Range',
-          isThai
-              ? 'ทบทวนทีละหน้า — เห็น 2× แล้วซ่อน 2× เลื่อนอัตโนมัติ'
-              : 'Review page by page — 2× visible then 2× hidden, auto-advance to next page.',
+          widget.reviewStyle == ReviewStyle.light
+              ? (isThai
+                  ? 'ทบทวนทีละหน้า — อ่าน 1 รอบ พร้อมไฮไลต์คำถูก-ผิดสด'
+                  : 'Review page by page — 1× continuous pass with live word highlights.')
+              : (isThai
+                  ? 'ทบทวนทีละหน้า — เห็น 2× แล้วซ่อน 2× เลื่อนอัตโนมัติ'
+                  : 'Review page by page — 2× visible then 2× hidden, auto-advance to next page.'),
+        ),
+        const SizedBox(height: 18),
+        _ReviewStyleSelector(
+          reviewStyle: widget.reviewStyle,
+          wordMaskMode: widget.wordMaskMode,
+          onReviewStyleChanged: widget.onReviewStyleChanged,
+          onWordMaskModeChanged: widget.onWordMaskModeChanged,
         ),
         if (widget.quranRepository != null) ...[
           const SizedBox(height: 16),
@@ -997,7 +1101,12 @@ class _ByPageTabState extends State<_ByPageTab> {
           textTheme: textTheme,
           items: [
             (isThai ? 'หน้า' : 'Pages', '$count'),
-            (isThai ? 'เฟส/หน้า' : 'Phases/Page', '2V + 2H'),
+            (
+              isThai ? 'เฟส/หน้า' : 'Phases/Page',
+              widget.reviewStyle == ReviewStyle.light
+                  ? (isThai ? '1 รอบ' : '1× Light')
+                  : '2V + 2H',
+            ),
             (isThai ? 'ทั้งหมด' : 'Total Steps', '$count'),
           ],
         ),
@@ -1009,6 +1118,236 @@ class _ByPageTabState extends State<_ByPageTab> {
 // =============================================================================
 // Shared helper widgets (private to this file)
 // =============================================================================
+
+class _ReviewStyleSelector extends StatelessWidget {
+  final ReviewStyle reviewStyle;
+  final WordMaskMode wordMaskMode;
+  final ValueChanged<ReviewStyle> onReviewStyleChanged;
+  final ValueChanged<WordMaskMode> onWordMaskModeChanged;
+
+  const _ReviewStyleSelector({
+    required this.reviewStyle,
+    required this.wordMaskMode,
+    required this.onReviewStyleChanged,
+    required this.onWordMaskModeChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.appColors;
+    final isThai = context.watch<SettingsProvider>().languageCode == 'th';
+
+    Widget buildStyleCard({
+      required ReviewStyle style,
+      required String title,
+      required String badge,
+      required String subtitle,
+      required IconData icon,
+    }) {
+      final selected = reviewStyle == style;
+      return InkWell(
+        onTap: () => onReviewStyleChanged(style),
+        borderRadius: BorderRadius.circular(AppTheme.radius),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: selected ? colors.primaryLight : colors.surface,
+            borderRadius: BorderRadius.circular(AppTheme.radius),
+            border: Border.all(
+              color: selected ? colors.primary : colors.borderSoft,
+              width: selected ? 1.5 : 1.0,
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: selected ? colors.primary : colors.surfaceMuted,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                ),
+                child: Icon(
+                  icon,
+                  size: 17,
+                  color: selected ? colors.textInverse : colors.textMuted,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            style: GoogleFonts.notoSansThai(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: selected ? colors.primary : colors.textStrong,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? colors.primary.withValues(alpha: 0.14)
+                                : colors.surfaceMuted,
+                            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                            border: Border.all(
+                              color: selected
+                                  ? colors.primaryLightBorder
+                                  : colors.borderSoft,
+                            ),
+                          ),
+                          child: Text(
+                            badge,
+                            style: GoogleFonts.notoSansThai(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: selected ? colors.primary : colors.textMuted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      subtitle,
+                      style: GoogleFonts.notoSansThai(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w400,
+                        color: colors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colors.surfaceMuted,
+        borderRadius: BorderRadius.circular(AppTheme.radius),
+        border: Border.all(color: colors.borderSoft),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            isThai ? 'รูปแบบการทบทวน' : 'Review Style',
+            style: GoogleFonts.notoSansThai(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: colors.textStrong,
+            ),
+          ),
+          const SizedBox(height: 10),
+          buildStyleCard(
+            style: ReviewStyle.light,
+            title: isThai ? 'ทบทวนอิสระ Light' : 'Light Review',
+            badge: isThai ? '1 รอบ · ไมค์สด' : '1x · Live Mic',
+            subtitle: isThai
+                ? 'อ่านรวดเดียว ไฮไลต์คำถูกเขียว-ผิดแดง'
+                : 'Single pass with live green/red word highlights',
+            icon: Icons.graphic_eq_rounded,
+          ),
+          const SizedBox(height: 8),
+          buildStyleCard(
+            style: ReviewStyle.standard,
+            title: isThai ? 'ทบทวนมาตรฐาน' : 'Standard Review',
+            badge: isThai ? '2 ดู + 2 ซ่อน' : '2x + 2x',
+            subtitle: isThai
+                ? 'อ่านดูตัวบท 2 รอบ และปิดซ่อน 2 รอบ'
+                : '2x visible + 2x hidden passes',
+            icon: Icons.repeat_rounded,
+          ),
+          if (reviewStyle == ReviewStyle.light) ...[
+            const SizedBox(height: 12),
+            Text(
+              isThai ? 'ตัวบทเริ่มต้น' : 'Initial Text',
+              style: GoogleFonts.notoSansThai(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: colors.foreground,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final item in [
+                  (
+                    WordMaskMode.visible,
+                    isThai ? 'เปิดอ่านทั้งหมด' : 'Visible',
+                  ),
+                  (
+                    WordMaskMode.partial,
+                    isThai ? 'ซ่อนบางคำ' : 'Partial',
+                  ),
+                  (
+                    WordMaskMode.hidden,
+                    isThai ? 'ซ่อนทั้งหมด' : 'Hidden',
+                  ),
+                ]) ...[
+                  if (item.$1 != WordMaskMode.visible) const SizedBox(width: 6),
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => onWordMaskModeChanged(item.$1),
+                      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: wordMaskMode == item.$1
+                              ? colors.primary
+                              : colors.surface,
+                          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                          border: Border.all(
+                            color: wordMaskMode == item.$1
+                                ? colors.primary
+                                : colors.borderSoft,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          item.$2,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.notoSansThai(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: wordMaskMode == item.$1
+                                ? colors.textInverse
+                                : colors.foreground,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
 
 class _SectionHeader extends StatelessWidget {
   final String title;

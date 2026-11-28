@@ -199,6 +199,43 @@ void main() {
         '2:255\nhttps://quran-th.com/surah/2#v-255',
       );
     });
+
+    test(
+      'share footnote helpers use verse-local id instead of origId and resolve translation keys',
+      () {
+        expect(getShareFootnoteNumber(1, 0), 1);
+        expect(getShareFootnoteNumber(0, 1), 2);
+        expect(
+          formatShareFootnoteLine(
+            id: 1,
+            text: 'คือจะให้มีความรักขึ้นในจิตใจของปวงบ่าวที่ดีของพระองค์',
+            index: 0,
+          ),
+          '[1] คือจะให้มีความรักขึ้นในจิตใจของปวงบ่าวที่ดีของพระองค์',
+        );
+        expect(
+          resolveShareFootnoteTranslationKey(
+            translationLabel: 'สมาคมนักเรียนเก่าอาหรับ (ฉบับปรับปรุงภาษา)',
+            isThai: false,
+          ),
+          'thai_v3',
+        );
+        expect(
+          resolveShareFootnoteTranslationKey(
+            translationLabel: 'Malay (Basmeih)',
+            isThai: true,
+          ),
+          '',
+        );
+        expect(
+          resolveShareFootnoteTranslationKey(
+            translationLabel: 'English (Hilali & Khan)',
+            isThai: true,
+          ),
+          'en_hilali_khan',
+        );
+      },
+    );
   });
 
   group('UthmanicHafs real verses rendering', () {
@@ -589,6 +626,116 @@ void main() {
         }
 
         expect(overflowErrors, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'VerseShareSheet displays verse-local [1] instead of origId [84] on card and in copied text',
+      (tester) async {
+        final previousOnError = FlutterError.onError;
+        String? copiedText;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            final args = call.arguments as Map<dynamic, dynamic>;
+            copiedText = args['text'] as String?;
+          }
+          return null;
+        });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, null);
+        });
+
+        FlutterError.onError = (details) {
+          if (details.exceptionAsString().contains('allowRuntimeFetching')) {
+            return;
+          }
+          previousOnError?.call(details);
+        };
+
+        try {
+          await tester.pumpWidget(
+            buildSheetHost(
+              languageCode: 'th',
+              triggerBuilder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    VerseShareSheet.show(
+                      ctx,
+                      surahId: '19',
+                      verseId: '96',
+                      surahName: 'มัรยัม',
+                      arabicText:
+                          'إِنَّ ٱلَّذِينَ ءَامَنُواْ وَعَمِلُواْ ٱلصَّٰلِحَٰتِ سَيَجۡعَلُ لَهُمُ ٱلرَّحۡمَٰنُ وُدّٗا',
+                      translationText:
+                          'แท้จริง บรรดาผู้ศรัทธาและประกอบคุณงามความดีทั้งหลายนั้น พระผู้ทรงกรุณาปรานีจะทรงโปรดปรานความรักใคร่แก่พวกเขา',
+                      annotatedTranslationText:
+                          'แท้จริง บรรดาผู้ศรัทธาและประกอบคุณงามความดีทั้งหลายนั้น พระผู้ทรงกรุณาปรานีจะทรงโปรดปรานความรักใคร่แก่พวกเขา[1]',
+                      footnotes: [
+                        FootnoteItem(
+                          id: 1,
+                          origId: 84,
+                          text:
+                              'คือจะให้มีความรักขึ้นในจิตใจของปวงบ่าวที่ดีของพระองค์',
+                        ),
+                      ],
+                      isThai: true,
+                    );
+                  },
+                  child: const Text('Open Maryam 19:96'),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.tap(find.text('Open Maryam 19:96'));
+          await tester.pumpAndSettle();
+
+          final cardFinder = find.byKey(const ValueKey('verse_share_card'));
+          final fnToggle = find.text('เชิงอรรถทั้งหมด (1)');
+          await tester.ensureVisible(fnToggle);
+          await tester.pumpAndSettle();
+          await tester.tap(fnToggle);
+          await tester.pumpAndSettle();
+
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.textContaining('แก่พวกเขา[1]'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.text(
+                '[1] คือจะให้มีความรักขึ้นในจิตใจของปวงบ่าวที่ดีของพระองค์',
+              ),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.textContaining('[84]'),
+            ),
+            findsNothing,
+          );
+
+          await tester.tap(find.text('คัดลอกข้อความ'));
+          await tester.pump();
+          expect(copiedText, contains('แก่พวกเขา[1]'));
+          expect(
+            copiedText,
+            contains(
+              '[1] คือจะให้มีความรักขึ้นในจิตใจของปวงบ่าวที่ดีของพระองค์',
+            ),
+          );
+          expect(copiedText, isNot(contains('[84]')));
+        } finally {
+          FlutterError.onError = previousOnError;
+        }
       },
     );
 

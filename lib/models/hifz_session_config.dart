@@ -3,6 +3,9 @@
 // Core configuration models for the dual-mode Hifz system.
 // This file ONLY contains pure data models — zero UI, zero DB logic.
 
+import '../utils/hifz_light_review_utils.dart';
+export '../utils/hifz_light_review_utils.dart';
+
 /// Top-level mode that determines which learning routine to run.
 enum HifzSessionType {
   /// 10x visible / 5x hidden Takrar method, per verse/sub-chunk.
@@ -39,6 +42,10 @@ class ReviewTargetParams {
   final int? startPage; // inclusive
   final int? endPage; // inclusive
 
+  // --- Light Review fields ---
+  final ReviewStyle reviewStyle;
+  final WordMaskMode wordMaskMode;
+
   const ReviewTargetParams({
     this.startSurah,
     this.endSurah,
@@ -47,33 +54,76 @@ class ReviewTargetParams {
     this.endVerse,
     this.startPage,
     this.endPage,
+    this.reviewStyle = ReviewStyle.standard,
+    this.wordMaskMode = WordMaskMode.visible,
   });
 
   /// Creates a params object for bySurah mode.
   factory ReviewTargetParams.bySurah({
     required int startSurah,
     required int endSurah,
+    ReviewStyle reviewStyle = ReviewStyle.standard,
+    WordMaskMode wordMaskMode = WordMaskMode.visible,
   }) =>
-      ReviewTargetParams(startSurah: startSurah, endSurah: endSurah);
+      ReviewTargetParams(
+        startSurah: startSurah,
+        endSurah: endSurah,
+        reviewStyle: reviewStyle,
+        wordMaskMode: wordMaskMode,
+      );
 
   /// Creates a params object for byVerses mode.
   factory ReviewTargetParams.byVerses({
     required int surahNumber,
     required int startVerse,
     required int endVerse,
+    ReviewStyle reviewStyle = ReviewStyle.standard,
+    WordMaskMode wordMaskMode = WordMaskMode.visible,
   }) =>
       ReviewTargetParams(
         surahNumber: surahNumber,
         startVerse: startVerse,
         endVerse: endVerse,
+        reviewStyle: reviewStyle,
+        wordMaskMode: wordMaskMode,
       );
 
   /// Creates a params object for byPage mode.
   factory ReviewTargetParams.byPage({
     required int startPage,
     required int endPage,
+    ReviewStyle reviewStyle = ReviewStyle.standard,
+    WordMaskMode wordMaskMode = WordMaskMode.visible,
   }) =>
-      ReviewTargetParams(startPage: startPage, endPage: endPage);
+      ReviewTargetParams(
+        startPage: startPage,
+        endPage: endPage,
+        reviewStyle: reviewStyle,
+        wordMaskMode: wordMaskMode,
+      );
+
+  ReviewTargetParams copyWith({
+    int? startSurah,
+    int? endSurah,
+    int? surahNumber,
+    int? startVerse,
+    int? endVerse,
+    int? startPage,
+    int? endPage,
+    ReviewStyle? reviewStyle,
+    WordMaskMode? wordMaskMode,
+  }) =>
+      ReviewTargetParams(
+        startSurah: startSurah ?? this.startSurah,
+        endSurah: endSurah ?? this.endSurah,
+        surahNumber: surahNumber ?? this.surahNumber,
+        startVerse: startVerse ?? this.startVerse,
+        endVerse: endVerse ?? this.endVerse,
+        startPage: startPage ?? this.startPage,
+        endPage: endPage ?? this.endPage,
+        reviewStyle: reviewStyle ?? this.reviewStyle,
+        wordMaskMode: wordMaskMode ?? this.wordMaskMode,
+      );
 
   /// Serialises to a JSON-compatible map for database storage.
   Map<String, dynamic> toJson() => {
@@ -84,6 +134,8 @@ class ReviewTargetParams {
         'endVerse': endVerse,
         'startPage': startPage,
         'endPage': endPage,
+        'reviewStyle': reviewStyle.name,
+        'wordMaskMode': wordMaskMode.name,
       };
 
   /// Deserialises from a JSON-compatible map.
@@ -96,6 +148,14 @@ class ReviewTargetParams {
         endVerse: json['endVerse'] as int?,
         startPage: json['startPage'] as int?,
         endPage: json['endPage'] as int?,
+        reviewStyle: json['reviewStyle'] == 'light'
+            ? ReviewStyle.light
+            : ReviewStyle.standard,
+        wordMaskMode: json['wordMaskMode'] == 'partial'
+            ? WordMaskMode.partial
+            : (json['wordMaskMode'] == 'hidden'
+                ? WordMaskMode.hidden
+                : WordMaskMode.visible),
       );
 }
 
