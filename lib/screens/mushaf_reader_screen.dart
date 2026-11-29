@@ -374,6 +374,7 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
                   foundationRepository: widget.foundationRepository,
                   initialSurah: surahId,
                   initialVerseId: verseId,
+                  saveToFreeReadOnly: true,
                 ),
               ),
             );

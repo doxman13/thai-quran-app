@@ -778,7 +778,11 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
               alignment: WrapAlignment.center,
               children: [
                 FilledButton.icon(
-                  onPressed: () => _openReading(surahId: '1', verseId: '1'),
+                  onPressed: () => _openReading(
+                    surahId: '1',
+                    verseId: '1',
+                    saveToFreeReadOnly: true,
+                  ),
                   icon: const Icon(Icons.menu_book, size: 14),
                   label: Text(
                     isThai ? 'อ่านฉบับแปล (อัลฟาติหะฮฺ)' : 'Read Meaning (Al-Fatihah)',
@@ -1677,6 +1681,7 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
                           _openReading(
                             surahId: surahId,
                             verseId: verseId,
+                            saveToFreeReadOnly: true,
                             recordRecentRead: false,
                           );
                         },

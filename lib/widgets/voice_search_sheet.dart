@@ -657,6 +657,7 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
                             initialSurah: item.surah.toString(),
                             initialVerseIndex: item.ayah - 1,
                             initialVerseId: key,
+                            saveToFreeReadOnly: true,
                           ),
                         ),
                       );

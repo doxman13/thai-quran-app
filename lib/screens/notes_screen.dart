@@ -82,6 +82,7 @@ class NotesScreen extends StatelessWidget {
                           repository: repository,
                           initialSurah: surahId,
                           initialVerseId: verseId,
+                          saveToFreeReadOnly: true,
                         ),
                       ),
                     );

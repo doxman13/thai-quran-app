@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
 import '../data/tadabbur_repository.dart';
 import '../data/quran_repository.dart';
 import '../data/offline_surah_names.dart';
 import '../data/medina_mushaf_pages.dart';
+import '../providers/mushaf_reading_provider.dart';
 import '../shared/shared.dart';
 import 'mushaf_reader_screen.dart';
 import '../data/quran_foundation_repository.dart';
@@ -729,16 +731,20 @@ class _TadabburAdminScreenState extends State<TadabburAdminScreen> {
                 icon: const Icon(Icons.menu_book, size: 16, color: Color(0xFF8A6530)),
                 tooltip: 'เปิดในมุศหัฟ',
                 visualDensity: VisualDensity.compact,
-                onPressed: () {
+                onPressed: () async {
                   final sId = int.tryParse(surahId) ?? 1;
                   final vId = int.tryParse(verseId) ?? 1;
                   final page = getMedinaMushafPageNumber(sId, vId);
+                  final mushafProvider = context.read<MushafReadingProvider>();
+                  final freeProfile = await mushafProvider.openFreeRead(1);
+                  if (!mounted) return;
                   Navigator.push(
                     context,
                     MaterialPageRoute(
                       builder: (_) => MushafReaderScreen(
                         quranRepository: widget.repository,
                         foundationRepository: _foundationRepo,
+                        profileId: freeProfile.id,
                         initialPage: page,
                         initialHighlightVerseKey: '$sId:$vId',
                       ),

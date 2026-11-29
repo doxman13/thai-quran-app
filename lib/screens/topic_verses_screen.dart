@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../data/medina_mushaf_pages.dart';
 import '../data/quran_foundation_repository.dart';
 import '../data/quran_repository.dart';
+import '../providers/mushaf_reading_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/translation_manager_provider.dart';
 import '../services/offline_quran_database_service.dart';
@@ -248,6 +249,7 @@ class _TopicVersesScreenState extends State<TopicVersesScreen> {
                                           initialSurah: surahNum.toString(),
                                           initialVerseIndex: ayahNum - 1,
                                           initialVerseId: verseKey,
+                                          saveToFreeReadOnly: true,
                                         ),
                                       ),
                                     );
@@ -280,9 +282,14 @@ class _TopicVersesScreenState extends State<TopicVersesScreen> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: OutlinedButton.icon(
-                                  onPressed: () {
+                                  onPressed: () async {
                                     final repo =
                                         context.read<QuranRepository>();
+                                    final mushafProvider =
+                                        context.read<MushafReadingProvider>();
+                                    final freeProfile =
+                                        await mushafProvider.openFreeRead(1);
+                                    if (!context.mounted) return;
                                     Navigator.push(
                                       context,
                                       MaterialPageRoute(
@@ -290,6 +297,7 @@ class _TopicVersesScreenState extends State<TopicVersesScreen> {
                                           quranRepository: repo,
                                           foundationRepository:
                                               QuranFoundationRepository(),
+                                          profileId: freeProfile.id,
                                           initialPage: pageNum,
                                           initialHighlightVerseKey: verseKey,
                                         ),

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:timeago/timeago.dart' as timeago;
 
+import '../providers/mushaf_reading_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/thai_text_protection_provider.dart';
 import '../data/quran_repository.dart';
@@ -572,15 +573,20 @@ class _TadabburCommunityScreenState extends State<TadabburCommunityScreen> {
           repository: widget.repository,
           initialSurah: surahId,
           initialVerseId: verseId,
+          saveToFreeReadOnly: true,
         ),
       ),
     );
   }
 
-  void _openMushaf(String surahId, String verseId) {
+  Future<void> _openMushaf(String surahId, String verseId) async {
     final sId = int.tryParse(surahId) ?? 1;
     final vId = int.tryParse(verseId) ?? 1;
     final pageNumber = getMedinaMushafPageNumber(sId, vId);
+    final freeProfile = await context.read<MushafReadingProvider>().openFreeRead(
+      1,
+    );
+    if (!mounted) return;
 
     Navigator.push(
       context,
@@ -588,6 +594,7 @@ class _TadabburCommunityScreenState extends State<TadabburCommunityScreen> {
         builder: (_) => MushafReaderScreen(
           quranRepository: widget.repository,
           foundationRepository: _foundationRepository,
+          profileId: freeProfile.id,
           initialPage: pageNumber,
           initialHighlightVerseKey: '$sId:$vId',
         ),

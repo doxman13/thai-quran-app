@@ -553,6 +553,7 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool _isFlushingProfileSync = false;
   bool _isDeletedAtColumnSupported = true;
   final Map<String, LocalReadingProfile> _pendingProfileSyncs = {};
+  DateTime? _lastResumeSyncAt;
 
   Timer? _readingStateSyncTimer;
   int? _pendingReadingStateVerseIndex;
@@ -563,7 +564,12 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   List<LocalReadingProfile> get profiles {
     final userProfiles = _profiles
-        .where((p) => p.userId == currentUserId && !isShortcutProfile(p))
+        .where(
+          (p) =>
+              p.userId == currentUserId &&
+              !isShortcutProfile(p) &&
+              p.deletedAt == null,
+        )
         .toList();
     final hasCustomActive = userProfiles.any(
       (p) => !isFreeReadProfile(p) && !p.isArchived,
@@ -577,7 +583,11 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
   List<LocalReadingProfile> get activeProfiles {
     final allActive = _profiles
         .where(
-          (profile) => !profile.isArchived && profile.userId == currentUserId && !isShortcutProfile(profile),
+          (profile) =>
+              !profile.isArchived &&
+              profile.deletedAt == null &&
+              profile.userId == currentUserId &&
+              !isShortcutProfile(profile),
         )
         .toList();
     final hasCustomActive = allActive.any((p) => !isFreeReadProfile(p));
@@ -592,7 +602,11 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
   List<LocalReadingProfile> get archivedProfiles {
     final allArchived = _profiles
         .where(
-          (profile) => profile.isArchived && profile.userId == currentUserId && !isShortcutProfile(profile),
+          (profile) =>
+              profile.isArchived &&
+              profile.deletedAt == null &&
+              profile.userId == currentUserId &&
+              !isShortcutProfile(profile),
         )
         .toList();
     return allArchived
@@ -754,6 +768,25 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(flushPendingProfileSyncs());
       unawaited(flushPendingRecentReadingSync());
       unawaited(flushPendingReadingStateSync());
+    } else if (state == AppLifecycleState.resumed) {
+      unawaited(_syncOnResumeIfNeeded());
+    }
+  }
+
+  Future<void> _syncOnResumeIfNeeded() async {
+    await _loadCompleter.future;
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return;
+    final now = DateTime.now();
+    if (_lastResumeSyncAt != null &&
+        now.difference(_lastResumeSyncAt!) < const Duration(seconds: 15)) {
+      return;
+    }
+    _lastResumeSyncAt = now;
+    try {
+      await reconcileProfilesOnBoot(user.id);
+    } catch (e) {
+      debugPrint('Error syncing reading profiles on resume: $e');
     }
   }
 
@@ -771,11 +804,19 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
         // Guard logout: ensure guest profiles are preserved and default is active
         _ensureDefaultProfile();
         final guestActive = _profiles
-            .where((p) => p.userId == _localUserId && !p.isArchived)
+            .where(
+              (p) =>
+                  p.userId == _localUserId &&
+                  !p.isArchived &&
+                  p.deletedAt == null,
+            )
             .firstOrNull;
         _activeProfileId =
             guestActive?.id ??
-            _profiles.where((p) => p.userId == _localUserId).firstOrNull?.id;
+            _profiles
+                .where((p) => p.userId == _localUserId && p.deletedAt == null)
+                .firstOrNull
+                ?.id;
         await _save(immediate: true);
         notifyListeners();
       }
@@ -787,7 +828,9 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
   LocalReadingProfile? _getLatestReadProfile(
     List<LocalReadingProfile> userProfiles,
   ) {
-    final activeList = userProfiles.where((p) => !p.isArchived).toList();
+    final activeList = userProfiles
+        .where((p) => !p.isArchived && p.deletedAt == null)
+        .toList();
     if (activeList.isEmpty) return null;
 
     // Sort by updatedAt descending (newest first)
@@ -1269,12 +1312,27 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
       // Index remote profiles by id and slug/name for fast lookup.
       final Map<String, Map<String, dynamic>> remoteById = {};
       final Map<String, Map<String, dynamic>> remoteBySlug = {};
+      final Map<String, Map<String, dynamic>> remoteTombstonesByBaseSlug = {};
       for (final dbP in dbProfiles) {
         final rId = dbP['id']?.toString();
         final rSlug = dbP['slug']?.toString();
         final rName = dbP['name']?.toString() ?? '';
+        final rDeletedAt = dbP['deleted_at'];
         if (rId != null) remoteById[rId] = dbP;
-        if (rSlug != null) remoteBySlug[rSlug.toLowerCase()] = dbP;
+        if (rSlug != null) {
+          final slugKey = rSlug.toLowerCase();
+          final existing = remoteBySlug[slugKey];
+          if (existing == null ||
+              (rDeletedAt != null && existing['deleted_at'] == null)) {
+            remoteBySlug[slugKey] = dbP;
+          }
+          // Track soft-deleted rows whose slug was suffixed (e.g. `_deleted_<ts>`).
+          final deletedMarkerIdx = slugKey.indexOf('_deleted_');
+          if (rDeletedAt != null && deletedMarkerIdx > 0) {
+            final baseSlug = slugKey.substring(0, deletedMarkerIdx);
+            remoteTombstonesByBaseSlug.putIfAbsent(baseSlug, () => dbP);
+          }
+        }
         if (rSlug == 'free_read' ||
             rSlug == 'main_read' ||
             isFreeReadProfileName(rName)) {
@@ -1307,6 +1365,10 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
           matchedRemote = remoteBySlug['free_read'];
         } else if (remoteBySlug.containsKey(localP.slug.toLowerCase())) {
           matchedRemote = remoteBySlug[localP.slug.toLowerCase()];
+        } else if (remoteTombstonesByBaseSlug.containsKey(
+          localP.slug.toLowerCase(),
+        )) {
+          matchedRemote = remoteTombstonesByBaseSlug[localP.slug.toLowerCase()];
         }
 
         if (matchedRemote != null) {
@@ -1335,6 +1397,8 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
                 updatedAt: remoteDeletedAt,
               ),
             );
+            localStateChanged = true;
+            hasRemoteUpdates = true;
             continue;
           }
 
@@ -1407,6 +1471,16 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
             }
           }
         } else {
+          // Previously synced UUID profiles (non-Free-Read) that no longer exist
+          // anywhere in Supabase were deleted remotely; remove locally rather
+          // than re-uploading and resurrecting them.
+          if (localP.deletedAt == null &&
+              !isFreeReadProfile(localP) &&
+              isValidUuid(localP.id)) {
+            localStateChanged = true;
+            hasRemoteUpdates = true;
+            continue;
+          }
           // Local-only: keep local (including tombstones) and sync to remote.
           reconciledProfiles.add(localP);
           profilesToSync.add(localP.id);
@@ -1421,10 +1495,12 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
         if (dbP['deleted_at'] != null) continue;
 
         final rSlug = dbP['slug']?.toString() ?? '';
-        // Double check we don't duplicate by name
+        // Double check we don't duplicate by name against non-deleted profiles.
         if (reconciledProfiles.any(
           (p) =>
-              p.userId == userId && p.slug.toLowerCase() == rSlug.toLowerCase(),
+              p.userId == userId &&
+              p.deletedAt == null &&
+              p.slug.toLowerCase() == rSlug.toLowerCase(),
         )) {
           continue;
         }
@@ -2007,39 +2083,63 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
         await _syncProfileToSupabase(profile);
       }
 
-      await client
-          .from('user_reading_profiles')
-          .delete()
-          .eq('user_id', user.id)
-          .eq('profile_name', profile.name);
-
-      if (hasUuid) {
-        // Also remove the legacy row by the IDs that can link it to this
-        // profile, so the web client cannot re-import it as an active goal.
-        try {
-          await client
-              .from('user_reading_profiles')
-              .delete()
-              .eq('user_id', user.id)
-              .eq('id', profile.id);
-        } catch (_) {
-          // Name delete above remains the fallback.
-        }
-        try {
-          await client
-              .from('user_reading_profiles')
-              .delete()
-              .eq('user_id', user.id)
-              .eq('web_profile_id', profile.id);
-        } catch (_) {
-          // Older deployments do not have web_profile_id; the name delete
-          // above is the fallback.
-        }
-      }
+      await _cleanupLegacyReadingProfileRow(user.id, profile);
     } catch (e) {
       debugPrint('Error archiving reading profile in Supabase: $e');
       // Queue the full-row upsert so the archive is retried later.
       _queueProfileSync(profile, delay: Duration.zero);
+    }
+
+    // If the user tapped Undo before the archive call finished, re-push the
+    // restored state so the in-flight archive cannot overwrite it.
+    final latestLocal = _profiles.where((p) => p.id == profile.id).firstOrNull;
+    if (latestLocal != null &&
+        !latestLocal.isArchived &&
+        latestLocal.deletedAt == null) {
+      _queueProfileSync(latestLocal, delay: Duration.zero);
+    }
+  }
+
+  Future<void> _cleanupLegacyReadingProfileRow(
+    String userId,
+    LocalReadingProfile profile,
+  ) async {
+    final client = Supabase.instance.client;
+    final uuidRegExp = RegExp(
+      r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+    );
+    final bool hasUuid = uuidRegExp.hasMatch(profile.id);
+
+    try {
+      await client
+          .from('user_reading_profiles')
+          .delete()
+          .eq('user_id', userId)
+          .eq('profile_name', profile.name);
+    } catch (_) {}
+
+    if (hasUuid) {
+      // Also remove the legacy row by the IDs that can link it to this
+      // profile, so the web client cannot re-import it as an active goal.
+      try {
+        await client
+            .from('user_reading_profiles')
+            .delete()
+            .eq('user_id', userId)
+            .eq('id', profile.id);
+      } catch (_) {
+        // Name delete above remains the fallback.
+      }
+      try {
+        await client
+            .from('user_reading_profiles')
+            .delete()
+            .eq('user_id', userId)
+            .eq('web_profile_id', profile.id);
+      } catch (_) {
+        // Older deployments do not have web_profile_id; the name delete
+        // above is the fallback.
+      }
     }
   }
 
@@ -2189,6 +2289,11 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     await _save(immediate: true);
     notifyListeners();
     _queueProfileSync(updated, delay: Duration.zero);
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user != null) {
+      await _cleanupLegacyReadingProfileRow(user.id, updated);
+      await flushPendingProfileSyncs();
+    }
   }
 
   Future<void> setActiveProfile(String profileId) async {
@@ -2196,8 +2301,10 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     final profile = _profiles
         .where((profile) => profile.id == profileId)
         .firstOrNull;
-    // Archived goals are history-only until explicitly restored.
-    if (profile == null || profile.isArchived) return;
+    // Archived or deleted goals cannot become active.
+    if (profile == null || profile.isArchived || profile.deletedAt != null) {
+      return;
+    }
     _activeProfileId = profileId;
     await _save(immediate: true);
     notifyListeners();
@@ -2349,6 +2456,9 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
 
     _queueProfileSync(updated, delay: Duration.zero);
+    if (Supabase.instance.client.auth.currentUser != null) {
+      unawaited(flushPendingProfileSyncs());
+    }
   }
 
   Future<LocalBookmarkCategory> ensureBookmarkCategory({

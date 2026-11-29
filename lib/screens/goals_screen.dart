@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/medina_mushaf_pages.dart';
 import '../data/quran_foundation_repository.dart';
@@ -198,6 +201,124 @@ class GoalsScreen extends StatefulWidget {
 class _GoalsScreenState extends State<GoalsScreen> {
   GoalFilterTab _filterTab = GoalFilterTab.all;
   bool _isArchivedExpanded = false;
+  Timer? _snackBarTimer;
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>?
+      _activeSnackBarController;
+  ScaffoldMessengerState? _scaffoldMessenger;
+  bool _isSyncingCloud = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_syncGoalsFromCloud());
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _scaffoldMessenger = ScaffoldMessenger.maybeOf(context);
+  }
+
+  @override
+  void dispose() {
+    _snackBarTimer?.cancel();
+    _snackBarTimer = null;
+    _dismissActiveSnackBar();
+    super.dispose();
+  }
+
+  void _dismissActiveSnackBar() {
+    try {
+      _activeSnackBarController?.close();
+    } catch (_) {}
+    _activeSnackBarController = null;
+  }
+
+  void _showTimedSnackBar(
+    String message, {
+    String? actionLabel,
+    Future<void> Function()? onAction,
+    Duration duration = const Duration(seconds: 4),
+  }) {
+    if (!mounted) return;
+    final messenger = _scaffoldMessenger ?? ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+
+    _snackBarTimer?.cancel();
+    _dismissActiveSnackBar();
+    messenger.clearSnackBars();
+
+    final controller = messenger.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: duration,
+        behavior: SnackBarBehavior.floating,
+        dismissDirection: DismissDirection.horizontal,
+        showCloseIcon: true,
+        action: actionLabel != null && onAction != null
+            ? SnackBarAction(
+                label: actionLabel,
+                onPressed: () {
+                  _snackBarTimer?.cancel();
+                  _activeSnackBarController = null;
+                  unawaited(onAction());
+                },
+              )
+            : null,
+      ),
+    );
+    _activeSnackBarController = controller;
+    _snackBarTimer = Timer(duration, () {
+      if (_activeSnackBarController == controller) {
+        _dismissActiveSnackBar();
+      }
+    });
+    controller.closed.then((_) {
+      if (_activeSnackBarController == controller) {
+        _snackBarTimer?.cancel();
+        _activeSnackBarController = null;
+      }
+    });
+  }
+
+  Future<void> _syncGoalsFromCloud() async {
+    if (_isSyncingCloud) return;
+    String? userId;
+    try {
+      userId = Supabase.instance.client.auth.currentUser?.id;
+    } catch (_) {
+      return;
+    }
+    if (userId == null) return;
+
+    _isSyncingCloud = true;
+    try {
+      final readingProv = context.read<LocalReadingProvider>();
+      final mushafProv = context.read<MushafReadingProvider>();
+      await Future.wait([
+        readingProv.reconcileProfilesOnBoot(userId),
+        mushafProv.syncWithSupabase(userId),
+      ]);
+    } catch (e) {
+      debugPrint('Error syncing goals from cloud: $e');
+    } finally {
+      _isSyncingCloud = false;
+    }
+  }
+
+  String _formatGoalActionError(Object error, bool isThai) {
+    final msg = error.toString().toLowerCase();
+    if (msg.contains('active reading profiles') ||
+        msg.contains('active mushaf profiles')) {
+      return isThai
+          ? 'สร้างเป้าหมายที่กำลังอ่านได้สูงสุด 10 รายการพร้อมกัน'
+          : 'You can have at most 10 active goals at a time.';
+    }
+    return isThai ? 'เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง' : 'Something went wrong. Please try again.';
+  }
 
   static const List<List<int>> _juzStarts = [
     [1, 1],
@@ -1722,8 +1843,11 @@ class _GoalsScreenState extends State<GoalsScreen> {
                 ),
               ],
             ),
-      body: CustomScrollView(
-        slivers: [
+      body: RefreshIndicator(
+        onRefresh: _syncGoalsFromCloud,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
             sliver: SliverList(
@@ -1985,6 +2109,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -2499,17 +2624,16 @@ class _GoalsScreenState extends State<GoalsScreen> {
               } else if (val == 'archive') {
                 await readingProv.archiveProfile(profile.id);
                 if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        isThai ? 'จัดเก็บเป้าหมายแล้ว' : 'Goal archived',
-                      ),
-                      action: SnackBarAction(
-                        label: isThai ? 'เลิกทำ' : 'Undo',
-                        onPressed: () => readingProv.restoreProfile(profile.id),
-                      ),
-                      duration: const Duration(seconds: 5),
-                    ),
+                  _showTimedSnackBar(
+                    isThai ? 'จัดเก็บเป้าหมายแล้ว' : 'Goal archived',
+                    actionLabel: isThai ? 'เลิกทำ' : 'Undo',
+                    onAction: () async {
+                      try {
+                        await readingProv.restoreProfile(profile.id);
+                      } catch (e) {
+                        _showTimedSnackBar(_formatGoalActionError(e, isThai));
+                      }
+                    },
                   );
                 }
               }
@@ -2698,17 +2822,16 @@ class _GoalsScreenState extends State<GoalsScreen> {
               } else if (val == 'archive') {
                 await mushafProv.archiveProfile(profile.id);
                 if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        isThai ? 'จัดเก็บเป้าหมายแล้ว' : 'Goal archived',
-                      ),
-                      action: SnackBarAction(
-                        label: isThai ? 'เลิกทำ' : 'Undo',
-                        onPressed: () => mushafProv.restoreProfile(profile.id),
-                      ),
-                      duration: const Duration(seconds: 5),
-                    ),
+                  _showTimedSnackBar(
+                    isThai ? 'จัดเก็บเป้าหมายแล้ว' : 'Goal archived',
+                    actionLabel: isThai ? 'เลิกทำ' : 'Undo',
+                    onAction: () async {
+                      try {
+                        await mushafProv.restoreProfile(profile.id);
+                      } catch (e) {
+                        _showTimedSnackBar(_formatGoalActionError(e, isThai));
+                      }
+                    },
                   );
                 }
               }
@@ -2888,12 +3011,15 @@ class _GoalsScreenState extends State<GoalsScreen> {
                           onPressed: () async {
                             try {
                               await readingProv.restoreProfile(profile.id);
+                              _showTimedSnackBar(
+                                isThai
+                                    ? 'กู้คืนเป้าหมาย "${profile.name}" แล้ว'
+                                    : 'Restored "${profile.name}"',
+                              );
                             } catch (e) {
-                              if (mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(e.toString())),
-                                );
-                              }
+                              _showTimedSnackBar(
+                                _formatGoalActionError(e, isThai),
+                              );
                             }
                           },
                           style: OutlinedButton.styleFrom(
@@ -2919,6 +3045,11 @@ class _GoalsScreenState extends State<GoalsScreen> {
                             );
                             if (confirmed) {
                               await readingProv.deleteProfile(profile.id);
+                              _showTimedSnackBar(
+                                isThai
+                                    ? 'ลบเป้าหมาย "${profile.name}" แล้ว'
+                                    : 'Deleted "${profile.name}"',
+                              );
                             }
                           },
                           style: OutlinedButton.styleFrom(
@@ -2979,12 +3110,15 @@ class _GoalsScreenState extends State<GoalsScreen> {
                           onPressed: () async {
                             try {
                               await mushafProv.restoreProfile(profile.id);
+                              _showTimedSnackBar(
+                                isThai
+                                    ? 'กู้คืนเป้าหมาย "${profile.name}" แล้ว'
+                                    : 'Restored "${profile.name}"',
+                              );
                             } catch (e) {
-                              if (mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text(e.toString())),
-                                );
-                              }
+                              _showTimedSnackBar(
+                                _formatGoalActionError(e, isThai),
+                              );
                             }
                           },
                           style: OutlinedButton.styleFrom(
@@ -3010,6 +3144,11 @@ class _GoalsScreenState extends State<GoalsScreen> {
                             );
                             if (confirmed) {
                               await mushafProv.deleteProfile(profile.id);
+                              _showTimedSnackBar(
+                                isThai
+                                    ? 'ลบเป้าหมาย "${profile.name}" แล้ว'
+                                    : 'Deleted "${profile.name}"',
+                              );
                             }
                           },
                           style: OutlinedButton.styleFrom(

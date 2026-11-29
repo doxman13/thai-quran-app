@@ -217,5 +217,217 @@ void main() {
         expect(overflowErrors, isEmpty);
       },
     );
+
+    testWidgets(
+      'archive Undo snackbar auto-dismisses even when accessibleNavigation is enabled',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({'languageCode': 'th'});
+        final settings = SettingsProvider();
+        final localReading = LocalReadingProvider();
+        final mushafReading = MushafReadingProvider();
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<SettingsProvider>.value(value: settings),
+              ChangeNotifierProvider<LocalReadingProvider>.value(
+                value: localReading,
+              ),
+              ChangeNotifierProvider<MushafReadingProvider>.value(
+                value: mushafReading,
+              ),
+              ChangeNotifierProvider<SupabaseProvider>.value(
+                value: _LoggedInSupabaseProvider(),
+              ),
+            ],
+            child: MaterialApp(
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  accessibleNavigation: true,
+                ),
+                child: child!,
+              ),
+              home: GoalsScreen(
+                repository: QuranRepository(),
+                foundationRepository: QuranFoundationRepository(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+
+        await localReading.createProfile(
+          name: 'Archive AutoDismiss Goal',
+          start: const VerseRef(surahId: '1', verseId: '1', verseKey: '1:1'),
+          target: const VerseRef(
+            surahId: '2',
+            verseId: '286',
+            verseKey: '2:286',
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.text('Archive AutoDismiss Goal'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byIcon(Icons.more_vert_rounded).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('จัดเก็บเป้าหมาย'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('จัดเก็บเป้าหมายแล้ว'), findsOneWidget);
+        expect(find.text('เลิกทำ'), findsOneWidget);
+
+        // Even with accessibleNavigation: true, our timer dismisses after 4s.
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        expect(find.text('จัดเก็บเป้าหมายแล้ว'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'archived Meaning and Mushaf goals delete permanently, restore, and keep tombstones hidden',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({'languageCode': 'th'});
+        final settings = SettingsProvider();
+        final localReading = LocalReadingProvider();
+        final mushafReading = MushafReadingProvider();
+
+        await tester.pumpWidget(
+          buildGoalsHarness(
+            localReading: localReading,
+            mushafReading: mushafReading,
+            settings: settings,
+            supabase: _LoggedInSupabaseProvider(),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+
+        await localReading.createProfile(
+          name: 'Archived Meaning Delete',
+          start: const VerseRef(surahId: '1', verseId: '1', verseKey: '1:1'),
+          target: const VerseRef(
+            surahId: '2',
+            verseId: '286',
+            verseKey: '2:286',
+          ),
+        );
+        await localReading.createProfile(
+          name: 'Archived Meaning Restore',
+          start: const VerseRef(surahId: '3', verseId: '1', verseKey: '3:1'),
+          target: const VerseRef(
+            surahId: '3',
+            verseId: '200',
+            verseKey: '3:200',
+          ),
+        );
+        await mushafReading.createPageRangeProfile(
+          name: 'Archived Mushaf Delete',
+          mushafId: 1,
+          startPage: 1,
+          targetPage: 50,
+          planMode: 'page_range',
+        );
+
+        final toArchiveMeaningDelete = localReading.activeProfiles
+            .firstWhere((p) => p.name == 'Archived Meaning Delete');
+        final toArchiveMeaningRestore = localReading.activeProfiles
+            .firstWhere((p) => p.name == 'Archived Meaning Restore');
+        final toArchiveMushafDelete = mushafReading.activeCustomProfiles
+            .firstWhere((p) => p.name == 'Archived Mushaf Delete');
+
+        await localReading.archiveProfile(toArchiveMeaningDelete.id);
+        await localReading.archiveProfile(toArchiveMeaningRestore.id);
+        await mushafReading.archiveProfile(toArchiveMushafDelete.id);
+        await tester.pumpAndSettle();
+
+        expect(localReading.archivedProfiles.length, 2);
+        expect(mushafReading.archivedCustomProfiles.length, 1);
+
+        // Expand Archived Goals card and test Restore + Delete Confirm flows.
+        await tester.scrollUntilVisible(
+          find.text('เป้าหมายที่จัดเก็บถาวร'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('เป้าหมายที่จัดเก็บถาวร'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Archived Meaning Delete'), findsOneWidget);
+        expect(find.text('Archived Meaning Restore'), findsOneWidget);
+        expect(find.text('Archived Mushaf Delete'), findsOneWidget);
+
+        // Permanently delete Meaning goal
+        await tester.scrollUntilVisible(
+          find.text('ลบ').first,
+          100,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(find.text('ลบ').first);
+        await tester.pumpAndSettle();
+        expect(find.text('ลบเป้าหมายถาวร?'), findsOneWidget);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('ลบ'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Reload providers from SharedPreferences: tombstones must stay excluded.
+        final reloadedReading = LocalReadingProvider();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(
+          localReading.archivedProfiles.any(
+            (p) => p.name == 'Archived Meaning Delete',
+          ),
+          isFalse,
+        );
+        expect(
+          reloadedReading.profiles.any(
+            (p) => p.name == 'Archived Meaning Delete',
+          ),
+          isFalse,
+        );
+        expect(
+          reloadedReading.archivedProfiles.any(
+            (p) => p.name == 'Archived Meaning Delete',
+          ),
+          isFalse,
+        );
+
+        // Restore remaining archived Meaning goal
+        await tester.tap(find.text('กู้คืน').first);
+        await tester.pumpAndSettle();
+        expect(
+          localReading.activeProfiles.any(
+            (p) => p.name == 'Archived Meaning Restore',
+          ),
+          isTrue,
+        );
+        expect(localReading.archivedProfiles, isEmpty);
+
+        // Permanently delete archived Mushaf goal
+        await tester.tap(find.text('ลบ').first);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('ลบ'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(mushafReading.archivedCustomProfiles, isEmpty);
+        final reloadedMushaf = MushafReadingProvider();
+        await reloadedMushaf.load();
+        expect(reloadedMushaf.archivedCustomProfiles, isEmpty);
+        expect(reloadedMushaf.activeCustomProfiles, isEmpty);
+      },
+    );
   });
 }

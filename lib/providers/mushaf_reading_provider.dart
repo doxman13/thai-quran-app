@@ -33,6 +33,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool _isDeletedAtColumnSupported = true;
   bool _isRecentKeyColumnSupported = true;
   final Map<String, MushafProfile> _pendingProfileSyncs = {};
+  DateTime? _lastResumeSyncAt;
 
   MushafReadingProvider() {
     WidgetsBinding.instance.addObserver(this);
@@ -48,6 +49,25 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
         state == AppLifecycleState.detached) {
       unawaited(flushPendingProfileSyncs());
       unawaited(flushPendingRecentReadingSync());
+    } else if (state == AppLifecycleState.resumed) {
+      unawaited(_syncOnResumeIfNeeded());
+    }
+  }
+
+  Future<void> _syncOnResumeIfNeeded() async {
+    await _loadCompleter.future;
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return;
+    final now = DateTime.now();
+    if (_lastResumeSyncAt != null &&
+        now.difference(_lastResumeSyncAt!) < const Duration(seconds: 15)) {
+      return;
+    }
+    _lastResumeSyncAt = now;
+    try {
+      await syncWithSupabase(user.id);
+    } catch (e) {
+      debugPrint('Error syncing Mushaf on resume: $e');
     }
   }
 
@@ -606,6 +626,9 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     await _save();
     notifyListeners();
     _queueProfileSync(updated, delay: Duration.zero);
+    if (Supabase.instance.client.auth.currentUser != null) {
+      unawaited(flushPendingProfileSyncs());
+    }
   }
 
   /// Soft-delete an archived Mushaf goal. The tombstone is synced to Supabase
@@ -636,6 +659,9 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     await _save();
     notifyListeners();
     _queueProfileSync(updated, delay: Duration.zero);
+    if (Supabase.instance.client.auth.currentUser != null) {
+      await flushPendingProfileSyncs();
+    }
   }
 
   List<MushafProfile> get archivedCustomProfiles =>
@@ -1014,6 +1040,9 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
           .eq('user_id', userId);
       final List<dynamic> dbProfiles = remoteProfilesRes;
 
+      final uuidRegExp = RegExp(
+        r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+      );
       final Set<String> matchedRemoteIds = {};
       final List<MushafProfile> reconciledProfiles = [];
 
@@ -1023,14 +1052,33 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
           continue;
         }
 
-        final dbP = _firstMapWhereOrNull(
-          dbProfiles,
-          (item) =>
-              item['id'] == localP.id ||
-              (item['slug'] == localP.slug &&
-                  item['mushaf_id'] == localP.mushafId) ||
-              (!localP.isFreeRead && item['slug'] == localP.slug),
-        );
+        final localSlugLower = localP.slug.toLowerCase();
+        final dbP =
+            _firstMapWhereOrNull(
+              dbProfiles,
+              (item) => item['id']?.toString() == localP.id,
+            ) ??
+            _firstMapWhereOrNull(
+              dbProfiles,
+              (item) =>
+                  item['slug']?.toString().toLowerCase() == localSlugLower &&
+                  item['mushaf_id'] == localP.mushafId,
+            ) ??
+            _firstMapWhereOrNull(
+              dbProfiles,
+              (item) =>
+                  !localP.isFreeRead &&
+                  item['slug']?.toString().toLowerCase() == localSlugLower,
+            ) ??
+            _firstMapWhereOrNull(
+              dbProfiles,
+              (item) =>
+                  !localP.isFreeRead &&
+                  item['deleted_at'] != null &&
+                  (item['slug']?.toString().toLowerCase() ?? '').startsWith(
+                    '${localSlugLower}_deleted_',
+                  ),
+            );
 
         if (dbP != null) {
           final remoteId = dbP['id'].toString();
@@ -1175,6 +1223,15 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
             }
           }
         } else {
+          // Previously synced UUID profiles (non-Free-Read) that no longer exist
+          // anywhere in Supabase were deleted remotely; drop locally instead
+          // of re-uploading them.
+          if (localP.userId == userId &&
+              localP.deletedAt == null &&
+              !localP.isFreeRead &&
+              uuidRegExp.hasMatch(localP.id)) {
+            continue;
+          }
           final syncedLocal = localP.copyWith(userId: userId);
           final returnedId = await _syncProfileToSupabase(
             syncedLocal,
