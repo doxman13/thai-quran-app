@@ -99,7 +99,7 @@ class _ShareCardPalette {
           headerText: const Color(0xFF0E5A4A),
           headerSubText: const Color(0xFF0E5A4A).withValues(alpha: 0.70),
           arabicText: const Color(0xFF1C1917),
-          meaningText: const Color(0xFF57534E).withValues(alpha: 0.65),
+          meaningText: const Color(0xFF44403C).withValues(alpha: 0.90),
           innerCardBg: const Color(0xFF0E5A4A).withValues(alpha: 0.05),
           innerCardBorder: Colors.transparent,
           reflectionBg: const Color(0xFF0E5A4A).withValues(alpha: 0.06),
@@ -117,7 +117,7 @@ class _ShareCardPalette {
           headerText: const Color(0xFF73531F),
           headerSubText: const Color(0xFF8A6530).withValues(alpha: 0.76),
           arabicText: const Color(0xFF1C1917),
-          meaningText: const Color(0xFF5A4D3C).withValues(alpha: 0.65),
+          meaningText: const Color(0xFF4A3E2F).withValues(alpha: 0.90),
           innerCardBg: const Color(0xFF8A6530).withValues(alpha: 0.06),
           innerCardBorder: Colors.transparent,
           reflectionBg: const Color(0xFF8A6530).withValues(alpha: 0.07),
@@ -135,7 +135,7 @@ class _ShareCardPalette {
           headerText: const Color(0xFFF1F5F9),
           headerSubText: const Color(0xFF94A3B8),
           arabicText: const Color(0xFFFFFFFF),
-          meaningText: const Color(0xFFE2E8F0).withValues(alpha: 0.62),
+          meaningText: const Color(0xFFE2E8F0).withValues(alpha: 0.88),
           innerCardBg: Colors.white.withValues(alpha: 0.055),
           innerCardBorder: Colors.transparent,
           reflectionBg: const Color(0xFF4A9E89).withValues(alpha: 0.12),
@@ -153,7 +153,7 @@ class _ShareCardPalette {
           headerText: const Color(0xFF1C1917),
           headerSubText: const Color(0xFF78716C),
           arabicText: const Color(0xFF1C1917),
-          meaningText: const Color(0xFF57534E).withValues(alpha: 0.65),
+          meaningText: const Color(0xFF44403C).withValues(alpha: 0.90),
           innerCardBg: const Color(0xFF1C1917).withValues(alpha: 0.04),
           innerCardBorder: Colors.transparent,
           reflectionBg: const Color(0xFF1C1917).withValues(alpha: 0.04),
@@ -171,7 +171,7 @@ class _ShareCardPalette {
           headerText: const Color(0xFFFFFFFF).withValues(alpha: 0.95),
           headerSubText: const Color(0xFFFFFFFF).withValues(alpha: 0.75),
           arabicText: const Color(0xFFFFFFFF),
-          meaningText: const Color(0xFFFFFFFF).withValues(alpha: 0.65),
+          meaningText: const Color(0xFFFFFFFF).withValues(alpha: 0.90),
           innerCardBg: const Color(0xFF000000).withValues(alpha: 0.25),
           innerCardBorder: Colors.transparent,
           reflectionBg: const Color(0xFF000000).withValues(alpha: 0.25),
@@ -190,7 +190,7 @@ class _ShareCardPalette {
           headerText: const Color(0xFFFFFBEB),
           headerSubText: const Color(0xFFFEF3C7).withValues(alpha: 0.75),
           arabicText: const Color(0xFFFFFFFF),
-          meaningText: const Color(0xFFFFFFFF).withValues(alpha: 0.65),
+          meaningText: const Color(0xFFFFFFFF).withValues(alpha: 0.90),
           innerCardBg: const Color(0xFF000000).withValues(alpha: 0.25),
           innerCardBorder: Colors.transparent,
           reflectionBg: const Color(0xFF000000).withValues(alpha: 0.25),
@@ -209,7 +209,7 @@ class _ShareCardPalette {
           headerText: const Color(0xFFF1F5F9),
           headerSubText: const Color(0xFFE2E8F0).withValues(alpha: 0.75),
           arabicText: const Color(0xFFFFFFFF),
-          meaningText: const Color(0xFFFFFFFF).withValues(alpha: 0.65),
+          meaningText: const Color(0xFFFFFFFF).withValues(alpha: 0.90),
           innerCardBg: const Color(0xFF000000).withValues(alpha: 0.30),
           innerCardBorder: Colors.transparent,
           reflectionBg: const Color(0xFF000000).withValues(alpha: 0.30),
@@ -228,7 +228,7 @@ class _ShareCardPalette {
           headerText: const Color(0xFFFFFFFF),
           headerSubText: const Color(0xFFFFFFFF).withValues(alpha: 0.85),
           arabicText: const Color(0xFFFFFFFF),
-          meaningText: const Color(0xFFFFFFFF).withValues(alpha: 0.72),
+          meaningText: const Color(0xFFFFFFFF).withValues(alpha: 0.92),
           innerCardBg: const Color(0xFF000000).withValues(alpha: 0.20),
           innerCardBorder: Colors.transparent,
           reflectionBg: const Color(0xFF000000).withValues(alpha: 0.20),
@@ -1058,6 +1058,7 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
                                   key: _cardKey,
                                   child: SizedBox(
                                     width: _cardWidth,
+                                    height: _cardMinHeight,
                                     child: _buildShareCard(
                                       palette: palette,
                                       isThai: isThai,
@@ -1657,7 +1658,6 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
     required bool isThai,
   }) {
     final compact = _useCompactMode;
-    final scale = _fontScale;
     final translationDisplay = _displayTranslationText;
     final hasFullVerseStack = _includeArabic &&
         _arabicText.isNotEmpty &&
@@ -1665,16 +1665,33 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
         _includeTranslation &&
         translationDisplay.isNotEmpty;
 
+    final reflectionLen =
+        _hasReflection ? widget.reflectionText!.trim().length : 0;
+    final totalStudyLen = reflectionLen +
+        (_includeTranslation ? translationDisplay.length : 0) +
+        (_includeArabic ? _arabicText.length : 0);
+    final double lengthAutoFit;
+    if (_hasReflection && totalStudyLen > 800) {
+      lengthAutoFit = 0.76;
+    } else if (_hasReflection && totalStudyLen > 520) {
+      lengthAutoFit = 0.83;
+    } else if (_hasReflection && totalStudyLen > 280) {
+      lengthAutoFit = 0.90;
+    } else {
+      lengthAutoFit = 1.0;
+    }
+
+    final scale = _fontScale * lengthAutoFit;
     final baseArabic = _isMultiContent ? 21.0 : 25.0;
-    final arabicSize = (baseArabic * scale).clamp(15.0, 42.0);
-    final wbwArabicSize = (20.0 * scale).clamp(15.0, 32.0);
+    final arabicSize = (baseArabic * scale).clamp(14.0, 42.0);
+    final wbwArabicSize = (20.0 * scale).clamp(14.0, 32.0);
     final wbwMeaningSize = (10.0 * scale).clamp(9.0, 15.0);
     final baseMeaning = _isMultiContent ? 13.0 : 14.5;
-    final meaningSize = (baseMeaning * scale).clamp(11.0, 24.0);
-    final reflectionSize = ((_isMultiContent ? 13.0 : 14.0) * scale).clamp(11.0, 23.0);
+    final meaningSize = (baseMeaning * scale).clamp(10.5, 24.0);
+    final reflectionSize =
+        ((_isMultiContent ? 13.0 : 14.0) * scale).clamp(10.5, 23.0);
     final tafsirSize = (11.5 * scale).clamp(10.0, 19.0);
     final footnoteSize = (10.5 * scale).clamp(9.0, 17.0);
-    final bodyMinHeight = (_cardMinHeight - 96).clamp(180.0, 900.0);
 
     final arabicWidget = (_includeArabic && _arabicText.isNotEmpty)
         ? SizedBox(
@@ -1892,16 +1909,143 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
           )
         : null;
 
+    final hasVerseContent = arabicWidget != null ||
+        wbwWidget != null ||
+        translationWidget != null ||
+        tafsirWidget != null;
+    final useLandscapeSplit = _isWidescreen &&
+        reflectionWidget != null &&
+        hasVerseContent &&
+        wbwWidget == null &&
+        footnotesWidget == null;
+
+    final Widget bodyContent;
+    if (useLandscapeSplit) {
+      bodyContent = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              flex: 5,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  if (arabicWidget != null) ...[
+                    arabicWidget,
+                    if (translationWidget != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: 64,
+                        height: 1,
+                        color: palette.accentLine.withValues(alpha: 0.22),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                  ],
+                  if (translationWidget != null)
+                    SizedBox(width: double.infinity, child: translationWidget),
+                  if (tafsirWidget != null) ...[
+                    const SizedBox(height: 10),
+                    tafsirWidget,
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 20),
+            Expanded(
+              flex: 6,
+              child: reflectionWidget,
+            ),
+          ],
+        ),
+      );
+    } else {
+      bodyContent = Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: _isWidescreen
+              ? (hasFullVerseStack ? 28 : 34)
+              : (hasFullVerseStack ? 20 : (compact ? 22 : 26)),
+          vertical: hasFullVerseStack
+              ? 8
+              : (_isWidescreen ? 12 : (compact ? 12 : 16)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (arabicWidget != null) ...[
+                  arabicWidget,
+                  if (wbwWidget != null || translationWidget != null) ...[
+                    SizedBox(
+                      height: hasFullVerseStack ? 9 : (compact ? 12 : 16),
+                    ),
+                    Container(
+                      width: 80,
+                      height: 1,
+                      color: palette.accentLine.withValues(alpha: 0.20),
+                    ),
+                    SizedBox(
+                      height: hasFullVerseStack ? 9 : (compact ? 12 : 16),
+                    ),
+                  ] else
+                    SizedBox(height: compact ? 12 : 16),
+                ],
+                if (wbwWidget != null) ...[
+                  wbwWidget,
+                  if (translationWidget != null) ...[
+                    SizedBox(
+                      height: hasFullVerseStack ? 8 : (compact ? 12 : 16),
+                    ),
+                    Container(
+                      width: 56,
+                      height: 1,
+                      color: palette.accentLine.withValues(alpha: 0.14),
+                    ),
+                    SizedBox(
+                      height: hasFullVerseStack ? 8 : (compact ? 12 : 16),
+                    ),
+                  ] else
+                    SizedBox(height: compact ? 12 : 16),
+                ],
+                if (translationWidget != null)
+                  SizedBox(width: double.infinity, child: translationWidget),
+                if (reflectionWidget != null) ...[
+                  if (arabicWidget != null ||
+                      wbwWidget != null ||
+                      translationWidget != null)
+                    SizedBox(height: compact ? 12 : 16),
+                  reflectionWidget,
+                ],
+                if (tafsirWidget != null) ...[
+                  SizedBox(height: compact ? 12 : 16),
+                  tafsirWidget,
+                ],
+              ],
+            ),
+            if (footnotesWidget != null) ...[
+              SizedBox(height: compact ? 12 : 16),
+              footnotesWidget,
+            ],
+          ],
+        ),
+      );
+    }
+
     final foregroundColumn = Column(
-      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Minimal Centered Top Reference
         Padding(
           padding: EdgeInsets.fromLTRB(
-            _isWidescreen ? 32 : (hasFullVerseStack ? 24 : 28),
-            hasFullVerseStack ? 16 : (_isWidescreen ? 22 : 26),
-            _isWidescreen ? 32 : (hasFullVerseStack ? 24 : 28),
+            _isWidescreen ? 28 : (hasFullVerseStack ? 24 : 28),
+            hasFullVerseStack ? 14 : (_isWidescreen ? 16 : 20),
+            _isWidescreen ? 28 : (hasFullVerseStack ? 24 : 28),
             hasFullVerseStack ? 4 : 6,
           ),
           child: Column(
@@ -1916,7 +2060,7 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
                   color: palette.headerSubText,
                 ),
               ),
-              SizedBox(height: hasFullVerseStack ? 6 : 8),
+              SizedBox(height: hasFullVerseStack ? 5 : 7),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -1947,79 +2091,17 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
           ),
         ),
 
-        // Card Body: 100% Centered Alignment, Top Quran, Bottom Translation + Centered Footnotes
-        ConstrainedBox(
-          constraints: BoxConstraints(minHeight: bodyMinHeight),
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: _isWidescreen
-                  ? (hasFullVerseStack ? 28 : 34)
-                  : (hasFullVerseStack ? 20 : (compact ? 24 : 28)),
-              vertical: hasFullVerseStack
-                  ? 10
-                  : (_isWidescreen ? 16 : (compact ? 18 : 22)),
-            ),
-            child: Column(
-              mainAxisAlignment: footnotesWidget != null
-                  ? MainAxisAlignment.spaceBetween
-                  : MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    if (arabicWidget != null) ...[
-                      arabicWidget,
-                      if (wbwWidget != null || translationWidget != null) ...[
-                        SizedBox(
-                          height: hasFullVerseStack ? 9 : (compact ? 16 : 20),
-                        ),
-                        Container(
-                          width: 80,
-                          height: 1,
-                          color: palette.accentLine.withValues(alpha: 0.20),
-                        ),
-                        SizedBox(
-                          height: hasFullVerseStack ? 9 : (compact ? 16 : 20),
-                        ),
-                      ] else
-                        SizedBox(height: compact ? 14 : 18),
-                    ],
-                    if (wbwWidget != null) ...[
-                      wbwWidget,
-                      if (translationWidget != null) ...[
-                        SizedBox(
-                          height: hasFullVerseStack ? 8 : (compact ? 14 : 18),
-                        ),
-                        Container(
-                          width: 56,
-                          height: 1,
-                          color: palette.accentLine.withValues(alpha: 0.14),
-                        ),
-                        SizedBox(
-                          height: hasFullVerseStack ? 8 : (compact ? 14 : 18),
-                        ),
-                      ] else
-                        SizedBox(height: compact ? 14 : 18),
-                    ],
-                    if (translationWidget != null)
-                      SizedBox(width: double.infinity, child: translationWidget),
-                    if (reflectionWidget != null) ...[
-                      SizedBox(height: compact ? 12 : 16),
-                      reflectionWidget,
-                    ],
-                    if (tafsirWidget != null) ...[
-                      SizedBox(height: compact ? 12 : 16),
-                      tafsirWidget,
-                    ],
-                  ],
-                ),
-                if (footnotesWidget != null) ...[
-                  SizedBox(height: compact ? 14 : 18),
-                  footnotesWidget,
-                ],
-              ],
+        // Card Body: fills available space inside strict aspect ratio and scales
+        // down proportionally if long Tadabbur or study stack exceeds bounds.
+        Expanded(
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.center,
+              child: SizedBox(
+                width: _cardWidth - 2,
+                child: bodyContent,
+              ),
             ),
           ),
         ),
@@ -2027,10 +2109,10 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
         // Quiet Centered Bottom Watermark
         Padding(
           padding: EdgeInsets.fromLTRB(
-            _isWidescreen ? 32 : (hasFullVerseStack ? 24 : 28),
-            hasFullVerseStack ? 2 : 6,
-            _isWidescreen ? 32 : (hasFullVerseStack ? 24 : 28),
-            hasFullVerseStack ? 14 : (_isWidescreen ? 18 : 22),
+            _isWidescreen ? 28 : (hasFullVerseStack ? 24 : 28),
+            hasFullVerseStack ? 2 : 4,
+            _isWidescreen ? 28 : (hasFullVerseStack ? 24 : 28),
+            hasFullVerseStack ? 12 : (_isWidescreen ? 14 : 18),
           ),
           child: Text(
             'quran-th.com',
@@ -2039,7 +2121,7 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
               fontSize: 11,
               fontWeight: FontWeight.w500,
               letterSpacing: 0.6,
-              color: palette.footerText.withValues(alpha: 0.70),
+              color: palette.footerText.withValues(alpha: 0.78),
             ),
           ),
         ),
@@ -2056,6 +2138,7 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
       ),
       child: palette.backgroundAsset != null
           ? Stack(
+              fit: StackFit.expand,
               children: [
                 Positioned.fill(
                   child: Image.asset(
@@ -2098,19 +2181,27 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
     bool isThai,
     double reflectionFontSize,
   ) {
+    final trimmed = widget.reflectionText!.trim();
+    final isLongReflection = trimmed.length > 240;
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      padding: EdgeInsets.symmetric(
+        horizontal: isLongReflection ? 15 : 16,
+        vertical: isLongReflection ? 11 : 13,
+      ),
       decoration: BoxDecoration(
         color: palette.reflectionBg,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment: isLongReflection
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
         children: [
           Text(
             isThai ? 'ข้อคิดตะดับบุร • Tadabbur' : 'Reflection • Tadabbur',
-            textAlign: TextAlign.center,
+            textAlign: isLongReflection ? TextAlign.start : TextAlign.center,
             style: GoogleFonts.notoSansThai(
               fontSize: 10.5,
               fontWeight: FontWeight.w700,
@@ -2121,17 +2212,17 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
           Text(
             ThaiTextProtectionProvider.protectSafe(
               context,
-              widget.reflectionText!.trim(),
+              trimmed,
             ),
-            textAlign: TextAlign.center,
+            textAlign: isLongReflection ? TextAlign.start : TextAlign.center,
             locale: ThaiTextProtectionProvider.localeForText(
-              widget.reflectionText!,
+              trimmed,
               forceThai: isThai,
             ),
             style: GoogleFonts.notoSansThai(
               fontSize: reflectionFontSize,
               fontWeight: FontWeight.w500,
-              height: 1.6,
+              height: isLongReflection ? 1.52 : 1.6,
               color: palette.meaningText,
             ),
           ),
@@ -2139,7 +2230,7 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
             const SizedBox(height: 6),
             Text(
               '— ${widget.reflectionAuthor!.trim()}',
-              textAlign: TextAlign.center,
+              textAlign: isLongReflection ? TextAlign.start : TextAlign.center,
               style: GoogleFonts.notoSansThai(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,

@@ -2,7 +2,7 @@ name: thai_quran_app
 description: "A new Flutter project."
 publish_to: 'none'
 
-version: 1.0.4+17
+version: 1.0.4+18
 
 environment:
   sdk: ^3.12.0
@@ -63,6 +63,7 @@ flutter:
     - assets/icons/playstore-icon.png
     - assets/icons/mipmap-xxxhdpi/
     - assets/images/image_slider1_x.webp
+    - assets/images/shortcuts/
     - assets/quran_arabic.json
     - assets/Bismillah_Calligraphy6.svg
     - assets/logo.svg

@@ -559,7 +559,9 @@ void main() {
           expect(
             find.descendant(
               of: cardFinder,
-              matching: find.text('อายะฮฺอัลกุรซีย์คืออายะฮฺที่ยิ่งใหญ่ที่สุด'),
+              matching: _findNormalizedText(
+                'อายะฮฺอัลกุรซีย์คืออายะฮฺที่ยิ่งใหญ่ที่สุด',
+              ),
             ),
             findsOneWidget,
           );
@@ -925,6 +927,92 @@ void main() {
         expect(overflowErrors, isEmpty);
       },
     );
+
+    testWidgets(
+      'Long Tadabbur text preserves exact Portrait (420x525), 1:1 (480x480), and Landscape (640x360) dimensions with zero overflow',
+      (tester) async {
+        final overflowErrors = <FlutterErrorDetails>[];
+        final previousOnError = FlutterError.onError;
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        FlutterError.onError = (details) {
+          if (details.exceptionAsString().contains('RenderFlex overflowed')) {
+            overflowErrors.add(details);
+          } else {
+            previousOnError?.call(details);
+          }
+        };
+
+        const longReflection =
+            'การใคร่ครวญอายะฮฺนี้สอนให้หัวใจของเรามั่นคงแม้ในวันที่ทุกอย่างดูเหมือนยากลำบาก '
+            'เพราะพระองค์ไม่เคยทอดทิ้งบ่าวที่หันกลับมาขอความช่วยเหลือจากพระองค์ด้วยความบริสุทธิ์ใจ '
+            'ความอดทนไม่ใช่เพียงการนิ่งเฉย แต่คือการก้าวเดินต่อไปด้วยความหวังและความไว้วางใจในพระผู้เป็นเจ้า '
+            'ทุกบททดสอบล้วนซ่อนความเมตตาและปัญญาอันลึกซึ้งที่รอให้เราเรียนรู้และเติบโตขึ้น '
+            'เมื่อเราวางใจในอัลลอฮฺอย่างแท้จริง ความสงบจะเกิดขึ้นภายในใจก่อนที่สถานการณ์ภายนอกจะเปลี่ยนไปเสียอีก '
+            'จงอย่าสิ้นหวังในความเมตตาของพระองค์ และจงขอบคุณในทุกๆ ความโปรดปรานที่เราได้รับในแต่ละวัน';
+
+        try {
+          await tester.pumpWidget(
+            buildSheetHost(
+              languageCode: 'th',
+              triggerBuilder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    VerseShareSheet.show(
+                      ctx,
+                      surahId: '94',
+                      verseId: '6',
+                      surahName: 'อัชชัรหฺ',
+                      arabicText: 'إِنَّ مَعَ ٱلۡعُسۡرِ يُسۡرًا',
+                      translationText:
+                          'แท้จริงพร้อมกับความยากลำบากนั้นย่อมมีความง่ายดายอยู่เสมอ',
+                      reflectionText: longReflection,
+                      reflectionAuthor: 'Long Reflection Author',
+                      shareUrlOverride:
+                          'https://quran-th.com/tadabbur/community?surah=94&ayah=6',
+                      isThai: true,
+                    );
+                  },
+                  child: const Text('Share Long Tadabbur'),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.tap(find.text('Share Long Tadabbur'));
+          await tester.pumpAndSettle();
+
+          final cardFinder = find.byKey(const ValueKey('verse_share_card'));
+          expect(tester.getSize(cardFinder), const Size(420.0, 525.0));
+
+          Future<void> tapRatio(String label) async {
+            final target = find.text(label);
+            await tester.ensureVisible(target);
+            await tester.pumpAndSettle();
+            await tester.tap(target);
+            await tester.pumpAndSettle();
+          }
+
+          await tapRatio('1:1');
+          expect(tester.getSize(cardFinder), const Size(480.0, 480.0));
+
+          await tapRatio('แนวนอน');
+          expect(tester.getSize(cardFinder), const Size(640.0, 360.0));
+
+          await tapRatio('แนวตั้ง');
+          expect(tester.getSize(cardFinder), const Size(420.0, 525.0));
+        } finally {
+          FlutterError.onError = previousOnError;
+        }
+
+        expect(overflowErrors, isEmpty);
+      },
+    );
   });
 
   group('Screen & VerseCard Share Studio integration', () {
@@ -1074,7 +1162,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('verse_share_card')),
-            matching: find.text('ข้อคิดอันงดงามจากซูเราะฮฺอัตตูร'),
+            matching: _findNormalizedText('ข้อคิดอันงดงามจากซูเราะฮฺอัตตูร'),
           ),
           findsOneWidget,
         );
@@ -1367,5 +1455,14 @@ void main() {
         expect(find.byType(TadabburPanel), findsOneWidget);
       },
     );
+  });
+}
+
+/// Matches a [Text] widget after stripping invisible Thai protection characters.
+Finder _findNormalizedText(String expected) {
+  return find.byWidgetPredicate((widget) {
+    if (widget is! Text) return false;
+    final raw = widget.data ?? widget.textSpan?.toPlainText() ?? '';
+    return raw.replaceAll(RegExp(r'[\u2060\u200B]'), '') == expected;
   });
 }

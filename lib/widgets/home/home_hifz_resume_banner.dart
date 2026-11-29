@@ -6,7 +6,7 @@ import '../../models/hifz_session_config.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/hifz_mastery_utils.dart';
 
-/// Lightweight inline task reminder shown whenever a midway Hifz session exists.
+/// Borderless warm-gold tonal resume strip shown whenever a midway Hifz session exists.
 class HomeHifzResumeBanner extends StatelessWidget {
   final ActiveSessionSnapshot snapshot;
   final bool isThai;
@@ -58,95 +58,97 @@ class HomeHifzResumeBanner extends StatelessWidget {
       button: true,
       label: '$header: $subtitle',
       child: Material(
-        color: appColors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTheme.radius),
-          side: BorderSide(
-            color: appColors.borderSoft.withValues(alpha: 0.75),
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
+        color: appColors.mushafGoldSoft,
+        borderRadius: BorderRadius.circular(AppTheme.radius),
         child: InkWell(
           onTap: onResume,
           borderRadius: BorderRadius.circular(AppTheme.radius),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border(
-                left: BorderSide(color: appColors.mushafGold, width: 3),
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          header,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.notoSansThai(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: appColors.textStrong,
-                          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: appColors.mushafGold,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.play_arrow_rounded,
+                    size: 22,
+                    color: appColors.surface,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        header,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.notoSansThai(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: appColors.textStrong,
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.notoSansThai(
-                            fontSize: 11.5,
-                            color: appColors.textMuted,
-                          ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.notoSansThai(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: appColors.foreground,
                         ),
-                      ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                TextButton.icon(
+                  onPressed: onResume,
+                  icon: Text(
+                    isThai ? 'ต่อ' : 'Continue',
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: appColors.mushafGold,
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  TextButton.icon(
-                    onPressed: onResume,
-                    icon: Text(
-                      isThai ? 'ต่อ' : 'Continue',
-                      style: GoogleFonts.notoSansThai(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: appColors.primary,
-                      ),
-                    ),
-                    label: Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 15,
-                      color: appColors.primary,
-                    ),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      minimumSize: const Size(44, 34),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
+                  label: Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 16,
+                    color: appColors.mushafGold,
                   ),
-                  IconButton(
-                    onPressed: onDiscard,
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 16,
-                      color: appColors.textMuted,
-                    ),
-                    tooltip: isThai ? 'ยกเลิกเซสชันนี้' : 'Discard session',
+                  style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    constraints:
-                        const BoxConstraints(minWidth: 32, minHeight: 32),
-                    padding: EdgeInsets.zero,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    minimumSize: const Size(44, 36),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                ],
-              ),
+                ),
+                IconButton(
+                  onPressed: onDiscard,
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 18,
+                    color: appColors.textMuted,
+                  ),
+                  tooltip: isThai ? 'ยกเลิกเซสชันนี้' : 'Discard session',
+                  visualDensity: VisualDensity.compact,
+                  constraints:
+                      const BoxConstraints(minWidth: 36, minHeight: 36),
+                  padding: EdgeInsets.zero,
+                ),
+              ],
             ),
           ),
         ),
