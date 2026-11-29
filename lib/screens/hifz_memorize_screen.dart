@@ -111,6 +111,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
   // Voice recitation tracking state
   final Set<int> _voiceRevealedVerses = {};
   final Set<String> _voiceRevealedVerseKeys = {};
+  final Set<String> _voiceSkippedVerseKeys = {};
   final Set<int> _weakOrAssistedVerses = {};
   final Set<String> _weakOrAssistedVerseKeys = {};
   int? _lastSkippedVerse;
@@ -889,6 +890,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     } else {
       _voiceRevealedVerses.clear();
       _voiceRevealedVerseKeys.clear();
+      _voiceSkippedVerseKeys.clear();
       _lastSkippedVerse = null;
       _hintedVerse = null;
       _hintedVerseKey = null;
@@ -973,8 +975,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                   tracker.flagVerseWords(sNum, v, const [0]);
                   _weakOrAssistedVerses.add(v);
                   _weakOrAssistedVerseKeys.add('$sNum:$v');
-                  _voiceRevealedVerses.add(v);
-                  _voiceRevealedVerseKeys.add('$sNum:$v');
+                  _voiceSkippedVerseKeys.add('$sNum:$v');
                 }
               }
               _voiceRevealedVerses.add(jumpedToAyah);
@@ -1034,6 +1035,12 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     if (mounted) setState(() {});
   }
 
+  bool _isVerseSettledInTracking(int surah, int verse) {
+    final key = '$surah:$verse';
+    return _voiceRevealedVerseKeys.contains(key) ||
+        _voiceSkippedVerseKeys.contains(key);
+  }
+
   ({int surahNumber, int startAyah, int endAyah, int totalNeeded})?
       _resolveActiveTrackingBounds(HifzSessionProvider provider) {
     if (provider.sessionType == HifzSessionType.review) {
@@ -1048,7 +1055,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
             final start = seg['start']!;
             final end = seg['end']!;
             for (int v = start; v <= end; v++) {
-              if (!_voiceRevealedVerseKeys.contains('$s:$v')) {
+              if (!_isVerseSettledInTracking(s, v)) {
                 return true;
               }
             }
@@ -1110,7 +1117,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       final start = seg['start']!;
       final end = seg['end']!;
       for (int v = start; v <= end; v++) {
-        if (!_voiceRevealedVerseKeys.contains('$s:$v')) {
+        if (!_isVerseSettledInTracking(s, v)) {
           return true;
         }
       }
@@ -1182,11 +1189,11 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     final bounds = _resolveActiveTrackingBounds(provider);
     if (bounds == null) return null;
     for (int v = bounds.startAyah; v <= bounds.endAyah; v++) {
-      final isRevealed =
-          _voiceRevealedVerseKeys.contains('${bounds.surahNumber}:$v') ||
+      final isSettled =
+          _isVerseSettledInTracking(bounds.surahNumber, v) ||
               (provider.reviewGranularity != ReviewGranularity.byPage &&
                   _voiceRevealedVerses.contains(v));
-      if (!isRevealed) {
+      if (!isSettled) {
         return v;
       }
     }
@@ -1198,11 +1205,11 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
   ) {
     int count = 0;
     for (int v = bounds.startAyah; v <= bounds.endAyah; v++) {
-      final isRevealed =
-          _voiceRevealedVerseKeys.contains('${bounds.surahNumber}:$v') ||
+      final isSettled =
+          _isVerseSettledInTracking(bounds.surahNumber, v) ||
               (_hifzProvider.reviewGranularity != ReviewGranularity.byPage &&
                   _voiceRevealedVerses.contains(v));
-      if (isRevealed) {
+      if (isSettled) {
         count++;
       }
     }
@@ -1225,6 +1232,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
         setState(() {
           _voiceRevealedVerses.clear();
           _voiceRevealedVerseKeys.clear();
+          _voiceSkippedVerseKeys.clear();
           _hintedVerse = null;
           _hintedVerseKey = null;
         });
@@ -5166,6 +5174,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     final showReset = tracker.hasAnyWordHighlights ||
         _voiceRevealedVerses.isNotEmpty ||
         _voiceRevealedVerseKeys.isNotEmpty ||
+        _voiceSkippedVerseKeys.isNotEmpty ||
         _weakOrAssistedVerses.isNotEmpty ||
         _weakOrAssistedVerseKeys.isNotEmpty;
 
@@ -5274,6 +5283,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                   setState(() {
                     _voiceRevealedVerses.clear();
                     _voiceRevealedVerseKeys.clear();
+                    _voiceSkippedVerseKeys.clear();
                     _weakOrAssistedVerses.clear();
                     _weakOrAssistedVerseKeys.clear();
                     _hintedVerse = null;
@@ -6042,6 +6052,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       setState(() {
         _voiceRevealedVerses.clear();
         _voiceRevealedVerseKeys.clear();
+        _voiceSkippedVerseKeys.clear();
         _lastSkippedVerse = null;
         _hintedVerse = null;
         _hintedVerseKey = null;
@@ -6075,6 +6086,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       _hifzProvider.advanceStepOrPhase();
       _voiceRevealedVerses.clear();
       _voiceRevealedVerseKeys.clear();
+      _voiceSkippedVerseKeys.clear();
       _weakOrAssistedVerses.clear();
       _weakOrAssistedVerseKeys.clear();
       _lastSkippedVerse = null;
@@ -6104,6 +6116,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     _hifzProvider.undoLastIncrement();
     _voiceRevealedVerses.clear();
     _voiceRevealedVerseKeys.clear();
+    _voiceSkippedVerseKeys.clear();
     _weakOrAssistedVerses.clear();
     _weakOrAssistedVerseKeys.clear();
     _lastSkippedVerse = null;
@@ -6163,6 +6176,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     if (choice == null || !mounted) return;
     _voiceRevealedVerses.clear();
     _voiceRevealedVerseKeys.clear();
+    _voiceSkippedVerseKeys.clear();
     _weakOrAssistedVerses.clear();
     _weakOrAssistedVerseKeys.clear();
     _lastSkippedVerse = null;
@@ -6213,6 +6227,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       _reviewPageOffset = 0;
       _voiceRevealedVerses.clear();
       _voiceRevealedVerseKeys.clear();
+      _voiceSkippedVerseKeys.clear();
       _weakOrAssistedVerses.clear();
       _weakOrAssistedVerseKeys.clear();
       _lastSkippedVerse = null;

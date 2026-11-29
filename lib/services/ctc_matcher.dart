@@ -884,6 +884,41 @@ class CtcMatcher {
     );
   }
 
+  static double getMinWordFraction(RecitationSensitivity sensitivity) {
+    switch (sensitivity) {
+      case RecitationSensitivity.quickRecap:
+        return 0.70;
+      case RecitationSensitivity.strict:
+        return 0.95;
+      case RecitationSensitivity.balanced:
+        return 0.85;
+    }
+  }
+
+  int getRequiredWordCount(
+    int surah,
+    int ayah, {
+    RecitationSensitivity sensitivity = RecitationSensitivity.balanced,
+  }) {
+    final data = ayahsByKey['$surah:$ayah'];
+    final totalW = data?.words.length ?? 0;
+    if (totalW <= 0) return 0;
+    if (totalW <= 2) return totalW;
+
+    final (adaptiveRecall, _) = getAdaptiveThresholds(
+      surah,
+      ayah,
+      sensitivity: sensitivity,
+    );
+    final webMinFrac = getMinWordFraction(sensitivity);
+    return math
+        .max(
+          (totalW * adaptiveRecall).ceil(),
+          ((totalW * webMinFrac) - 1e-9).ceil(),
+        )
+        .clamp(1, totalW);
+  }
+
   (double recallThreshold, double scoreThreshold) getAdaptiveThresholds(
     int surah,
     int ayah, {
@@ -1055,6 +1090,7 @@ class CtcMatcher {
     required bool requireLastWord,
     double effectiveRecall = 0.70,
     double effectiveScore = 0.70,
+    double? minWordFraction,
   }) {
     final ref = data.phonemes;
     final n = ref.length;
@@ -1161,7 +1197,12 @@ class CtcMatcher {
           }
         }
 
-        if (matchedWordsCount / data.words.length < effectiveRecall) continue;
+        // Enforce both phoneme recall threshold and Web sensitivity minWordFraction gate.
+        final double requiredWordFraction =
+            math.max(effectiveRecall, minWordFraction ?? 0.0);
+        if (matchedWordsCount / data.words.length + 1e-9 < requiredWordFraction) {
+          continue;
+        }
 
         // End-of-verse gate
         final lastW = data.words.length - 1;
@@ -1289,30 +1330,33 @@ class CtcMatcher {
     if (n == 0 || m == 0) return null;
 
     final double baseMaxPer = sensitivity == RecitationSensitivity.quickRecap
-        ? 0.42
-        : (sensitivity == RecitationSensitivity.strict ? 0.30 : 0.36);
+        ? 0.32
+        : (sensitivity == RecitationSensitivity.strict ? 0.20 : 0.26);
     final double baseMinRatio = sensitivity == RecitationSensitivity.quickRecap
-        ? 0.48
-        : (sensitivity == RecitationSensitivity.strict ? 0.62 : 0.54);
+        ? 0.58
+        : (sensitivity == RecitationSensitivity.strict ? 0.74 : 0.65);
 
     // Build candidate starting word indices:
-    // - Always include 0 (start of verse), plus 1 if verse has >= 2 words (in case word 0 was fumbled).
-    // - When alreadyMatchedWords0 is non-empty, include the first unmatched word, maxMatched,
-    //   and adjacent words so the reciter can resume directly from any remaining word (including the last word).
+    // - Always include 0 (start of verse), plus 1 if verse has >= 3 words (requires >= 2 matched words).
+    // - When alreadyMatchedWords0 is non-empty, include firstUnmatched, maxMatched, maxMatched + 1,
+    //   and at most 1 lookahead start (firstUnmatched + 1) which requires >= 2 consecutive matched words.
     final candidateStartWords = <int>{0};
     final wordCount = data.words.length;
-    if (wordCount >= 2 && _wordPhonemeLen(data, 1) >= 3) {
-      candidateStartWords.add(1);
-    }
-    if (alreadyMatchedWords0.isNotEmpty) {
-      int firstUnmatched = wordCount - 1;
+    int firstUnmatched = 0;
+    int maxMatched = -1;
+    if (alreadyMatchedWords0.isEmpty) {
+      if (wordCount >= 3 && _wordPhonemeLen(data, 1) >= 3) {
+        candidateStartWords.add(1);
+      }
+    } else {
+      firstUnmatched = wordCount - 1;
       for (int w = 0; w < wordCount; w++) {
         if (!alreadyMatchedWords0.contains(w)) {
           firstUnmatched = w;
           break;
         }
       }
-      int maxMatched = 0;
+      maxMatched = 0;
       for (final w in alreadyMatchedWords0) {
         if (w > maxMatched && w < wordCount) {
           maxMatched = w;
@@ -1324,13 +1368,16 @@ class CtcMatcher {
         firstUnmatched + 1,
         maxMatched,
         maxMatched + 1,
-        maxMatched + 2,
       ]) {
         if (candidate >= 0 && candidate < wordCount) {
           candidateStartWords.add(candidate);
         }
       }
     }
+
+    final int nextSequentialW = alreadyMatchedWords0.isEmpty
+        ? 0
+        : math.max(firstUnmatched, maxMatched + 1);
 
     double bestCandidateRank = double.negativeInfinity;
     int? winningStartW;
@@ -1349,13 +1396,13 @@ class CtcMatcher {
 
       final dp = _buildAlignmentDp(refSlice, obs);
       final isContinuationStart = startW > 0 && alreadyMatchedWords0.isNotEmpty;
-      final effectiveMaxPer =
-          (isContinuationStart && nSlice <= 8) ? baseMaxPer + 0.05 : baseMaxPer;
 
       double bestProgressScore = double.negativeInfinity;
       int bestEndISlice = -1;
       int bestEndJ = -1;
       int bestObsStart = 0;
+      double bestWeightedEdits = 0.0;
+      double bestPer = 1.0;
 
       for (int endISlice = 1; endISlice <= nSlice; endISlice++) {
         for (int endJ = minEndJ; endJ <= m; endJ++) {
@@ -1363,22 +1410,25 @@ class CtcMatcher {
 
           final obsStart = dp.startJ[dp.at(endISlice, endJ)];
           final obsSpan = endJ - obsStart;
-          final minObsSpan = (isContinuationStart && endISlice <= 6)
-              ? math.max(1, (endISlice * 0.42).ceil())
-              : (endISlice * 0.48).ceil();
+          final minObsSpan = math.max(
+            endISlice >= 4 ? 3 : math.min(2, endISlice),
+            (endISlice * 0.62).ceil(),
+          );
           if (obsSpan < minObsSpan) continue;
 
           final weightedEdits = dp.d[dp.at(endISlice, endJ)] / kUnit;
           final per = weightedEdits / math.max(1, endISlice);
-          if (per > effectiveMaxPer) continue;
+          if (per > baseMaxPer) continue;
 
-          final progressScore = endISlice - (weightedEdits * 1.35);
+          final progressScore = endISlice - (weightedEdits * 2.2);
           if (progressScore > bestProgressScore ||
               (progressScore == bestProgressScore && endISlice > bestEndISlice)) {
             bestProgressScore = progressScore;
             bestEndISlice = endISlice;
             bestEndJ = endJ;
             bestObsStart = obsStart;
+            bestWeightedEdits = weightedEdits;
+            bestPer = per;
           }
         }
       }
@@ -1415,41 +1465,79 @@ class CtcMatcher {
         }
       }
 
-      final effectiveMinRatio = isContinuationStart
-          ? math.max(0.42, baseMinRatio - 0.04)
-          : baseMinRatio;
-
       final utteranceMatched = <int>[];
       for (int w = startW; w < wordCount; w++) {
         final wStartSlice = data.offsets[w] - startOffset;
         final wLen = _wordPhonemeLen(data, w);
-        final reachFactor = (isContinuationStart && w == wordCount - 1 && wLen <= 5)
-            ? 0.58
-            : 0.65;
-        final minReachISlice = wStartSlice + math.max(1, (wLen * reachFactor).ceil());
+        final minReachISlice = wStartSlice + math.max(1, (wLen * 0.70).ceil());
         if (bestEndISlice >= minReachISlice &&
-            (matchedInWord[w] / wLen) >= effectiveMinRatio) {
+            (matchedInWord[w] / wLen) >= baseMinRatio) {
           utteranceMatched.add(w);
         }
       }
 
       if (utteranceMatched.isEmpty) continue;
 
-      // If startW > 0 and alreadyMatchedWords0 was empty (e.g. skipped word 0),
-      // require either >= 2 matched words or a strong >= 4 phoneme word match to avoid noise jumps.
-      if (startW > 0 &&
-          alreadyMatchedWords0.isEmpty &&
-          utteranceMatched.length == 1 &&
-          _wordPhonemeLen(data, utteranceMatched.first) < 4) {
+      // Never allow a single isolated word hit to skip word 0, firstUnmatched, or startW itself.
+      final skippedEntryWord = startW > 0 &&
+          (startW > nextSequentialW || !utteranceMatched.contains(startW));
+      if (skippedEntryWord && utteranceMatched.length < 2) {
         continue;
       }
 
-      final newWordsCount =
-          utteranceMatched.where((w) => !alreadyMatchedWords0.contains(w)).length;
-      final candidateRank = (newWordsCount * 100.0) +
-          (utteranceMatched.length * 15.0) +
-          bestProgressScore -
-          (startW == 0 ? 0.0 : 0.5);
+      // Guard single-word continuation hits against accidental short/noisy phoneme overlap.
+      final matchedObsSpan = bestEndJ - bestObsStart;
+      if (startW > 0 && utteranceMatched.length == 1) {
+        final onlyW = utteranceMatched.first;
+        final onlyWLen = _wordPhonemeLen(data, onlyW);
+        if (matchedInWord[onlyW] < math.min(onlyWLen, 3) ||
+            matchedObsSpan < math.min(onlyWLen, 3) ||
+            bestPer > baseMaxPer * 0.85) {
+          continue;
+        }
+      }
+
+      // If a continuation alignment discarded a long leading stumble/chatter prefix (bestObsStart > 8),
+      // require high precision and substantive phoneme span so stray tail noise cannot advance the verse.
+      if (isContinuationStart && bestObsStart > 8) {
+        if (bestPer > baseMaxPer * 0.75 ||
+            (utteranceMatched.length < 2 && matchedObsSpan < 6)) {
+          continue;
+        }
+      }
+
+      // Anti-repeat guard: when continuing from startW > 0, reject if the aligned tail of obs
+      // fits an earlier already-recited portion of the same verse as well or better (e.g. repeating
+      // an earlier phrase when stuck on the later part of the verse).
+      if (isContinuationStart && startOffset > 0 && matchedObsSpan >= 3) {
+        final matchedTailObs = obs.substring(bestObsStart, bestEndJ);
+        final earlierFit = alignSubstring(
+          ref,
+          0,
+          startOffset,
+          matchedTailObs,
+          data.isWordStart,
+          strictStart: true,
+        );
+        if (earlierFit != null) {
+          final earlierEdits = earlierFit.cost / kUnit;
+          if (earlierFit.per <= 0.22 &&
+              earlierEdits <= bestWeightedEdits + 0.5) {
+            continue;
+          }
+        }
+      }
+
+      // Rank strictly by phonetic alignment quality & coverage (never override a clean repeat of
+      // earlier words with a huge bonus for unrecited words).
+      final hasNewWords =
+          utteranceMatched.any((w) => !alreadyMatchedWords0.contains(w));
+      final candidateRank = bestProgressScore +
+          (utteranceMatched.length * 1.5) +
+          (startW == 0 ? 0.5 : 0.0) +
+          (isContinuationStart && startW == nextSequentialW && hasNewWords
+              ? 0.25
+              : 0.0);
 
       if (candidateRank > bestCandidateRank) {
         bestCandidateRank = candidateRank;
@@ -1545,6 +1633,7 @@ class CtcMatcher {
           requireLastWord: requireLastWord,
           effectiveRecall: effectiveRecall,
           effectiveScore: effectiveScore,
+          minWordFraction: getMinWordFraction(sensitivity),
         );
 
         if (align != null) {
@@ -1592,6 +1681,23 @@ class CtcMatcher {
       matchedWordIndices0: bestMatchedWordIndices0,
       flaggedWordIndices0: bestFlaggedWordIndices0,
       totalWords: bestTotalWords,
+    );
+  }
+
+  /// Public wrapper around [_findNextAyahOpeningCut] operating on raw CTC [candidateTokens].
+  int? findNextAyahOpeningCut({
+    required int surah,
+    required int expectedAyah,
+    required int nextAyah,
+    required List<int> candidateTokens,
+  }) {
+    if (candidateTokens.isEmpty) return null;
+    final obs = tokensToPhonemes(candidateTokens);
+    return _findNextAyahOpeningCut(
+      surah: surah,
+      expectedAyah: expectedAyah,
+      nextAyah: nextAyah,
+      obs: obs,
     );
   }
 

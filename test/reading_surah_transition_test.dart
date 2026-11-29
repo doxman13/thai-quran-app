@@ -403,7 +403,10 @@ void main() {
           expect(find.text('เมนู'), findsNothing);
 
           // Tap Start Reading -> moves cleanly to Page 1 (Verse 1); page change auto-hides menu
-          await tester.tap(find.text('เริ่มอ่าน'));
+          final startBtn = find.text('เริ่มอ่าน');
+          await tester.ensureVisible(startBtn);
+          await tester.pump();
+          await tester.tap(startBtn);
           await pumpPastSurahLoad(tester);
 
           expect(find.byKey(const ValueKey('1_1')), findsOneWidget);
@@ -471,6 +474,171 @@ void main() {
         }
 
         expect(overflowErrors, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'tapping Theme header in Meaning mode opens detail sheet with full theme text and no overflow (360x780 TH)',
+      (tester) async {
+        final recordedErrors = <FlutterErrorDetails>[];
+        final previousOnError = FlutterError.onError;
+        tester.view.physicalSize = const Size(360, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        FlutterError.onError = (details) {
+          recordedErrors.add(details);
+        };
+
+        try {
+          // Ensure large (>50KB) theme JSON asset isn't stuck in a previous test's FakeAsync zone
+          await tester.runAsync(() async {
+            rootBundle.evict('assets/qul_ayah_themes.json');
+            await rootBundle.loadString('assets/qul_ayah_themes.json');
+          });
+
+          await tester.pumpWidget(
+            buildHarness(
+              initialSurah: '2',
+              initialVerseIndex: 0,
+              languageCode: 'th',
+            ),
+          );
+          await tester.runAsync(() async {
+            await Future.delayed(const Duration(milliseconds: 50));
+          });
+          await pumpPastSurahLoad(tester);
+
+          // Navigate from Surah 2 Intro Page to Verse 1 (menu auto-hides on page change)
+          final startBtn = find.text('เริ่มอ่าน');
+          await tester.ensureVisible(startBtn);
+          await tester.pump();
+          await tester.tap(startBtn);
+          await pumpPastSurahLoad(tester);
+
+          expect(find.byKey(const ValueKey('2_1')), findsOneWidget);
+          expect(find.text('อายะฮฺ 1-5'), findsOneWidget);
+
+          // Tap on the Theme header text (menu hidden state)
+          await tester.tap(
+            find.text(
+              'การยืนยันว่าอัลกุรอานไม่มีข้อเคลือบแคลงสงสัยใดๆ และเป็นทางนำสำหรับบรรดาผู้ยำเกรง',
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // Detail sheet should show Surah badge, title, and full theme description
+          expect(find.text('อัลบะเกาะเราะฮฺ (1-5)'), findsOneWidget);
+          expect(find.text('อัลกุรอานคือทางนำ'), findsOneWidget);
+          expect(
+            find.text(
+              'การยืนยันว่าอัลกุรอานไม่มีข้อเคลือบแคลงสงสัยใดๆ และเป็นทางนำสำหรับบรรดาผู้ยำเกรง',
+            ),
+            findsNWidgets(2),
+          );
+
+          // Switch language chips inside detail sheet (EN & MS)
+          await tester.tap(find.text('🇬🇧 EN'));
+          await tester.pumpAndSettle();
+          expect(find.text('The Quran as Guidance'), findsOneWidget);
+          expect(
+            find.text(
+              'Claim of Al-Quran that there it contains no doubtful statement and Al-Quran is a guide for those who are God-conscious',
+            ),
+            findsOneWidget,
+          );
+
+          await tester.tap(find.text('🇲🇾 MS'));
+          await tester.pumpAndSettle();
+          expect(find.text('Al-Quran Sebagai Petunjuk'), findsOneWidget);
+
+          // Close detail sheet
+          await tester.tap(find.byIcon(Icons.close_rounded));
+          await tester.pumpAndSettle();
+          expect(find.text('Al-Quran Sebagai Petunjuk'), findsNothing);
+
+          // Restore menu bar and verify tapping Theme header still works with menu visible
+          await tester.tap(find.text('เมนู'));
+          await pumpPastSurahLoad(tester);
+          await tester.tap(find.text('อายะฮฺ 1-5'));
+          await tester.pumpAndSettle();
+          expect(find.text('อัลกุรอานคือทางนำ'), findsOneWidget);
+
+          await tester.tap(find.byIcon(Icons.close_rounded));
+          await tester.pumpAndSettle();
+        } finally {
+          FlutterError.onError = previousOnError;
+        }
+
+        expect(
+          recordedErrors.map((e) => e.exceptionAsString()).toList(),
+          isEmpty,
+        );
+      },
+    );
+
+    testWidgets(
+      'tapping Theme icon in Landscape Meaning mode opens detail sheet cleanly (780x360)',
+      (tester) async {
+        final recordedErrors = <FlutterErrorDetails>[];
+        final previousOnError = FlutterError.onError;
+        tester.view.physicalSize = const Size(780, 360);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        FlutterError.onError = (details) {
+          recordedErrors.add(details);
+        };
+
+        try {
+          await tester.runAsync(() async {
+            rootBundle.evict('assets/qul_ayah_themes.json');
+            await rootBundle.loadString('assets/qul_ayah_themes.json');
+          });
+
+          await tester.pumpWidget(
+            buildHarness(
+              initialSurah: '2',
+              initialVerseIndex: 0,
+              languageCode: 'th',
+            ),
+          );
+          await tester.runAsync(() async {
+            await Future.delayed(const Duration(milliseconds: 50));
+          });
+          await pumpPastSurahLoad(tester);
+
+          final startBtn = find.text('เริ่มอ่าน');
+          await tester.ensureVisible(startBtn);
+          await tester.pump();
+          await tester.tap(startBtn);
+          await pumpPastSurahLoad(tester);
+
+          expect(find.byKey(const ValueKey('2_1')), findsOneWidget);
+          await tester.tap(find.byTooltip('หัวข้อและช่วงอายะฮ์'));
+          await tester.pumpAndSettle();
+
+          expect(find.text('อัลกุรอานคือทางนำ'), findsOneWidget);
+          expect(
+            find.text(
+              'การยืนยันว่าอัลกุรอานไม่มีข้อเคลือบแคลงสงสัยใดๆ และเป็นทางนำสำหรับบรรดาผู้ยำเกรง',
+            ),
+            findsOneWidget,
+          );
+        } finally {
+          FlutterError.onError = previousOnError;
+        }
+
+        expect(
+          recordedErrors.map((e) => e.exceptionAsString()).toList(),
+          isEmpty,
+        );
       },
     );
   });
