@@ -771,9 +771,10 @@ class _VerseCardState extends State<VerseCard> {
       settings,
       transManager,
     );
-    final footnotes = FootnoteService()
-        .getEntry(verseKey, settings.primaryTranslationId)
-        ?.footnotes;
+    final footnoteEntry = FootnoteService().getEntry(
+      verseKey,
+      settings.primaryTranslationId,
+    );
 
     await VerseShareSheet.show(
       context,
@@ -782,10 +783,12 @@ class _VerseCardState extends State<VerseCard> {
       surahName: surahName,
       arabicText: widget.verse.arabic,
       translationText: translationText,
+      translationId: settings.primaryTranslationId,
       translationLabel: translationLabel,
       shortTafsir: _getTafsir(),
       shortTafsirSource: _getTafsirSource(),
-      footnotes: footnotes,
+      footnotes: footnoteEntry?.footnotes,
+      annotatedTranslationText: footnoteEntry?.annotated,
       repository: widget.repository,
       isThai: isThai,
     );

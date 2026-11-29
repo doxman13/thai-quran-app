@@ -65,7 +65,7 @@ class HomeContinueHero extends StatelessWidget {
           onTap: hasHistory ? onContinue : onStartMeaning,
           borderRadius: BorderRadius.circular(AppTheme.radius),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 13),
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 15),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -74,12 +74,12 @@ class HomeContinueHero extends StatelessWidget {
                 else
                   _buildResumeContent(),
                 if (!isSignedIn && onSignInTap != null) ...[
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   InkWell(
                     onTap: onSignInTap,
                     borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                     child: Container(
-                      padding: const EdgeInsets.only(top: 9),
+                      padding: const EdgeInsets.only(top: 10),
                       decoration: BoxDecoration(
                         border: Border(
                           top: BorderSide(
@@ -91,10 +91,10 @@ class HomeContinueHero extends StatelessWidget {
                         children: [
                           const Icon(
                             Icons.cloud_sync_outlined,
-                            size: 14,
+                            size: 15,
                             color: _heroGold,
                           ),
-                          const SizedBox(width: 7),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               isThai
@@ -103,16 +103,16 @@ class HomeContinueHero extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.notoSansThai(
-                                fontSize: 11.5,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w500,
-                                color: Colors.white.withValues(alpha: 0.82),
+                                color: Colors.white.withValues(alpha: 0.86),
                               ),
                             ),
                           ),
                           const SizedBox(width: 6),
                           const Icon(
                             Icons.chevron_right_rounded,
-                            size: 16,
+                            size: 18,
                             color: _heroGold,
                           ),
                         ],
@@ -152,9 +152,9 @@ class HomeContinueHero extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.notoSansThai(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.white.withValues(alpha: 0.80),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white.withValues(alpha: 0.84),
                 ),
               ),
             ),
@@ -170,17 +170,17 @@ class HomeContinueHero extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: 'UthmanicHafs',
-                    fontSize: 15,
+                    fontSize: 16,
                     height: 1.1,
                     letterSpacing: 0,
-                    color: Colors.white.withValues(alpha: 0.85),
+                    color: Colors.white.withValues(alpha: 0.88),
                   ),
                 ),
               ),
             ],
           ],
         ),
-        const SizedBox(height: 5),
+        const SizedBox(height: 6),
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -194,22 +194,22 @@ class HomeContinueHero extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     locale: isThai ? ThaiTextProtectionProvider.thaiLocale : null,
                     style: GoogleFonts.notoSansThai(
-                      fontSize: 20,
+                      fontSize: 21,
                       fontWeight: FontWeight.w700,
                       color: Colors.white,
                       height: 1.2,
                       letterSpacing: -0.2,
                     ),
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 4),
                   Text(
                     subDetail,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.notoSansThai(
-                      fontSize: 12,
+                      fontSize: 13,
                       fontWeight: FontWeight.w400,
-                      color: Colors.white.withValues(alpha: 0.68),
+                      color: Colors.white.withValues(alpha: 0.78),
                     ),
                   ),
                 ],
@@ -217,97 +217,125 @@ class HomeContinueHero extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             Container(
-              width: 34,
-              height: 34,
+              width: 36,
+              height: 36,
               decoration: const BoxDecoration(
                 color: _heroIvory,
                 shape: BoxShape.circle,
               ),
               child: const Icon(
                 Icons.chevron_right_rounded,
-                size: 20,
+                size: 22,
                 color: _heroBgLight,
               ),
             ),
           ],
         ),
         if (progressFraction != null) ...[
-          const SizedBox(height: 11),
+          const SizedBox(height: 12),
           ClipRRect(
             borderRadius: BorderRadius.circular(3),
             child: LinearProgressIndicator(
               value: progressFraction!.clamp(0.0, 1.0),
-              minHeight: 3.5,
+              minHeight: 4,
               backgroundColor: Colors.white.withValues(alpha: 0.20),
               valueColor: const AlwaysStoppedAnimation<Color>(_heroIvory),
             ),
           ),
         ],
-        const SizedBox(height: 9),
-        Row(
-          children: [
-            Expanded(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    isMushaf
-                        ? Icons.import_contacts_rounded
-                        : Icons.menu_book_rounded,
-                    size: 13.5,
-                    color: _heroGold,
-                  ),
-                  const SizedBox(width: 5),
-                  Flexible(
-                    child: Text(
-                      activeModeLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.notoSansThai(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white.withValues(alpha: 0.88),
-                      ),
+        const SizedBox(height: 10),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+            final stackBottom =
+                onSwitchMode != null &&
+                (constraints.maxWidth < 305 ||
+                    (constraints.maxWidth < 340 && textScale >= 1.2) ||
+                    textScale >= 1.35);
+
+            final activeModeWidget = Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  isMushaf
+                      ? Icons.import_contacts_rounded
+                      : Icons.menu_book_rounded,
+                  size: 15,
+                  color: _heroGold,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    activeModeLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white.withValues(alpha: 0.90),
                     ),
                   ),
-                ],
-              ),
-            ),
-            if (onSwitchMode != null) ...[
-              const SizedBox(width: 8),
-              InkWell(
-                onTap: onSwitchMode,
-                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 3,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        switchLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.notoSansThai(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: _heroIvory.withValues(alpha: 0.94),
-                        ),
-                      ),
-                      const SizedBox(width: 3),
-                      Icon(
-                        Icons.swap_horiz_rounded,
-                        size: 14,
-                        color: _heroIvory.withValues(alpha: 0.94),
-                      ),
-                    ],
-                  ),
                 ),
-              ),
-            ],
-          ],
+              ],
+            );
+
+            final switchWidget = onSwitchMode == null
+                ? null
+                : InkWell(
+                    onTap: onSwitchMode,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              switchLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.notoSansThai(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: _heroIvory.withValues(alpha: 0.96),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.swap_horiz_rounded,
+                            size: 16,
+                            color: _heroIvory.withValues(alpha: 0.96),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+
+            if (stackBottom && switchWidget != null) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  activeModeWidget,
+                  const SizedBox(height: 6),
+                  switchWidget,
+                ],
+              );
+            }
+
+            return Row(
+              children: [
+                Expanded(child: activeModeWidget),
+                if (switchWidget != null) ...[
+                  const SizedBox(width: 8),
+                  Flexible(flex: 0, child: switchWidget),
+                ],
+              ],
+            );
+          },
         ),
       ],
     );
@@ -329,31 +357,31 @@ class HomeContinueHero extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.notoSansThai(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white.withValues(alpha: 0.78),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white.withValues(alpha: 0.84),
                     ),
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 4),
                   Text(
                     mainTitle,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.notoSansThai(
-                      fontSize: 19,
+                      fontSize: 20,
                       fontWeight: FontWeight.w700,
                       color: Colors.white,
                       height: 1.2,
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(
                     subDetail,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.notoSansThai(
-                      fontSize: 12,
-                      color: Colors.white.withValues(alpha: 0.72),
+                      fontSize: 13,
+                      color: Colors.white.withValues(alpha: 0.78),
                     ),
                   ),
                 ],
@@ -369,7 +397,7 @@ class HomeContinueHero extends StatelessWidget {
                   locale: const Locale('ar'),
                   style: TextStyle(
                     fontFamily: 'UthmanicHafs',
-                    fontSize: 19,
+                    fontSize: 20,
                     letterSpacing: 0,
                     color: Colors.white.withValues(alpha: 0.90),
                   ),
@@ -378,7 +406,7 @@ class HomeContinueHero extends StatelessWidget {
             ],
           ],
         ),
-        const SizedBox(height: 13),
+        const SizedBox(height: 14),
         LayoutBuilder(
           builder: (context, constraints) {
             final meaningButton = FilledButton(
@@ -387,10 +415,10 @@ class HomeContinueHero extends StatelessWidget {
                 backgroundColor: _heroIvory,
                 foregroundColor: _heroBgLight,
                 elevation: 0,
-                minimumSize: const Size(0, 42),
+                minimumSize: const Size(0, 44),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 9,
+                  vertical: 10,
                 ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
@@ -402,7 +430,7 @@ class HomeContinueHero extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.notoSansThai(
                   fontWeight: FontWeight.w700,
-                  fontSize: 13,
+                  fontSize: 13.5,
                 ),
               ),
             );
@@ -411,11 +439,11 @@ class HomeContinueHero extends StatelessWidget {
               style: OutlinedButton.styleFrom(
                 backgroundColor: Colors.white.withValues(alpha: 0.10),
                 foregroundColor: Colors.white,
-                minimumSize: const Size(0, 42),
+                minimumSize: const Size(0, 44),
                 side: BorderSide(color: Colors.white.withValues(alpha: 0.25)),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
-                  vertical: 9,
+                  vertical: 10,
                 ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppTheme.radiusSm),
@@ -427,7 +455,7 @@ class HomeContinueHero extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: GoogleFonts.notoSansThai(
                   fontWeight: FontWeight.w600,
-                  fontSize: 13,
+                  fontSize: 13.5,
                 ),
               ),
             );

@@ -199,6 +199,43 @@ void main() {
         '2:255\nhttps://quran-th.com/surah/2#v-255',
       );
     });
+
+    test(
+      'share footnote helpers use verse-local id instead of origId and resolve translation keys',
+      () {
+        expect(getShareFootnoteNumber(1, 0), 1);
+        expect(getShareFootnoteNumber(0, 1), 2);
+        expect(
+          formatShareFootnoteLine(
+            id: 1,
+            text: 'คือจะให้มีความรักขึ้นในจิตใจของปวงบ่าวที่ดีของพระองค์',
+            index: 0,
+          ),
+          '[1] คือจะให้มีความรักขึ้นในจิตใจของปวงบ่าวที่ดีของพระองค์',
+        );
+        expect(
+          resolveShareFootnoteTranslationKey(
+            translationLabel: 'สมาคมนักเรียนเก่าอาหรับ (ฉบับปรับปรุงภาษา)',
+            isThai: false,
+          ),
+          'thai_v3',
+        );
+        expect(
+          resolveShareFootnoteTranslationKey(
+            translationLabel: 'Malay (Basmeih)',
+            isThai: true,
+          ),
+          '',
+        );
+        expect(
+          resolveShareFootnoteTranslationKey(
+            translationLabel: 'English (Hilali & Khan)',
+            isThai: true,
+          ),
+          'en_hilali_khan',
+        );
+      },
+    );
   });
 
   group('UthmanicHafs real verses rendering', () {
@@ -522,7 +559,9 @@ void main() {
           expect(
             find.descendant(
               of: cardFinder,
-              matching: find.text('อายะฮฺอัลกุรซีย์คืออายะฮฺที่ยิ่งใหญ่ที่สุด'),
+              matching: _findNormalizedText(
+                'อายะฮฺอัลกุรซีย์คืออายะฮฺที่ยิ่งใหญ่ที่สุด',
+              ),
             ),
             findsOneWidget,
           );
@@ -589,6 +628,116 @@ void main() {
         }
 
         expect(overflowErrors, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'VerseShareSheet displays verse-local [1] instead of origId [84] on card and in copied text',
+      (tester) async {
+        final previousOnError = FlutterError.onError;
+        String? copiedText;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            final args = call.arguments as Map<dynamic, dynamic>;
+            copiedText = args['text'] as String?;
+          }
+          return null;
+        });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, null);
+        });
+
+        FlutterError.onError = (details) {
+          if (details.exceptionAsString().contains('allowRuntimeFetching')) {
+            return;
+          }
+          previousOnError?.call(details);
+        };
+
+        try {
+          await tester.pumpWidget(
+            buildSheetHost(
+              languageCode: 'th',
+              triggerBuilder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    VerseShareSheet.show(
+                      ctx,
+                      surahId: '19',
+                      verseId: '96',
+                      surahName: 'มัรยัม',
+                      arabicText:
+                          'إِنَّ ٱلَّذِينَ ءَامَنُواْ وَعَمِلُواْ ٱلصَّٰلِحَٰتِ سَيَجۡعَلُ لَهُمُ ٱلرَّحۡمَٰنُ وُدّٗا',
+                      translationText:
+                          'แท้จริง บรรดาผู้ศรัทธาและประกอบคุณงามความดีทั้งหลายนั้น พระผู้ทรงกรุณาปรานีจะทรงโปรดปรานความรักใคร่แก่พวกเขา',
+                      annotatedTranslationText:
+                          'แท้จริง บรรดาผู้ศรัทธาและประกอบคุณงามความดีทั้งหลายนั้น พระผู้ทรงกรุณาปรานีจะทรงโปรดปรานความรักใคร่แก่พวกเขา[1]',
+                      footnotes: [
+                        FootnoteItem(
+                          id: 1,
+                          origId: 84,
+                          text:
+                              'คือจะให้มีความรักขึ้นในจิตใจของปวงบ่าวที่ดีของพระองค์',
+                        ),
+                      ],
+                      isThai: true,
+                    );
+                  },
+                  child: const Text('Open Maryam 19:96'),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.tap(find.text('Open Maryam 19:96'));
+          await tester.pumpAndSettle();
+
+          final cardFinder = find.byKey(const ValueKey('verse_share_card'));
+          final fnToggle = find.text('เชิงอรรถทั้งหมด (1)');
+          await tester.ensureVisible(fnToggle);
+          await tester.pumpAndSettle();
+          await tester.tap(fnToggle);
+          await tester.pumpAndSettle();
+
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.textContaining('แก่พวกเขา[1]'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.text(
+                '[1] คือจะให้มีความรักขึ้นในจิตใจของปวงบ่าวที่ดีของพระองค์',
+              ),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.textContaining('[84]'),
+            ),
+            findsNothing,
+          );
+
+          await tester.tap(find.text('คัดลอกข้อความ'));
+          await tester.pump();
+          expect(copiedText, contains('แก่พวกเขา[1]'));
+          expect(
+            copiedText,
+            contains(
+              '[1] คือจะให้มีความรักขึ้นในจิตใจของปวงบ่าวที่ดีของพระองค์',
+            ),
+          );
+          expect(copiedText, isNot(contains('[84]')));
+        } finally {
+          FlutterError.onError = previousOnError;
+        }
       },
     );
 
@@ -778,6 +927,92 @@ void main() {
         expect(overflowErrors, isEmpty);
       },
     );
+
+    testWidgets(
+      'Long Tadabbur text preserves exact Portrait (420x525), 1:1 (480x480), and Landscape (640x360) dimensions with zero overflow',
+      (tester) async {
+        final overflowErrors = <FlutterErrorDetails>[];
+        final previousOnError = FlutterError.onError;
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        FlutterError.onError = (details) {
+          if (details.exceptionAsString().contains('RenderFlex overflowed')) {
+            overflowErrors.add(details);
+          } else {
+            previousOnError?.call(details);
+          }
+        };
+
+        const longReflection =
+            'การใคร่ครวญอายะฮฺนี้สอนให้หัวใจของเรามั่นคงแม้ในวันที่ทุกอย่างดูเหมือนยากลำบาก '
+            'เพราะพระองค์ไม่เคยทอดทิ้งบ่าวที่หันกลับมาขอความช่วยเหลือจากพระองค์ด้วยความบริสุทธิ์ใจ '
+            'ความอดทนไม่ใช่เพียงการนิ่งเฉย แต่คือการก้าวเดินต่อไปด้วยความหวังและความไว้วางใจในพระผู้เป็นเจ้า '
+            'ทุกบททดสอบล้วนซ่อนความเมตตาและปัญญาอันลึกซึ้งที่รอให้เราเรียนรู้และเติบโตขึ้น '
+            'เมื่อเราวางใจในอัลลอฮฺอย่างแท้จริง ความสงบจะเกิดขึ้นภายในใจก่อนที่สถานการณ์ภายนอกจะเปลี่ยนไปเสียอีก '
+            'จงอย่าสิ้นหวังในความเมตตาของพระองค์ และจงขอบคุณในทุกๆ ความโปรดปรานที่เราได้รับในแต่ละวัน';
+
+        try {
+          await tester.pumpWidget(
+            buildSheetHost(
+              languageCode: 'th',
+              triggerBuilder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    VerseShareSheet.show(
+                      ctx,
+                      surahId: '94',
+                      verseId: '6',
+                      surahName: 'อัชชัรหฺ',
+                      arabicText: 'إِنَّ مَعَ ٱلۡعُسۡرِ يُسۡرًا',
+                      translationText:
+                          'แท้จริงพร้อมกับความยากลำบากนั้นย่อมมีความง่ายดายอยู่เสมอ',
+                      reflectionText: longReflection,
+                      reflectionAuthor: 'Long Reflection Author',
+                      shareUrlOverride:
+                          'https://quran-th.com/tadabbur/community?surah=94&ayah=6',
+                      isThai: true,
+                    );
+                  },
+                  child: const Text('Share Long Tadabbur'),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.tap(find.text('Share Long Tadabbur'));
+          await tester.pumpAndSettle();
+
+          final cardFinder = find.byKey(const ValueKey('verse_share_card'));
+          expect(tester.getSize(cardFinder), const Size(420.0, 525.0));
+
+          Future<void> tapRatio(String label) async {
+            final target = find.text(label);
+            await tester.ensureVisible(target);
+            await tester.pumpAndSettle();
+            await tester.tap(target);
+            await tester.pumpAndSettle();
+          }
+
+          await tapRatio('1:1');
+          expect(tester.getSize(cardFinder), const Size(480.0, 480.0));
+
+          await tapRatio('แนวนอน');
+          expect(tester.getSize(cardFinder), const Size(640.0, 360.0));
+
+          await tapRatio('แนวตั้ง');
+          expect(tester.getSize(cardFinder), const Size(420.0, 525.0));
+        } finally {
+          FlutterError.onError = previousOnError;
+        }
+
+        expect(overflowErrors, isEmpty);
+      },
+    );
   });
 
   group('Screen & VerseCard Share Studio integration', () {
@@ -927,7 +1162,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(const ValueKey('verse_share_card')),
-            matching: find.text('ข้อคิดอันงดงามจากซูเราะฮฺอัตตูร'),
+            matching: _findNormalizedText('ข้อคิดอันงดงามจากซูเราะฮฺอัตตูร'),
           ),
           findsOneWidget,
         );
@@ -1220,5 +1455,14 @@ void main() {
         expect(find.byType(TadabburPanel), findsOneWidget);
       },
     );
+  });
+}
+
+/// Matches a [Text] widget after stripping invisible Thai protection characters.
+Finder _findNormalizedText(String expected) {
+  return find.byWidgetPredicate((widget) {
+    if (widget is! Text) return false;
+    final raw = widget.data ?? widget.textSpan?.toPlainText() ?? '';
+    return raw.replaceAll(RegExp(r'[\u2060\u200B]'), '') == expected;
   });
 }

@@ -200,7 +200,7 @@ void main() {
       expect(switched, isTrue);
     });
 
-    testWidgets('HomeStudyHubGrid displays 4 minimal icon+title shortcuts without subtitles',
+    testWidgets('HomeStudyHubGrid displays single-row borderless circular actions without small subtitle clutter',
         (tester) async {
       var opened = '';
       await tester.pumpWidget(
@@ -208,6 +208,8 @@ void main() {
           HomeStudyHubGrid(
             isThai: true,
             appColors: lightColors,
+            hifzSubtitleOverride: 'อัลมุลก์ · อายะฮฺ 2',
+            goalsSubtitleOverride: '2 เป้าหมายกำลังเดิน',
             onOpenMeaning: () => opened = 'meaning',
             onOpenMushaf: () => opened = 'mushaf',
             onOpenHifz: () => opened = 'hifz',
@@ -219,8 +221,32 @@ void main() {
       expect(find.text('มุศหัฟ'), findsOneWidget);
       expect(find.text('ท่องจำ'), findsOneWidget);
       expect(find.text('เป้าหมาย'), findsOneWidget);
+      expect(find.text('คำแปล & ตัฟซีร'), findsNothing);
+      expect(find.text('604 หน้ามาดีนะฮฺ'), findsNothing);
+      expect(find.text('อัลมุลก์ · อายะฮฺ 2'), findsNothing);
+      expect(find.text('2 เป้าหมายกำลังเดิน'), findsNothing);
       expect(find.text('หัวข้อ'), findsNothing);
       expect(find.text('โหมดการศึกษา'), findsNothing);
+
+      // Single horizontal row: all 4 labels share the same vertical offset
+      final dyMeaning = tester.getCenter(find.text('ความหมาย')).dy;
+      final dyMushaf = tester.getCenter(find.text('มุศหัฟ')).dy;
+      final dyHifz = tester.getCenter(find.text('ท่องจำ')).dy;
+      final dyGoals = tester.getCenter(find.text('เป้าหมาย')).dy;
+      expect(dyMushaf, closeTo(dyMeaning, 1.0));
+      expect(dyHifz, closeTo(dyMeaning, 1.0));
+      expect(dyGoals, closeTo(dyMeaning, 1.0));
+
+      // All 4 circular menu items carry distinct mineral icon hues (blue, brown, green, purple)
+      final iconColors = tester
+          .widgetList<Icon>(find.descendant(
+            of: find.byType(HomeStudyHubGrid),
+            matching: find.byType(Icon),
+          ))
+          .map((icon) => icon.color)
+          .toSet();
+      expect(iconColors.length, 4);
+
       await tester.tap(find.text('เป้าหมาย'));
       expect(opened, 'goals');
     });
@@ -265,15 +291,29 @@ void main() {
       expect(discarded, isTrue);
     });
 
-    testWidgets('HomeGoalsSnapshot caps visible items at 2 and displays view-all +N',
+    testWidgets('HomeGoalsSnapshot hides when empty and caps active rows at 2 with subtitle and +N',
         (tester) async {
+      await tester.pumpWidget(
+        wrap(
+          HomeGoalsSnapshot(
+            items: const [],
+            totalActiveCount: 0,
+            isThai: true,
+            appColors: lightColors,
+            onManageTap: () {},
+          ),
+        ),
+      );
+      expect(find.text('เป้าหมายการอ่าน'), findsNothing);
+      expect(find.text('ตั้งเป้าหมายการอ่านอัลกุรอาน'), findsNothing);
+
       final items = List.generate(
         4,
         (i) => HomeGoalSnapshotItem(
           modeLabel: 'ความหมาย',
           isMushaf: false,
           title: 'Goal ${i + 1}',
-          subtitle: 'Subtitle ${i + 1}',
+          subtitle: 'เหลือ ${10 + i} อายะฮฺ',
           progress: 0.25 * (i + 1),
           onTap: () {},
         ),
@@ -295,13 +335,13 @@ void main() {
       expect(find.text('Goal 2'), findsOneWidget);
       expect(find.text('Goal 3'), findsNothing);
       expect(find.text('ทั้งหมด +2'), findsOneWidget);
-      expect(find.text('ความหมาย'), findsNWidgets(2));
-      expect(find.text('Subtitle 1'), findsNothing);
+      expect(find.text('ความหมาย · เหลือ 10 อายะฮฺ'), findsOneWidget);
+      expect(find.text('ความหมาย · เหลือ 11 อายะฮฺ'), findsOneWidget);
       expect(find.text('25%'), findsOneWidget);
       expect(find.text('50%'), findsOneWidget);
     });
 
-    testWidgets('HomeQuickSurahs shows only surah number, Arabic name, and Thai name without tag clutter',
+    testWidgets('HomeQuickSurahs shows surah number, Arabic name, Thai name, and short context label',
         (tester) async {
       var manageTapped = false;
       await tester.pumpWidget(
@@ -336,22 +376,26 @@ void main() {
       expect(find.text('36'), findsOneWidget);
       expect(find.text('อัลมุลก์'), findsOneWidget);
       expect(find.text('ยาซีน'), findsOneWidget);
+      expect(find.text('ก่อนนอน'), findsOneWidget);
+      expect(find.text('อ่านวันศุกร์'), findsOneWidget);
       expect(find.text('แตะเพื่อเปิดอ่าน'), findsNothing);
-      expect(find.text('ก่อนนอน'), findsNothing);
-      expect(find.text('อ่านวันศุกร์'), findsNothing);
       expect(find.text('ซุนนะฮฺวันศุกร์'), findsNothing);
       await tester.tap(find.text('จัดการ'));
       expect(manageTapped, isTrue);
     });
 
-    testWidgets('HomeCommunityPreview renders compact reflection block without redundant translation preview',
+    testWidgets('HomeCommunityPreview renders verse, note excerpt, Read more, Random, Share, and See All',
         (tester) async {
+      var sharedTapped = false;
+      var seeAllTapped = false;
+      var noteTapped = false;
+      var randomTapped = false;
       final note = TadabburNote(
         id: 'n1',
         userId: 'u1',
         surahId: '67',
         verseId: '2',
-        noteText: 'Reflection text here',
+        noteText: 'Line one\n\nLine two',
         isPublic: true,
         isAnonymous: false,
         likesCount: 5,
@@ -364,23 +408,105 @@ void main() {
         wrap(
           HomeCommunityPreview(
             featuredNote: note,
+            arabicText: 'ٱلَّذِي خَلَقَ ٱلۡمَوۡتَ وَٱلۡحَيَوٰةَ ٢',
             translationText: 'The one who created death and life',
             authorName: 'Reader',
             loading: false,
             isThai: true,
             appColors: lightColors,
-            onViewAll: () {},
-            onOpenNote: (_) {},
+            onViewAll: () => seeAllTapped = true,
+            onRandomTap: () => randomTapped = true,
+            onOpenNote: (_) => noteTapped = true,
+            onShareNote: (_) => sharedTapped = true,
           ),
         ),
       );
 
-      expect(find.byIcon(Icons.shuffle_rounded), findsNothing);
-      expect(find.text('ดูทั้งหมด'), findsOneWidget);
-      expect(find.text('Reflection text here'), findsOneWidget);
-      expect(find.text('The one who created death and life'), findsNothing);
+      expect(find.byIcon(Icons.shuffle_rounded), findsOneWidget);
+      expect(find.text('สุ่ม'), findsOneWidget);
+      expect(find.text('ٱلَّذِي خَلَقَ ٱلۡمَوۡتَ وَٱلۡحَيَوٰةَ ٢'), findsOneWidget);
+      expect(find.text('“The one who created death and life”'), findsOneWidget);
+      expect(find.text('Line one Line two'), findsOneWidget);
       expect(find.text('โดย Reader'), findsOneWidget);
       expect(find.text('อ่านต่อ'), findsOneWidget);
+      expect(find.text('แชร์ตะดับบุร'), findsOneWidget);
+      expect(find.text('ดูทั้งหมด'), findsOneWidget);
+
+      await tester.tap(find.text('สุ่ม'));
+      expect(randomTapped, isTrue);
+      await tester.tap(find.text('อ่านต่อ'));
+      expect(noteTapped, isTrue);
+      await tester.tap(find.text('แชร์ตะดับบุร'));
+      expect(sharedTapped, isTrue);
+      await tester.tap(find.text('ดูทั้งหมด'));
+      expect(seeAllTapped, isTrue);
+    });
+
+    testWidgets('HomeCommunityPreview renders English Share/See all/Random and fits 360px at 1.3x scale without overflow',
+        (tester) async {
+      final overflowErrors = <FlutterErrorDetails>[];
+      final previousOnError = FlutterError.onError;
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      FlutterError.onError = (details) {
+        if (details.exceptionAsString().contains('RenderFlex overflowed')) {
+          overflowErrors.add(details);
+        } else {
+          previousOnError?.call(details);
+        }
+      };
+
+      final note = TadabburNote(
+        id: 'n2',
+        userId: 'u2',
+        surahId: '18',
+        verseId: '10',
+        noteText: 'A calm reflection about mercy and guidance in times of trial.',
+        isPublic: true,
+        isAnonymous: false,
+        likesCount: 12,
+        language: 'en',
+        source: 'quranreflect',
+        createdAt: DateTime.utc(2026, 11, 20),
+        updatedAt: DateTime.utc(2026, 11, 20),
+      );
+
+      try {
+        await tester.pumpWidget(
+          wrap(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: HomeCommunityPreview(
+                featuredNote: note,
+                arabicText: 'رَبَّنَا ءَاتِنَا مِن لَّدُنكَ رَحۡمَةٗ ١٠',
+                translationText: 'Our Lord, grant us from Yourself mercy.',
+                authorName: 'Scholar Name',
+                loading: false,
+                isThai: false,
+                appColors: lightColors,
+                onViewAll: () {},
+                onRandomTap: () {},
+                onOpenNote: (_) {},
+                onShareNote: (_) {},
+              ),
+            ),
+            textScale: 1.3,
+          ),
+        );
+      } finally {
+        FlutterError.onError = previousOnError;
+      }
+
+      expect(overflowErrors, isEmpty);
+      expect(find.text('QuranReflect'), findsOneWidget);
+      expect(find.text('Random'), findsOneWidget);
+      expect(find.text('Read more'), findsOneWidget);
+      expect(find.text('Share'), findsOneWidget);
+      expect(find.text('See all'), findsOneWidget);
     });
   });
 
@@ -427,6 +553,7 @@ void main() {
         expect(find.text('ซูเราะฮฺ'), findsOneWidget);
         expect(find.text('ที่คั่นหน้า'), findsOneWidget);
         expect(find.text('สารบัญ'), findsNothing);
+        expect(find.text('เป้าหมายการอ่าน'), findsNothing);
         expect(find.byIcon(Icons.dark_mode_outlined), findsNothing);
         expect(find.byIcon(Icons.light_mode_outlined), findsNothing);
         expect(find.byIcon(Icons.search_rounded), findsOneWidget);
@@ -489,6 +616,12 @@ void main() {
         250,
         scrollable: find.byType(Scrollable).first,
       );
+      // Push 'จัดการ' clear of the bottom NavigationBar (62px) on 800x600 viewports.
+      await tester.drag(
+        find.byType(Scrollable).first,
+        const Offset(0, -180),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('จัดการ'));
       await tester.pumpAndSettle();
 
@@ -600,6 +733,14 @@ void main() {
       // Closing quotation mark remains glued to the protected term (no trailing ZWSP)
       expect(protected.contains('\u200B”'), isFalse);
       expect(protected.contains('“\u200B'), isFalse);
+
+      // Islamic terms like อายะฮฺ and ซูเราะฮฺ stay joined internally so ICU won't split อา / ยะฮฺ
+      final protectedAyah = ThaiTextProtectionProvider.protectWithTerms(
+        'มีอยู่ 5 อายะฮฺในซูเราะฮฺนี้',
+        ThaiTextProtectionProvider.seedTerms,
+      );
+      expect(protectedAyah.contains('อ\u2060า\u2060ย\u2060ะ\u2060ฮฺ'), isTrue);
+      expect(protectedAyah.contains('ซู\u2060เ\u2060ร\u2060า\u2060ะ\u2060ฮฺ'), isTrue);
     });
 
     test('AppTheme.applyTextLocale propagates Locale(th, TH) globally for Thai word breaking',
@@ -634,6 +775,7 @@ void main() {
           .toList();
       expect(quoteTexts, isNotEmpty);
       expect(quoteTexts.first.locale, const Locale('th', 'TH'));
+      expect(quoteTexts.first.textAlign, TextAlign.center);
 
       final arabicQuoteTexts = tester
           .widgetList<Text>(find.byType(Text))
@@ -641,7 +783,9 @@ void main() {
           .toList();
       expect(arabicQuoteTexts, isNotEmpty);
       expect(arabicQuoteTexts.first.locale, const Locale('ar'));
+      expect(arabicQuoteTexts.first.textAlign, TextAlign.center);
       expect(arabicQuoteTexts.first.style?.letterSpacing, 0);
+      expect((arabicQuoteTexts.first.style?.fontSize ?? 0) >= 30.0, isTrue);
 
       final ctx = tester.element(find.byType(HomeScreen));
       final protectedFallback = ThaiTextProtectionProvider.protectSafe(

@@ -327,8 +327,8 @@ class _ReadingScreenState extends State<ReadingScreen> {
     }
   }
 
-  String _primaryTranslationLang(BuildContext context) {
-    final settings = Provider.of<SettingsProvider>(context, listen: true);
+  String _primaryTranslationLang(BuildContext context, {bool listen = false}) {
+    final settings = Provider.of<SettingsProvider>(context, listen: listen);
     final transManager =
         Provider.of<TranslationManagerProvider>(context, listen: false);
     return resolveEffectiveTranslationLanguage(
@@ -338,8 +338,8 @@ class _ReadingScreenState extends State<ReadingScreen> {
     );
   }
 
-  bool _isNonThaiPrimary(BuildContext context) {
-    return _primaryTranslationLang(context) != 'th';
+  bool _isNonThaiPrimary(BuildContext context, {bool listen = false}) {
+    return _primaryTranslationLang(context, listen: listen) != 'th';
   }
 
   int? _parseFlexibleInt(dynamic value) {
@@ -3311,7 +3311,17 @@ class _ThemeDetailSheetState extends State<_ThemeDetailSheet> {
   @override
   void initState() {
     super.initState();
-    _selectedLanguage = widget.initialLanguage;
+    _selectedLanguage =
+        (widget.initialLanguage == 'en' || widget.initialLanguage == 'ms')
+            ? widget.initialLanguage
+            : 'th';
+  }
+
+  String? _firstNonEmpty(List<String?> candidates) {
+    for (final value in candidates) {
+      if (value != null && value.isNotEmpty) return value;
+    }
+    return null;
   }
 
   @override
@@ -3319,22 +3329,37 @@ class _ThemeDetailSheetState extends State<_ThemeDetailSheet> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    String title;
-    String? description;
+    final (title, description) = switch (_selectedLanguage) {
+      'ms' => (
+          _firstNonEmpty([widget.section.titleMs, widget.section.titleTh]) ??
+              widget.section.titleTh,
+          _firstNonEmpty([
+            widget.section.descriptionMs,
+            widget.section.descriptionTh,
+          ]),
+        ),
+      'en' => (
+          _firstNonEmpty([widget.section.titleEn, widget.section.titleTh]) ??
+              widget.section.titleTh,
+          _firstNonEmpty([
+            widget.section.descriptionEn,
+            widget.section.descriptionTh,
+          ]),
+        ),
+      _ => (
+          widget.section.titleTh,
+          _firstNonEmpty([widget.section.descriptionTh]),
+        ),
+    };
 
-    if (_selectedLanguage == 'ms') {
-      title = widget.section.titleMs ?? widget.section.titleTh;
-      description = widget.section.descriptionMs ?? widget.section.descriptionTh;
-    } else if (_selectedLanguage == 'en') {
-      title = widget.section.titleEn ?? widget.section.titleTh;
-      description = widget.section.descriptionEn ?? widget.section.descriptionTh;
-    } else {
-      title = widget.section.titleTh;
-      description = widget.section.descriptionTh;
-    }
+    final hasMultiLang =
+        (widget.section.titleEn?.isNotEmpty ?? false) ||
+        (widget.section.titleMs?.isNotEmpty ?? false) ||
+        (widget.section.descriptionEn?.isNotEmpty ?? false) ||
+        (widget.section.descriptionMs?.isNotEmpty ?? false);
 
-    final hasMultiLang = (widget.section.titleEn != null && widget.section.titleEn!.isNotEmpty) ||
-        (widget.section.titleMs != null && widget.section.titleMs!.isNotEmpty);
+    final textLocale =
+        _selectedLanguage == 'th' ? const Locale('th', 'TH') : null;
 
     return Container(
       decoration: BoxDecoration(
@@ -3366,33 +3391,51 @@ class _ThemeDetailSheetState extends State<_ThemeDetailSheet> {
 
               // 2. Header (Surah Name + Ayah Range Badge + Language Chips + Close Button)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
+                padding: const EdgeInsets.fromLTRB(24, 0, 16, 0),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: colorScheme.primary.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '${widget.surahName} (${widget.section.verseRange})',
-                        style: GoogleFonts.notoSansThai(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: colorScheme.primary,
-                        ),
+                    Expanded(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colorScheme.primary.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '${widget.surahName} (${widget.section.verseRange})',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.notoSansThai(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                          if (hasMultiLang)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _buildLangChip('th', '🇹🇭 TH'),
+                                const SizedBox(width: 4),
+                                _buildLangChip('en', '🇬🇧 EN'),
+                                const SizedBox(width: 4),
+                                _buildLangChip('ms', '🇲🇾 MS'),
+                              ],
+                            ),
+                        ],
                       ),
                     ),
-                    const Spacer(),
-                    if (hasMultiLang) ...[
-                      _buildLangChip('th', '🇹🇭 TH'),
-                      const SizedBox(width: 4),
-                      _buildLangChip('en', '🇬🇧 EN'),
-                      const SizedBox(width: 4),
-                      _buildLangChip('ms', '🇲🇾 MS'),
-                      const SizedBox(width: 8),
-                    ],
+                    const SizedBox(width: 4),
                     IconButton(
                       icon: Icon(
                         Icons.close_rounded,
@@ -3417,7 +3460,7 @@ class _ThemeDetailSheetState extends State<_ThemeDetailSheet> {
                     children: [
                       Text(
                         title,
-                        locale: const Locale('th', 'TH'),
+                        locale: textLocale,
                         style: GoogleFonts.notoSansThai(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
@@ -3441,7 +3484,7 @@ class _ThemeDetailSheetState extends State<_ThemeDetailSheet> {
                           ),
                           child: Text(
                             description,
-                            locale: const Locale('th', 'TH'),
+                            locale: textLocale,
                             style: GoogleFonts.notoSansThai(
                               fontSize: 14,
                               fontWeight: FontWeight.w400,

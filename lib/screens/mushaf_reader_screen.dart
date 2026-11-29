@@ -2707,6 +2707,7 @@ class MushafLine extends StatelessWidget {
   final bool Function(String)? isVerseHidden;
   final bool Function(String verseKey, int wordPosition)? isWordHidden;
   final bool Function(String verseKey, int wordPosition)? isWordHighlighted;
+  final bool Function(String verseKey, int wordPosition)? isWordMistake;
   final bool Function(String verseKey, int wordPosition)? isWordDimmed;
   final bool isPeekActive;
 
@@ -2737,6 +2738,7 @@ class MushafLine extends StatelessWidget {
     this.isVerseHidden,
     this.isWordHidden,
     this.isWordHighlighted,
+    this.isWordMistake,
     this.isWordDimmed,
     this.isPeekActive = false,
     this.enableVerseTap = false,
@@ -2802,6 +2804,7 @@ class MushafLine extends StatelessWidget {
           !isPeekActive &&
           !isEndWord;
       final isWeak = (weakVerseKeys?.contains(word.verseKey) ?? false) && !isWordHiddenBool;
+      final isMistakeWord = (isWordMistake != null && isWordMistake!(word.verseKey, word.position)) && !isWordHiddenBool;
       final isHinted = (hintedVerseKeys?.contains(word.verseKey) ?? false) && !isWordHiddenBool && word.position == 1;
       final isHighlighted = (isWordHighlighted != null
               ? isWordHighlighted!(word.verseKey, word.position)
@@ -2809,12 +2812,12 @@ class MushafLine extends StatelessWidget {
           !isWordHiddenBool;
       final isDimmed = (isWordDimmed != null && isWordDimmed!(word.verseKey, word.position)) && !isWordHiddenBool;
       final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-      final highlightColor = isWeak
-          ? Theme.of(context).colorScheme.error.withValues(alpha: isDarkMode ? 0.32 : 0.18)
+      final highlightColor = (isMistakeWord || isWeak)
+          ? Theme.of(context).colorScheme.error.withValues(alpha: isDarkMode ? 0.34 : 0.20)
           : (isHinted
               ? Theme.of(context).colorScheme.primaryContainer.withValues(alpha: isDarkMode ? 0.45 : 0.35)
               : (isHighlighted
-                  ? Theme.of(context).colorScheme.primary.withValues(alpha: isDarkMode ? 0.20 : 0.10)
+                  ? Theme.of(context).colorScheme.primary.withValues(alpha: isDarkMode ? 0.24 : 0.14)
                   : null));
 
       final wordColor = isWordHiddenBool

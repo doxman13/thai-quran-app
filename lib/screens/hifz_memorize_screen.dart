@@ -110,9 +110,13 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
 
   // Voice recitation tracking state
   final Set<int> _voiceRevealedVerses = {};
+  final Set<String> _voiceRevealedVerseKeys = {};
+  final Set<String> _voiceSkippedVerseKeys = {};
   final Set<int> _weakOrAssistedVerses = {};
+  final Set<String> _weakOrAssistedVerseKeys = {};
   int? _lastSkippedVerse;
   int? _hintedVerse;
+  String? _hintedVerseKey;
   bool _isCompletingRevealedRound = false;
   DateTime? _suppressShutterUntil;
 
@@ -252,6 +256,15 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       }
     }
 
+    if (_voiceRevealedVerseKeys.isNotEmpty) {
+      final parts = _voiceRevealedVerseKeys.last.split(':');
+      if (parts.length == 2) {
+        final s = int.tryParse(parts[0]) ?? surahNumber;
+        final v = int.tryParse(parts[1]);
+        if (v != null) return (s, v);
+      }
+    }
+
     if (_voiceRevealedVerses.isNotEmpty) {
       return (surahNumber, _voiceRevealedVerses.last);
     }
@@ -308,14 +321,26 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
   }
 
   void _syncToCurrentTaskOrStepStart() {
-    final surahNumber = _hifzProvider.currentSurahNumber;
+    int surahNumber = _hifzProvider.currentSurahNumber;
     final int startAyah;
     if (_hifzProvider.sessionType == HifzSessionType.newVerses) {
       final task = _hifzProvider.currentTask;
       startAyah = task != null ? task.verseNumbers.first : _selectedRepeatStart;
     } else {
       final step = _hifzProvider.currentReviewStep;
-      startAyah = step?.verseStart ?? 1;
+      if (_hifzProvider.reviewGranularity == ReviewGranularity.byPage &&
+          step != null) {
+        final pageData = getMedinaMushafPageData(step.primaryIndex);
+        if (pageData.isNotEmpty) {
+          surahNumber = pageData.first['surah']!;
+          startAyah = pageData.first['start']!;
+        } else {
+          startAyah = 1;
+        }
+      } else {
+        surahNumber = step?.surahNumber ?? surahNumber;
+        startAyah = step?.verseStart ?? 1;
+      }
     }
     _handleRoundRestartOrStepChange(surahNumber, startAyah);
   }
@@ -812,6 +837,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
           DateTime.now().add(const Duration(milliseconds: 1500));
       await tracker.stopTracking();
       _hintedVerse = null;
+      _hintedVerseKey = null;
       _updateWakelockState();
       if (mounted) setState(() {});
       return;
@@ -844,19 +870,30 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
 
     final int? firstUnrevealed = _nextUnrevealedVerse(_hifzProvider);
     final int revealedCount = _revealedCountInBounds(bounds);
-    final bool isMidSessionResume = revealedCount > 0 &&
-        revealedCount < totalNeeded &&
+    final bool hasPriorPageSegmentsRevealed =
+        _hifzProvider.sessionType == HifzSessionType.review &&
+        _hifzProvider.reviewGranularity == ReviewGranularity.byPage &&
+        _voiceRevealedVerseKeys.isNotEmpty &&
+        _hasUnrevealedSegmentOnCurrentPage(_hifzProvider);
+    final bool isMidSessionResume =
+        ((revealedCount > 0 && revealedCount < totalNeeded) ||
+            hasPriorPageSegmentsRevealed) &&
         firstUnrevealed != null;
 
     final int initialExpectedAyah;
     if (isMidSessionResume) {
       initialExpectedAyah = firstUnrevealed;
+      _syncRevealedVersesForSurah(surahNumber);
       _lastSkippedVerse = null;
       _hintedVerse = null;
+      _hintedVerseKey = null;
     } else {
       _voiceRevealedVerses.clear();
+      _voiceRevealedVerseKeys.clear();
+      _voiceSkippedVerseKeys.clear();
       _lastSkippedVerse = null;
       _hintedVerse = null;
+      _hintedVerseKey = null;
       initialExpectedAyah = startAyah;
     }
 
@@ -875,43 +912,101 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
         initialExpectedAyah: initialExpectedAyah,
         sensitivity: settings.voiceRecitationSensitivity,
         adaptiveNoise: settings.voiceRecitationAdaptiveNoise,
+        onWordProgress: (event) {
+          if (!mounted) return;
+          setState(() {});
+        },
         onVerseMatched: (ayah) {
           if (!mounted || _isCompletingRevealedRound) return;
+          final activeBounds = _resolveActiveTrackingBounds(_hifzProvider);
+          if (activeBounds == null) return;
+          final sNum = activeBounds.surahNumber;
+          final endA = activeBounds.endAyah;
+
           setState(() {
             _voiceRevealedVerses.add(ayah);
+            _voiceRevealedVerseKeys.add('$sNum:$ayah');
             _lastSkippedVerse = null;
-            if (_hintedVerse == ayah) {
+            if (_hintedVerse == ayah &&
+                (_hintedVerseKey == null || _hintedVerseKey == '$sNum:$ayah')) {
               _hintedVerse = null;
+              _hintedVerseKey = null;
             }
           });
           HapticFeedback.lightImpact();
 
-          if (_revealedCountInBounds(bounds) >= totalNeeded) {
-            _completeRevealedRound(
-              surahNumber: surahNumber,
-              startAyah: startAyah,
-              tracker: tracker,
-            );
+          if (_revealedCountInBounds(activeBounds) >= activeBounds.totalNeeded) {
+            if (_hasUnrevealedSegmentOnCurrentPage(_hifzProvider)) {
+              _advanceToNextPageSegment(tracker);
+            } else {
+              _completeRevealedRound(
+                surahNumber: sNum,
+                startAyah: _firstStartAyahOfCurrentStep(_hifzProvider),
+                tracker: tracker,
+              );
+            }
           } else {
             final nextAyah = ayah + 1;
-            if (nextAyah <= endAyah) {
-              final targetPage = getMedinaMushafPageNumber(surahNumber, nextAyah);
-              if (_isMushafView) {
-                if (targetPage != _currentPage) {
-                  Future.delayed(const Duration(milliseconds: 350), () {
-                    if (mounted && _isMushafView && targetPage != _currentPage) {
-                      _animateToMushafPage(targetPage, animate: true);
-                    }
-                  });
-                }
-              } else {
-                _scrollToVerse(surahNumber, nextAyah, animate: true);
-              }
+            if (nextAyah <= endA) {
+              _navigateToAyah(sNum, nextAyah, delayed: true);
             }
           }
         },
         onVerseSkipped: (expectedAyah, jumpedToAyah) {
-          if (!mounted) return;
+          if (!mounted || _isCompletingRevealedRound) return;
+          final activeBounds = _resolveActiveTrackingBounds(_hifzProvider);
+          if (activeBounds == null) return;
+          final sNum = activeBounds.surahNumber;
+          final endA = activeBounds.endAyah;
+
+          if (_hifzProvider.isLightReview) {
+            HapticFeedback.mediumImpact();
+            setState(() {
+              for (int v = expectedAyah; v < jumpedToAyah; v++) {
+                final matchedCount =
+                    tracker.getMatchedWordsForVerse(sNum, v)?.length ?? 0;
+                final totalW =
+                    tracker.getTilawaTotalWordsForVerse(sNum, v) ?? 0;
+                if (totalW > 0 &&
+                    matchedCount >= (totalW * 0.4).floor().clamp(1, 999)) {
+                  _voiceRevealedVerses.add(v);
+                  _voiceRevealedVerseKeys.add('$sNum:$v');
+                } else {
+                  tracker.flagVerseWords(sNum, v, const [0]);
+                  _weakOrAssistedVerses.add(v);
+                  _weakOrAssistedVerseKeys.add('$sNum:$v');
+                  _voiceSkippedVerseKeys.add('$sNum:$v');
+                }
+              }
+              _voiceRevealedVerses.add(jumpedToAyah);
+              _voiceRevealedVerseKeys.add('$sNum:$jumpedToAyah');
+              _lastSkippedVerse = null;
+              if (_hintedVerse == expectedAyah || _hintedVerse == jumpedToAyah) {
+                _hintedVerse = null;
+                _hintedVerseKey = null;
+              }
+            });
+
+            if (_revealedCountInBounds(activeBounds) >=
+                    activeBounds.totalNeeded ||
+                jumpedToAyah >= endA) {
+              if (_hasUnrevealedSegmentOnCurrentPage(_hifzProvider)) {
+                _advanceToNextPageSegment(tracker);
+              } else {
+                _completeRevealedRound(
+                  surahNumber: sNum,
+                  startAyah: _firstStartAyahOfCurrentStep(_hifzProvider),
+                  tracker: tracker,
+                );
+              }
+            } else {
+              final nextAyah = jumpedToAyah + 1;
+              tracker.setExpectedAyah(nextAyah);
+              _navigateToAyah(sNum, nextAyah, delayed: true);
+            }
+            return;
+          }
+
           HapticFeedback.heavyImpact();
           setState(() {
             _lastSkippedVerse = expectedAyah;
@@ -940,6 +1035,12 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     if (mounted) setState(() {});
   }
 
+  bool _isVerseSettledInTracking(int surah, int verse) {
+    final key = '$surah:$verse';
+    return _voiceRevealedVerseKeys.contains(key) ||
+        _voiceSkippedVerseKeys.contains(key);
+  }
+
   ({int surahNumber, int startAyah, int endAyah, int totalNeeded})?
       _resolveActiveTrackingBounds(HifzSessionProvider provider) {
     if (provider.sessionType == HifzSessionType.review) {
@@ -947,8 +1048,21 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       if (provider.reviewGranularity == ReviewGranularity.byPage &&
           step != null) {
         final pageData = getMedinaMushafPageData(step.primaryIndex);
-        if (pageData.length != 1) return null;
-        final item = pageData.first;
+        if (pageData.isEmpty) return null;
+        final item = pageData.firstWhere(
+          (seg) {
+            final s = seg['surah']!;
+            final start = seg['start']!;
+            final end = seg['end']!;
+            for (int v = start; v <= end; v++) {
+              if (!_isVerseSettledInTracking(s, v)) {
+                return true;
+              }
+            }
+            return false;
+          },
+          orElse: () => pageData.last,
+        );
         final s = item['surah']!;
         final start = item['start']!;
         final end = item['end']!;
@@ -990,11 +1104,96 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     );
   }
 
+  bool _hasUnrevealedSegmentOnCurrentPage(HifzSessionProvider provider) {
+    if (provider.sessionType != HifzSessionType.review ||
+        provider.reviewGranularity != ReviewGranularity.byPage) {
+      return false;
+    }
+    final step = provider.currentReviewStep;
+    if (step == null) return false;
+    final pageData = getMedinaMushafPageData(step.primaryIndex);
+    for (final seg in pageData) {
+      final s = seg['surah']!;
+      final start = seg['start']!;
+      final end = seg['end']!;
+      for (int v = start; v <= end; v++) {
+        if (!_isVerseSettledInTracking(s, v)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  int _firstStartAyahOfCurrentStep(HifzSessionProvider provider) {
+    final step = provider.currentReviewStep;
+    if (provider.sessionType == HifzSessionType.review &&
+        provider.reviewGranularity == ReviewGranularity.byPage &&
+        step != null) {
+      final pageData = getMedinaMushafPageData(step.primaryIndex);
+      if (pageData.isNotEmpty) {
+        return pageData.first['start']!;
+      }
+    }
+    return _resolveActiveTrackingBounds(provider)?.startAyah ?? 1;
+  }
+
+  void _syncRevealedVersesForSurah(int surahNumber) {
+    _voiceRevealedVerses.clear();
+    final prefix = '$surahNumber:';
+    for (final key in _voiceRevealedVerseKeys) {
+      if (key.startsWith(prefix)) {
+        final v = int.tryParse(key.substring(prefix.length));
+        if (v != null) _voiceRevealedVerses.add(v);
+      }
+    }
+  }
+
+  void _navigateToAyah(int surahNumber, int ayah, {bool delayed = false}) {
+    final targetPage = getMedinaMushafPageNumber(surahNumber, ayah);
+    if (_isMushafView) {
+      if (targetPage != _currentPage) {
+        if (delayed) {
+          Future.delayed(const Duration(milliseconds: 350), () {
+            if (mounted && _isMushafView && targetPage != _currentPage) {
+              _animateToMushafPage(targetPage, animate: true);
+            }
+          });
+        } else {
+          _animateToMushafPage(targetPage, animate: true);
+        }
+      }
+    } else {
+      _scrollToVerse(surahNumber, ayah, animate: true);
+    }
+  }
+
+  void _advanceToNextPageSegment(RecitationTrackerProvider? tracker) {
+    final nextBounds = _resolveActiveTrackingBounds(_hifzProvider);
+    if (nextBounds == null) return;
+    setState(() {
+      _syncRevealedVersesForSurah(nextBounds.surahNumber);
+    });
+    if (tracker != null && tracker.isListening) {
+      tracker.updateActiveRange(
+        surah: nextBounds.surahNumber,
+        startAyah: nextBounds.startAyah,
+        endAyah: nextBounds.endAyah,
+        initialExpectedAyah: nextBounds.startAyah,
+      );
+    }
+    _navigateToAyah(nextBounds.surahNumber, nextBounds.startAyah, delayed: true);
+  }
+
   int? _nextUnrevealedVerse(HifzSessionProvider provider) {
     final bounds = _resolveActiveTrackingBounds(provider);
     if (bounds == null) return null;
     for (int v = bounds.startAyah; v <= bounds.endAyah; v++) {
-      if (!_voiceRevealedVerses.contains(v)) {
+      final isSettled =
+          _isVerseSettledInTracking(bounds.surahNumber, v) ||
+              (provider.reviewGranularity != ReviewGranularity.byPage &&
+                  _voiceRevealedVerses.contains(v));
+      if (!isSettled) {
         return v;
       }
     }
@@ -1006,7 +1205,11 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
   ) {
     int count = 0;
     for (int v = bounds.startAyah; v <= bounds.endAyah; v++) {
-      if (_voiceRevealedVerses.contains(v)) {
+      final isSettled =
+          _isVerseSettledInTracking(bounds.surahNumber, v) ||
+              (_hifzProvider.reviewGranularity != ReviewGranularity.byPage &&
+                  _voiceRevealedVerses.contains(v));
+      if (isSettled) {
         count++;
       }
     }
@@ -1028,12 +1231,27 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       if (!_isTransitioningStep) {
         setState(() {
           _voiceRevealedVerses.clear();
+          _voiceRevealedVerseKeys.clear();
+          _voiceSkippedVerseKeys.clear();
           _hintedVerse = null;
+          _hintedVerseKey = null;
         });
+        final resetBounds = _resolveActiveTrackingBounds(_hifzProvider);
+        final nextSurah = resetBounds?.surahNumber ?? surahNumber;
+        final nextStart = resetBounds?.startAyah ?? startAyah;
         if (tracker != null && tracker.isListening) {
-          tracker.setExpectedAyah(startAyah);
+          if (resetBounds != null && resetBounds.surahNumber != surahNumber) {
+            tracker.updateActiveRange(
+              surah: resetBounds.surahNumber,
+              startAyah: resetBounds.startAyah,
+              endAyah: resetBounds.endAyah,
+              initialExpectedAyah: resetBounds.startAyah,
+            );
+          } else {
+            tracker.setExpectedAyah(nextStart);
+          }
         }
-        _handleRoundRestartOrStepChange(surahNumber, startAyah);
+        _handleRoundRestartOrStepChange(nextSurah, nextStart);
       }
     });
   }
@@ -1047,40 +1265,43 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
 
     setState(() {
       _voiceRevealedVerses.add(nextVerse);
-      if (_hintedVerse == nextVerse) {
+      _voiceRevealedVerseKeys.add('${bounds.surahNumber}:$nextVerse');
+      if (_hintedVerse == nextVerse &&
+          (_hintedVerseKey == null ||
+              _hintedVerseKey == '${bounds.surahNumber}:$nextVerse')) {
         _hintedVerse = null;
+        _hintedVerseKey = null;
       }
     });
     HapticFeedback.lightImpact();
 
     if (_revealedCountInBounds(bounds) >= bounds.totalNeeded) {
+      if (_hasUnrevealedSegmentOnCurrentPage(provider)) {
+        _advanceToNextPageSegment(null);
+        return;
+      }
       // Revealing the final verse in the range completes 1 repetition round.
       _completeRevealedRound(
         surahNumber: bounds.surahNumber,
-        startAyah: bounds.startAyah,
+        startAyah: _firstStartAyahOfCurrentStep(provider),
       );
       return;
     }
 
     final lookaheadVerse =
         nextVerse < bounds.endAyah ? nextVerse + 1 : nextVerse;
-    final targetPage =
-        getMedinaMushafPageNumber(bounds.surahNumber, lookaheadVerse);
-    if (_isMushafView) {
-      if (targetPage != _currentPage) {
-        _animateToMushafPage(targetPage, animate: true);
-      }
-    } else {
-      _scrollToVerse(bounds.surahNumber, lookaheadVerse, animate: true);
-    }
+    _navigateToAyah(bounds.surahNumber, lookaheadVerse);
   }
 
   void _handleHintCurrentVerse(RecitationTrackerProvider tracker) {
     if (!tracker.isListening) return;
     final stuckAyah = tracker.currentExpectedAyah;
-    if (_hintedVerse == stuckAyah) return;
+    final bounds = _resolveActiveTrackingBounds(_hifzProvider);
+    final key = bounds != null ? '${bounds.surahNumber}:$stuckAyah' : null;
+    if (_hintedVerse == stuckAyah && _hintedVerseKey == key) return;
     setState(() {
       _hintedVerse = stuckAyah;
+      _hintedVerseKey = key;
     });
     HapticFeedback.lightImpact();
   }
@@ -1092,15 +1313,20 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     final bounds = _resolveActiveTrackingBounds(_hifzProvider);
     if (bounds == null) return;
     final int surahNumber = bounds.surahNumber;
-    final int startAyah = bounds.startAyah;
     final int endAyah = bounds.endAyah;
     final int totalNeeded = bounds.totalNeeded;
 
     // Full reveal, mark as assisted/weakness, and advance the tracker.
+    if (_hifzProvider.isLightReview) {
+      tracker.flagVerseWords(surahNumber, stuckAyah, const [0]);
+    }
     setState(() {
       _voiceRevealedVerses.add(stuckAyah);
+      _voiceRevealedVerseKeys.add('$surahNumber:$stuckAyah');
       _weakOrAssistedVerses.add(stuckAyah);
+      _weakOrAssistedVerseKeys.add('$surahNumber:$stuckAyah');
       _hintedVerse = null;
+      _hintedVerseKey = null;
       _lastSkippedVerse = null;
     });
 
@@ -1111,28 +1337,21 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       tracker.setExpectedAyah(stuckAyah + 1);
     }
 
-    // If all verses in the set are revealed, advance repetition round
+    // If all verses in the set are revealed, advance segment or repetition round
     if (_revealedCountInBounds(bounds) >= totalNeeded) {
-      _completeRevealedRound(
-        surahNumber: surahNumber,
-        startAyah: startAyah,
-        tracker: tracker,
-      );
+      if (_hasUnrevealedSegmentOnCurrentPage(_hifzProvider)) {
+        _advanceToNextPageSegment(tracker);
+      } else {
+        _completeRevealedRound(
+          surahNumber: surahNumber,
+          startAyah: _firstStartAyahOfCurrentStep(_hifzProvider),
+          tracker: tracker,
+        );
+      }
     } else {
       final nextAyah = stuckAyah + 1;
       if (nextAyah <= endAyah) {
-        final targetPage = getMedinaMushafPageNumber(surahNumber, nextAyah);
-        if (_isMushafView) {
-          if (targetPage != _currentPage) {
-            Future.delayed(const Duration(milliseconds: 350), () {
-              if (mounted && _isMushafView && targetPage != _currentPage) {
-                _animateToMushafPage(targetPage, animate: true);
-              }
-            });
-          }
-        } else {
-          _scrollToVerse(surahNumber, nextAyah, animate: true);
-        }
+        _navigateToAyah(surahNumber, nextAyah, delayed: true);
       }
     }
   }
@@ -2337,17 +2556,18 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       ColorScheme colorScheme,
       TextTheme textTheme) {
     final step = provider.reviewSteps[index];
+    final target = provider.reviewTargetTally;
     final String countStr;
     final bool isDone;
 
     if (provider.isReviewSessionCompleted || index < provider.reviewStepIndex) {
-      countStr = '2/2';
+      countStr = '$target/$target';
       isDone = true;
     } else if (index == provider.reviewStepIndex) {
-      countStr = '${provider.reviewTally}/2';
-      isDone = provider.reviewTally >= provider.reviewTargetTally;
+      countStr = '${provider.reviewTally}/$target';
+      isDone = provider.reviewTally >= target;
     } else {
-      countStr = '0/2';
+      countStr = '0/$target';
       isDone = false;
     }
 
@@ -2965,7 +3185,9 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                                   // Normal listening feedback lives in the
                                   // compact mic droplet menu now. Keep the
                                   // banner only for actionable alerts/errors.
-                                  if (tracker.skippedFromAyah == null &&
+                                  final showSkipAlert = !provider.isLightReview &&
+                                      tracker.skippedFromAyah != null;
+                                  if (!showSkipAlert &&
                                       tracker.errorMessage == null) {
                                     return const SizedBox.shrink();
                                   }
@@ -3378,9 +3600,12 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
               final showVoiceHintOrSkip =
                   tracker.isListening && provider.isVoiceTrackingEligible;
               final activeBounds = _resolveActiveTrackingBounds(provider);
+              final isHiddenState = provider.isLightReview
+                  ? provider.hasMaskedWords
+                  : provider.isTargetHidden;
               final showManualStepReveal = !showVoiceHintOrSkip &&
                   !provider.isSessionCompleted &&
-                  provider.isTargetHidden &&
+                  isHiddenState &&
                   activeBounds != null &&
                   activeBounds.totalNeeded > 1;
               final nextRevealAyah = showManualStepReveal
@@ -3415,6 +3640,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                     onPressed: _toggleMushafListView,
                   ),
                   if (!provider.isSessionCompleted &&
+                      !provider.isLightReview &&
                       provider.isCurrentStepDefaultHidden) ...[
                     SizedBox(width: gapWidth),
                     railButton(
@@ -3484,7 +3710,8 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                             : Icons.check_circle_rounded,
                         size: 16,
                         color: nextRevealAyah == null ||
-                                _voiceRevealedVerses.isNotEmpty
+                                _voiceRevealedVerses.isNotEmpty ||
+                                _voiceRevealedVerseKeys.isNotEmpty
                             ? colorScheme.primary
                             : colorScheme.onSurfaceVariant,
                       ),
@@ -3499,7 +3726,8 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                               : 'Reveal Ayah $nextRevealAyah')
                           : (isThai ? 'จบรอบแล้ว' : 'Round complete'),
                       active: nextRevealAyah == null ||
-                          _voiceRevealedVerses.isNotEmpty,
+                          _voiceRevealedVerses.isNotEmpty ||
+                          _voiceRevealedVerseKeys.isNotEmpty,
                       compact: true,
                       onPressed: () {
                         if (nextRevealAyah != null) {
@@ -3587,14 +3815,9 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     final activeSurah = (granularity != ReviewGranularity.byPage)
         ? (step.surahNumber ?? step.primaryIndex)
         : null;
-    Set<String> highlightedVerseKeys = const {};
-    if (activeSurah != null) {
-      final vStart = step.verseStart ?? 1;
-      final vEnd = step.verseEnd ?? qcf.getVerseCount(activeSurah);
-      highlightedVerseKeys = {
-        for (int v = vStart; v <= vEnd; v++) '$activeSurah:$v'
-      };
-    }
+    final Set<String> highlightedVerseKeys = {
+      for (final (s, v) in _getVersesForReviewStep(step, granularity)) '$s:$v'
+    };
 
     return PageView.builder(
       key: const ValueKey('hifz_review_mushaf_pager'),
@@ -3659,7 +3882,10 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
   ) {
     final granularity = provider.reviewGranularity;
     final isHidden = provider.isTargetHidden;
+    final isLightReview = provider.isLightReview;
     context.watch<TranslationManagerProvider>();
+    final tracker = context.watch<RecitationTrackerProvider>();
+    final activeTrackingSurah = _resolveActiveTrackingBounds(provider)?.surahNumber;
     final verses = _getVersesForReviewStep(step, granularity);
 
     if (verses.isEmpty) {
@@ -3689,7 +3915,14 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
         final (surahNum, verseNum) = verses[index];
         final verseKey = '$surahNum:$verseNum';
         final translation = _getVerseTranslationText(context, surahNum, verseNum);
-        final isVerseHidden = isHidden && !_voiceRevealedVerses.contains(verseNum);
+        final isVerseRevealed = _voiceRevealedVerseKeys.contains(verseKey) ||
+            (granularity != ReviewGranularity.byPage &&
+                _voiceRevealedVerses.contains(verseNum));
+        final isVerseHidden = isLightReview
+            ? (provider.hasMaskedWords &&
+                !provider.isPeekActive &&
+                !isVerseRevealed)
+            : (isHidden && !isVerseRevealed);
 
         return KeyedSubtree(
           key: _keyForVerse(surahNum, verseNum),
@@ -3743,8 +3976,12 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
             final showBismillah =
                 (verseNum == 1) && surahNum != 1 && surahNum != 9;
 
-            final isWeak = _weakOrAssistedVerses.contains(verseNum);
-            final isHinted = isVerseHidden && _hintedVerse == verseNum;
+            final isWeak = _weakOrAssistedVerseKeys.contains(verseKey) ||
+                (granularity != ReviewGranularity.byPage &&
+                    _weakOrAssistedVerses.contains(verseNum));
+            final isHinted = isVerseHidden &&
+                _hintedVerse == verseNum &&
+                (_hintedVerseKey == null || _hintedVerseKey == verseKey);
             final card = AnimatedContainer(
               duration: const Duration(milliseconds: 200),
               padding: const EdgeInsets.all(16),
@@ -4021,10 +4258,92 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                               arabicText,
                               verseNumber: verseNum,
                             );
-                            final isHintedVerse = isVerseHidden && _hintedVerse == verseNum;
-                            final firstSpaceIndex = cleanedText.indexOf(' ');
+                            final isHintedVerse = isVerseHidden &&
+                                _hintedVerse == verseNum &&
+                                (_hintedVerseKey == null ||
+                                    _hintedVerseKey == verseKey) &&
+                                (activeTrackingSurah == null ||
+                                    activeTrackingSurah == surahNum ||
+                                    _hintedVerseKey == verseKey);
                             final List<InlineSpan> spans;
-                            if (isHintedVerse) {
+                            if (isLightReview) {
+                              final tokens = cleanedText
+                                  .split(RegExp(r'\s+'))
+                                  .where((w) => w.isNotEmpty)
+                                  .toList();
+                              String? verseMarkerToken;
+                              if (tokens.length > 1 &&
+                                  RegExp(r'^[\d٠-٩]+$').hasMatch(tokens.last)) {
+                                verseMarkerToken = tokens.removeLast();
+                              }
+                              spans = <InlineSpan>[];
+                              for (int wIdx = 0; wIdx < tokens.length; wIdx++) {
+                                final wordState =
+                                    computeLightReviewWordVisualState(
+                                  surahId: surahNum,
+                                  ayahNum: verseNum,
+                                  wordIndex0: wIdx,
+                                  displayWordCount: tokens.length,
+                                  tilawaTotalWords:
+                                      tracker.getTilawaTotalWordsForVerse(
+                                          surahNum, verseNum),
+                                  wordMaskMode: provider.wordMaskMode,
+                                  isPeekActive: provider.isPeekActive ||
+                                      (isHintedVerse && wIdx == 0),
+                                  isVerseRevealed: isVerseRevealed,
+                                  matchedIndices0:
+                                      tracker.getMatchedWordsForVerse(
+                                          surahNum, verseNum),
+                                  flaggedWordIndices0:
+                                      tracker.getFlaggedWordsForVerse(
+                                          surahNum, verseNum),
+                                );
+                                final TextStyle wordStyle;
+                                if (wordState.isMasked) {
+                                  wordStyle = TextStyle(
+                                    color: Colors.transparent,
+                                    backgroundColor: colorScheme.onSurface
+                                        .withValues(alpha: 0.08),
+                                  );
+                                } else if (wordState.highlight ==
+                                    WordVisualHighlight.mistake) {
+                                  wordStyle = TextStyle(
+                                    color: colorScheme.error,
+                                    backgroundColor: colorScheme.error
+                                        .withValues(alpha: 0.22),
+                                  );
+                                } else if (wordState.highlight ==
+                                    WordVisualHighlight.correct) {
+                                  wordStyle = TextStyle(
+                                    color: colorScheme.primary,
+                                    backgroundColor: colorScheme.primary
+                                        .withValues(alpha: 0.16),
+                                  );
+                                } else {
+                                  wordStyle = TextStyle(
+                                    color: textTheme.bodyLarge?.color,
+                                  );
+                                }
+                                spans.add(TextSpan(
+                                  text: tokens[wIdx],
+                                  style: wordStyle,
+                                ));
+                                if (wIdx < tokens.length - 1 ||
+                                    verseMarkerToken != null) {
+                                  spans.add(const TextSpan(text: ' '));
+                                }
+                              }
+                              if (verseMarkerToken != null) {
+                                spans.add(TextSpan(
+                                  text: verseMarkerToken,
+                                  style: TextStyle(
+                                    color: textTheme.bodyLarge?.color
+                                        ?.withValues(alpha: 0.78),
+                                  ),
+                                ));
+                              }
+                            } else if (isHintedVerse) {
+                              final firstSpaceIndex = cleanedText.indexOf(' ');
                               if (firstSpaceIndex != -1) {
                                 spans = [
                                   TextSpan(
@@ -4171,6 +4490,9 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     required Set<String> highlightedVerseKeys,
     required bool isHiddenPhase,
   }) {
+    final tracker = context.watch<RecitationTrackerProvider>();
+    final activeTrackingSurah =
+        activeSurah ?? _resolveActiveTrackingBounds(provider)?.surahNumber;
     return Stack(
       key: key,
       children: [
@@ -4216,6 +4538,85 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                   if (v.words.isNotEmpty) verseEndWords.add(v.words.last);
                 }
 
+                final Map<String, int> displayWordCountsByVerse = {};
+                for (final l in mushafPage.lines) {
+                  for (final w in l) {
+                    if (!verseEndWords.contains(w)) {
+                      final prev = displayWordCountsByVerse[w.verseKey] ?? 0;
+                      if (w.position > prev) {
+                        displayWordCountsByVerse[w.verseKey] = w.position;
+                      }
+                    }
+                  }
+                }
+
+                WordVisualState? resolveLightWordState(
+                  String verseKey,
+                  int wordPosition,
+                ) {
+                  if (!provider.isLightReview) return null;
+                  final parts = verseKey.split(':');
+                  if (parts.length != 2) return null;
+                  final surahId = int.tryParse(parts[0]);
+                  final ayahNum = int.tryParse(parts[1]);
+                  if (surahId == null || ayahNum == null) return null;
+
+                  final inScope = isVerseInReviewSessionScope(
+                    surahId: surahId,
+                    ayahNum: ayahNum,
+                    mushafPageNumber: mushafPage.pageNumber,
+                    granularity: provider.reviewGranularity,
+                    targetParams: provider.reviewTargetParams,
+                    activeSurahId: activeSurah ?? surahId,
+                    isWordInActiveVerseSet:
+                        highlightedVerseKeys.contains(verseKey),
+                  );
+                  if (!inScope) return null;
+
+                  final isRevealed =
+                      _voiceRevealedVerseKeys.contains(verseKey) ||
+                          (activeSurah == surahId &&
+                              _voiceRevealedVerses.contains(ayahNum));
+                  final isHintedFirstWord = _hintedVerse == ayahNum &&
+                      wordPosition == 1 &&
+                      (_hintedVerseKey == null ||
+                          _hintedVerseKey == verseKey) &&
+                      (activeTrackingSurah == null ||
+                          activeTrackingSurah == surahId ||
+                          _hintedVerseKey == verseKey);
+
+                  return computeLightReviewWordVisualState(
+                    surahId: surahId,
+                    ayahNum: ayahNum,
+                    wordIndex0: (wordPosition - 1).clamp(0, 999),
+                    displayWordCount: displayWordCountsByVerse[verseKey] ?? 1,
+                    tilawaTotalWords:
+                        tracker.getTilawaTotalWordsForVerse(surahId, ayahNum),
+                    wordMaskMode: provider.wordMaskMode,
+                    isPeekActive: provider.isPeekActive || isHintedFirstWord,
+                    isVerseRevealed: isRevealed,
+                    matchedIndices0:
+                        tracker.getMatchedWordsForVerse(surahId, ayahNum),
+                    flaggedWordIndices0:
+                        tracker.getFlaggedWordsForVerse(surahId, ayahNum),
+                  );
+                }
+
+                final Set<String> standardRevealedKeys = {
+                  ..._voiceRevealedVerseKeys,
+                  if (activeSurah != null)
+                    ..._voiceRevealedVerses.map((v) => '$activeSurah:$v'),
+                };
+                final Set<String> standardWeakKeys = {
+                  ..._weakOrAssistedVerseKeys,
+                  if (activeSurah != null)
+                    ..._weakOrAssistedVerses.map((v) => '$activeSurah:$v'),
+                };
+                final String? effectiveHintKey = _hintedVerseKey ??
+                    ((activeTrackingSurah != null && _hintedVerse != null)
+                        ? '$activeTrackingSurah:$_hintedVerse'
+                        : null);
+
                 return LayoutBuilder(
                   builder: (ctx, constraints) {
                     return Padding(
@@ -4252,23 +4653,29 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                                 verseEndWords: verseEndWords,
                                 surahStartsByLine: surahStartsByLine,
                                 highlightedVerseKey: null,
-                                highlightedVerseKeys: isHiddenPhase
-                                    ? (activeSurah != null
-                                        ? _voiceRevealedVerses
-                                            .map((v) => '$activeSurah:$v')
-                                            .toSet()
-                                        : const <String>{})
-                                    : highlightedVerseKeys,
-                                weakVerseKeys: activeSurah != null
-                                    ? _weakOrAssistedVerses
-                                        .map((v) => '$activeSurah:$v')
-                                        .toSet()
-                                    : const <String>{},
-                                hintedVerseKeys: (activeSurah != null && _hintedVerse != null)
-                                    ? {'$activeSurah:$_hintedVerse'}
+                                highlightedVerseKeys: provider.isLightReview
+                                    ? highlightedVerseKeys
+                                    : (isHiddenPhase
+                                        ? standardRevealedKeys
+                                        : highlightedVerseKeys),
+                                weakVerseKeys: provider.isLightReview
+                                    ? const <String>{}
+                                    : standardWeakKeys,
+                                hintedVerseKeys: effectiveHintKey != null
+                                    ? {effectiveHintKey}
                                     : null,
                                 onVerseTap: (verseKey) {
-                                  if (provider.isCurrentStepDefaultHidden &&
+                                  if (provider.isLightReview) {
+                                    if (provider.wordMaskMode !=
+                                            WordMaskMode.visible &&
+                                        highlightedVerseKeys
+                                            .contains(verseKey)) {
+                                      provider.toggleVisibilityOverride();
+                                    } else {
+                                      _toggleChrome();
+                                    }
+                                  } else if (provider
+                                          .isCurrentStepDefaultHidden &&
                                       highlightedVerseKeys
                                           .contains(verseKey)) {
                                     provider.toggleVisibilityOverride();
@@ -4279,40 +4686,68 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                                 onVerseLongPressStart: (_) {},
                                 onVerseLongPress: (_) {},
                                 isVerseHidden: (verseKey) {
+                                  if (provider.isLightReview) return false;
                                   if (!isHiddenPhase) return false;
-                                  if (activeSurah == null) {
-                                    return false;
-                                  }
                                   if (!highlightedVerseKeys.contains(verseKey)) {
                                     return false;
                                   }
+                                  if (_voiceRevealedVerseKeys.contains(verseKey)) {
+                                    return false;
+                                  }
                                   final parts = verseKey.split(':');
-                                  if (parts.length == 2 && parts[0] == activeSurah.toString()) {
+                                  if (activeSurah != null &&
+                                      parts.length == 2 &&
+                                      parts[0] == activeSurah.toString()) {
                                     final vNum = int.tryParse(parts[1]);
                                     if (vNum != null) {
                                       return !_voiceRevealedVerses.contains(vNum);
                                     }
                                   }
-                                  return false;
+                                  return true;
                                 },
                                 isWordHidden: (verseKey, wordPosition) {
-                                  if (activeSurah != null &&
-                                      _hintedVerse != null &&
-                                      verseKey == '$activeSurah:$_hintedVerse') {
+                                  if (provider.isLightReview) {
+                                    return resolveLightWordState(
+                                            verseKey, wordPosition)
+                                        ?.isMasked ??
+                                        false;
+                                  }
+                                  if (effectiveHintKey != null &&
+                                      verseKey == effectiveHintKey) {
                                     return wordPosition != 1;
                                   }
                                   if (!isHiddenPhase) return false;
-                                  if (activeSurah == null) return false;
-                                  if (!highlightedVerseKeys.contains(verseKey)) return false;
+                                  if (!highlightedVerseKeys.contains(verseKey)) {
+                                    return false;
+                                  }
+                                  if (_voiceRevealedVerseKeys.contains(verseKey)) {
+                                    return false;
+                                  }
                                   final parts = verseKey.split(':');
-                                  if (parts.length == 2 && parts[0] == activeSurah.toString()) {
+                                  if (activeSurah != null &&
+                                      parts.length == 2 &&
+                                      parts[0] == activeSurah.toString()) {
                                     final vNum = int.tryParse(parts[1]);
                                     if (vNum != null) {
                                       return !_voiceRevealedVerses.contains(vNum);
                                     }
                                   }
-                                  return false;
+                                  return true;
                                 },
+                                isWordMistake: provider.isLightReview
+                                    ? (verseKey, wordPosition) =>
+                                        resolveLightWordState(
+                                                verseKey, wordPosition)
+                                            ?.highlight ==
+                                        WordVisualHighlight.mistake
+                                    : null,
+                                isWordHighlighted: provider.isLightReview
+                                    ? (verseKey, wordPosition) =>
+                                        resolveLightWordState(
+                                                verseKey, wordPosition)
+                                            ?.highlight ==
+                                        WordVisualHighlight.correct
+                                    : null,
                                 isPeekActive: provider.isPeekActive,
                               ),
                             ],
@@ -4727,6 +5162,152 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     );
   }
 
+  Widget _buildLightReviewVisibilityToolbar(
+    BuildContext context,
+    HifzSessionProvider provider,
+    RecitationTrackerProvider tracker,
+    ColorScheme colorScheme,
+    bool isThai,
+  ) {
+    final colors = context.appColors;
+    final showPeek = provider.wordMaskMode != WordMaskMode.visible;
+    final showReset = tracker.hasAnyWordHighlights ||
+        _voiceRevealedVerses.isNotEmpty ||
+        _voiceRevealedVerseKeys.isNotEmpty ||
+        _voiceSkippedVerseKeys.isNotEmpty ||
+        _weakOrAssistedVerses.isNotEmpty ||
+        _weakOrAssistedVerseKeys.isNotEmpty;
+
+    Widget maskPill(WordMaskMode mode, String label) {
+      final active = provider.wordMaskMode == mode;
+      return InkWell(
+        onTap: () => provider.setWordMaskMode(mode),
+        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: active ? colorScheme.primary : colors.surfaceMuted,
+            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+            border: Border.all(
+              color: active ? colorScheme.primary : colors.borderSoft,
+            ),
+          ),
+          child: Text(
+            label,
+            style: GoogleFonts.notoSansThai(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: active ? colorScheme.onPrimary : colors.foreground,
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget actionChip({
+      required IconData icon,
+      required String label,
+      required bool active,
+      required VoidCallback onTap,
+      Color? activeColor,
+    }) {
+      final resolvedActive = activeColor ?? colorScheme.primary;
+      return InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          decoration: BoxDecoration(
+            color: active
+                ? resolvedActive.withValues(alpha: 0.14)
+                : colors.surfaceMuted,
+            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+            border: Border.all(
+              color: active ? resolvedActive : colors.borderSoft,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 14,
+                color: active ? resolvedActive : colors.textMuted,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: GoogleFonts.notoSansThai(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: active ? resolvedActive : colors.foreground,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            maskPill(WordMaskMode.visible, isThai ? 'เปิดอ่าน' : 'Visible'),
+            const SizedBox(width: 6),
+            maskPill(WordMaskMode.partial, isThai ? 'บางคำ' : 'Partial'),
+            const SizedBox(width: 6),
+            maskPill(WordMaskMode.hidden, isThai ? 'ซ่อนหมด' : 'Hidden'),
+            if (showPeek) ...[
+              const SizedBox(width: 8),
+              actionChip(
+                icon: provider.isPeekActive
+                    ? Icons.visibility_rounded
+                    : Icons.remove_red_eye_outlined,
+                label: isThai ? 'แอบดู' : 'Peek',
+                active: provider.isPeekActive,
+                activeColor: colorScheme.secondary,
+                onTap: () => provider.toggleVisibilityOverride(),
+              ),
+            ],
+            if (showReset) ...[
+              const SizedBox(width: 6),
+              actionChip(
+                icon: Icons.cleaning_services_outlined,
+                label: isThai ? 'ล้างสี' : 'Reset',
+                active: false,
+                onTap: () {
+                  tracker.clearWordHighlights();
+                  setState(() {
+                    _voiceRevealedVerses.clear();
+                    _voiceRevealedVerseKeys.clear();
+                    _voiceSkippedVerseKeys.clear();
+                    _weakOrAssistedVerses.clear();
+                    _weakOrAssistedVerseKeys.clear();
+                    _hintedVerse = null;
+                    _hintedVerseKey = null;
+                    _lastSkippedVerse = null;
+                  });
+                  final bounds = _resolveActiveTrackingBounds(provider);
+                  if (tracker.isListening && bounds != null) {
+                    tracker.updateActiveRange(
+                      surah: bounds.surahNumber,
+                      startAyah: bounds.startAyah,
+                      endAyah: bounds.endAyah,
+                      initialExpectedAyah: bounds.startAyah,
+                    );
+                  }
+                },
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildReviewBottomBar(BuildContext context,
       HifzSessionProvider provider, ColorScheme colorScheme, TextTheme textTheme) {
     if (provider.isReviewSessionCompleted) {
@@ -4737,9 +5318,65 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     final isThai =
         Provider.of<SettingsProvider>(context, listen: false).languageCode ==
             'th';
-    final phase = provider.reviewPhase;
     final tally = provider.reviewTally;
     final target = provider.reviewTargetTally;
+
+    if (provider.isLightReview) {
+      final Color maskColor;
+      final String maskLabel;
+      final IconData maskIcon;
+      switch (provider.wordMaskMode) {
+        case WordMaskMode.visible:
+          maskColor = colorScheme.primary;
+          maskLabel = isThai ? 'เปิดอ่านทั้งหมด' : 'Visible';
+          maskIcon = Icons.visibility_rounded;
+          break;
+        case WordMaskMode.partial:
+          maskColor = colorScheme.secondary;
+          maskLabel = isThai ? 'ซ่อนบางคำ' : 'Partial';
+          maskIcon = Icons.contrast_rounded;
+          break;
+        case WordMaskMode.hidden:
+          maskColor = colorScheme.error;
+          maskLabel = isThai ? 'ซ่อนทั้งหมด' : 'Hidden';
+          maskIcon = Icons.visibility_off_rounded;
+          break;
+      }
+      final lightLabel = provider.reviewSteps.length > 1
+          ? (isThai
+              ? 'ทบทวน Light (1 รอบ) · ${provider.reviewStepIndex + 1}/${provider.reviewSteps.length}'
+              : 'Light Review (1x) · ${provider.reviewStepIndex + 1}/${provider.reviewSteps.length}')
+          : (isThai ? 'ทบทวน Light (1 รอบ)' : 'Light Review (1x)');
+
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Consumer<RecitationTrackerProvider>(
+            builder: (context, tracker, _) =>
+                _buildLightReviewVisibilityToolbar(
+              context,
+              provider,
+              tracker,
+              colorScheme,
+              isThai,
+            ),
+          ),
+          _buildSessionTallyBar(
+            context: context,
+            provider: provider,
+            colorScheme: colorScheme,
+            accentColor: maskColor,
+            stateLabel: maskLabel,
+            stateIcon: maskIcon,
+            taskLabel: lightLabel,
+            value: '$tally/$target',
+          ),
+        ],
+      );
+    }
+
+    final phase = provider.reviewPhase;
     final phaseHidden = phase == ReviewPhase.hidden;
     final phaseColor =
         phaseHidden ? colorScheme.error : colorScheme.primary;
@@ -5414,8 +6051,11 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       final int startAyah = bounds?.startAyah ?? 1;
       setState(() {
         _voiceRevealedVerses.clear();
+        _voiceRevealedVerseKeys.clear();
+        _voiceSkippedVerseKeys.clear();
         _lastSkippedVerse = null;
         _hintedVerse = null;
+        _hintedVerseKey = null;
         _isCompletingRevealedRound = false;
       });
       final tracker = Provider.of<RecitationTrackerProvider>(context, listen: false);
@@ -5445,10 +6085,17 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       if (!mounted) return;
       _hifzProvider.advanceStepOrPhase();
       _voiceRevealedVerses.clear();
+      _voiceRevealedVerseKeys.clear();
+      _voiceSkippedVerseKeys.clear();
       _weakOrAssistedVerses.clear();
+      _weakOrAssistedVerseKeys.clear();
       _lastSkippedVerse = null;
       _hintedVerse = null;
+      _hintedVerseKey = null;
       final tracker = Provider.of<RecitationTrackerProvider>(context, listen: false);
+      if (!_hifzProvider.isReviewSessionCompleted) {
+        tracker.clearWordHighlights();
+      }
       // Never auto-toggle mic for a new step or range: always stop tracking on step completion
       if (tracker.isListening) {
         tracker.stopTracking();
@@ -5468,10 +6115,15 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     if (audio.isPlaying) return;
     _hifzProvider.undoLastIncrement();
     _voiceRevealedVerses.clear();
+    _voiceRevealedVerseKeys.clear();
+    _voiceSkippedVerseKeys.clear();
     _weakOrAssistedVerses.clear();
+    _weakOrAssistedVerseKeys.clear();
     _lastSkippedVerse = null;
     _hintedVerse = null;
+    _hintedVerseKey = null;
     final tracker = Provider.of<RecitationTrackerProvider>(context, listen: false);
+    tracker.clearWordHighlights();
     if (tracker.isListening) {
       tracker.stopTracking();
       _updateWakelockState();
@@ -5523,9 +6175,14 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
 
     if (choice == null || !mounted) return;
     _voiceRevealedVerses.clear();
+    _voiceRevealedVerseKeys.clear();
+    _voiceSkippedVerseKeys.clear();
     _weakOrAssistedVerses.clear();
+    _weakOrAssistedVerseKeys.clear();
     _lastSkippedVerse = null;
     _hintedVerse = null;
+    _hintedVerseKey = null;
+    tracker.clearWordHighlights();
     if (choice == 'current') {
       _hifzProvider.resetCurrentTask();
       if (!_hifzProvider.isVoiceTrackingEligible) {
@@ -5562,14 +6219,20 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       ),
     );
 
+    Provider.of<RecitationTrackerProvider>(context, listen: false)
+        .clearWordHighlights();
     setState(() {
       _selectedPage = targetPage;
       _currentPage = targetPage;
       _reviewPageOffset = 0;
       _voiceRevealedVerses.clear();
+      _voiceRevealedVerseKeys.clear();
+      _voiceSkippedVerseKeys.clear();
       _weakOrAssistedVerses.clear();
+      _weakOrAssistedVerseKeys.clear();
       _lastSkippedVerse = null;
       _hintedVerse = null;
+      _hintedVerseKey = null;
     });
 
     // The review pager replaces the New Verses pager in the same widget slot.

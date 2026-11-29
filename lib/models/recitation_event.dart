@@ -32,6 +32,9 @@ class RecitationMatchResult {
   final String? decodedText;
   final int tokensConsumed;
   final int wordsConsumed;
+  final List<int> matchedWordIndices0;
+  final List<int> flaggedWordIndices0;
+  final int totalWords;
 
   const RecitationMatchResult({
     required this.surah,
@@ -43,6 +46,9 @@ class RecitationMatchResult {
     this.decodedText,
     this.tokensConsumed = 0,
     this.wordsConsumed = 0,
+    this.matchedWordIndices0 = const [],
+    this.flaggedWordIndices0 = const [],
+    this.totalWords = 0,
   });
 
   @override
@@ -73,12 +79,38 @@ class RecitationMatchedEvent extends RecitationEvent {
   final int ayah;
   final double confidence;
   final String? text;
+  final List<int> matchedWordIndices0;
+  final List<int> flaggedWordIndices0;
+  final int totalWords;
 
   const RecitationMatchedEvent({
     required this.surah,
     required this.ayah,
     required this.confidence,
     this.text,
+    this.matchedWordIndices0 = const [],
+    this.flaggedWordIndices0 = const [],
+    this.totalWords = 0,
+  });
+}
+
+class RecitationWordProgressEvent extends RecitationEvent {
+  final int surah;
+  final int ayah;
+  final int wordIndex1Based;
+  final int totalWords;
+  final List<int> matchedIndices0;
+  final List<int> flaggedIndices0;
+  final String? partialTranscript;
+
+  const RecitationWordProgressEvent({
+    required this.surah,
+    required this.ayah,
+    required this.wordIndex1Based,
+    required this.totalWords,
+    required this.matchedIndices0,
+    this.flaggedIndices0 = const [],
+    this.partialTranscript,
   });
 }
 

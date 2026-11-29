@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -47,6 +48,7 @@ import '../widgets/home/home_hifz_resume_banner.dart';
 import '../widgets/home/home_quick_surahs.dart';
 import '../widgets/home/home_study_hub_grid.dart';
 import '../widgets/surah_picker_sheet.dart';
+import '../widgets/verse_share_sheet.dart';
 import '../widgets/voice_search_sheet.dart';
 import 'package:qcf_quran/qcf_quran.dart' as qcf;
 
@@ -227,6 +229,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // Community Tadabbur preview state
   List<TadabburNote> _communityPool = [];
+  int _communityIndex = 0;
   bool _loadingCommunity = true;
 
   // Active Hifz midway session for Home resume banner
@@ -332,6 +335,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       setState(() {
         _communityPool = selected;
+        _communityIndex = 0;
         _loadingCommunity = false;
       });
     } catch (_) {
@@ -340,6 +344,21 @@ class _HomeScreenState extends State<HomeScreen> {
         _loadingCommunity = false;
       });
     }
+  }
+
+  void _shuffleCommunityNote() {
+    if (_communityPool.length <= 1) {
+      unawaited(_loadCommunityPreview());
+      return;
+    }
+    final random = Random();
+    var nextIndex = random.nextInt(_communityPool.length - 1);
+    if (nextIndex >= _communityIndex) {
+      nextIndex++;
+    }
+    setState(() {
+      _communityIndex = nextIndex;
+    });
   }
 
   Future<void> _initApp() async {
@@ -1530,9 +1549,9 @@ class _HomeScreenState extends State<HomeScreen> {
         ? appColors.primaryLight.withValues(alpha: 0.92)
         : appColors.mushafGoldSoft.withValues(alpha: 0.92);
     final streakFg = hasReadToday ? appColors.primary : appColors.mushafGold;
-    final pillActionBg = isDark
-        ? appColors.surfaceMuted.withValues(alpha: 0.82)
-        : appColors.surface.withValues(alpha: 0.86);
+    final topCircleBg = isDark
+        ? appColors.surfaceMuted
+        : Color.lerp(appColors.surfaceMuted, appColors.borderSoft, 0.45)!;
 
     final quote = _todayQuranQuote();
     final verseObj = widget.repository.getVerse(quote.surahId, quote.verseId);
@@ -1560,50 +1579,326 @@ class _HomeScreenState extends State<HomeScreen> {
       listen: true,
     );
     final quoteSurahName = surahDisplayName(quote.surahId, isThai: isThai);
+    final viewportSize = MediaQuery.sizeOf(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final cardMinHeight = (viewportSize.height * 0.45).clamp(280.0, 420.0);
+    final arabicVerseFontSize =
+        (textScale > 1.15 || viewportSize.width < 360 || quoteArabic.length > 65)
+            ? 30.0
+            : 34.0;
+    final cardBorderColor =
+        Color.lerp(appColors.borderSoft, appColors.mushafGoldBorder, 0.35)!;
 
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: IgnorePointer(
-            child: Stack(
-              fit: StackFit.expand,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ColoredBox(color: appColors.background),
-                Opacity(
-                  opacity: isDark ? 0.36 : 0.70,
-                  child: Image.asset(
-                    'assets/images/image_slider1_x.webp',
-                    fit: BoxFit.cover,
-                    alignment: const Alignment(0.0, 0.80),
-                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                  ),
-                ),
-                // Light left wash keeping typography readable while letting sunlit Quran-on-rehal shine cleanly on the right
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [
-                        appColors.background.withValues(alpha: isDark ? 0.84 : 0.78),
-                        appColors.background.withValues(alpha: isDark ? 0.58 : 0.48),
-                        appColors.background.withValues(alpha: isDark ? 0.24 : 0.08),
-                      ],
-                      stops: const [0.0, 0.55, 1.0],
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            greeting,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.notoSansThai(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                              color: appColors.textStrong,
+                              height: 1.2,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                subUser,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.notoSansThai(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: appColors.textMuted,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: streakBg,
+                                  borderRadius: BorderRadius.circular(
+                                    AppTheme.radiusSm,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      hasReadToday
+                                          ? Icons.local_fire_department_rounded
+                                          : Icons.auto_awesome_outlined,
+                                      size: 14,
+                                      color: streakFg,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        streakLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.notoSansThai(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: streakFg,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: topCircleBg,
+                        shape: BoxShape.circle,
+                      ),
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        icon: Icon(
+                          Icons.search_rounded,
+                          size: 20,
+                          color: appColors.textStrong,
+                        ),
+                        tooltip: isThai ? 'ค้นหาอัลกุรอาน' : 'Search Quran',
+                        onPressed: _openTabSearch,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: topCircleBg,
+                        shape: BoxShape.circle,
+                      ),
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        icon: Icon(
+                          Icons.mic_none_rounded,
+                          size: 20,
+                          color: appColors.textStrong,
+                        ),
+                        tooltip: isThai
+                            ? 'ค้นหาด้วยเสียง (อัลกุรอาน)'
+                            : 'Voice Search (Arabic Quran)',
+                        onPressed: _openVoiceSearchSheet,
+                      ),
+                    ),
+                  ],
                 ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        appColors.background.withValues(alpha: isDark ? 0.10 : 0.06),
-                        appColors.background.withValues(alpha: isDark ? 0.16 : 0.12),
-                        appColors.background,
-                      ],
-                      stops: const [0.0, 0.76, 1.0],
+                const SizedBox(height: 14),
+                Material(
+                  color: appColors.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppTheme.radius),
+                    side: BorderSide(color: cardBorderColor, width: 1),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Semantics(
+                    button: true,
+                    label:
+                        '$quoteSurahName ${quote.surahId}:${quote.verseId}: $quoteMeaning',
+                    child: InkWell(
+                      onTap: () => _navigateToReading(
+                        context,
+                        quote.surahId,
+                        verseId: quote.verseId,
+                        saveToFreeReadOnly: true,
+                      ),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: cardMinHeight),
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: Opacity(
+                                  opacity: isDark ? 0.56 : 0.94,
+                                  child: Image.asset(
+                                    'assets/images/image_slider1_x.webp',
+                                    fit: BoxFit.cover,
+                                    alignment: const Alignment(0.0, 0.45),
+                                    errorBuilder: (_, _, _) =>
+                                        const SizedBox.shrink(),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: ColoredBox(
+                                  color: appColors.background.withValues(
+                                    alpha: isDark ? 0.52 : 0.34,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 26,
+                              ),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 540),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 26,
+                                          height: 1,
+                                          color: appColors.mushafGold
+                                              .withValues(alpha: 0.55),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Transform.rotate(
+                                          angle: 0.785398,
+                                          child: Container(
+                                            width: 5,
+                                            height: 5,
+                                            decoration: BoxDecoration(
+                                              color: appColors.mushafGold
+                                                  .withValues(alpha: 0.92),
+                                              borderRadius:
+                                                  BorderRadius.circular(1),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Container(
+                                          width: 26,
+                                          height: 1,
+                                          color: appColors.mushafGold
+                                              .withValues(alpha: 0.55),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 18),
+                                    Text(
+                                      quoteArabic,
+                                      textAlign: TextAlign.center,
+                                      textDirection: TextDirection.rtl,
+                                      locale: const Locale('ar'),
+                                      maxLines: 3,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontFamily: 'UthmanicHafs',
+                                        fontSize: arabicVerseFontSize,
+                                        height: 1.75,
+                                        letterSpacing: 0,
+                                        color: appColors.textStrong,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 14),
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 500,
+                                      ),
+                                      child: Text(
+                                        '“$quoteMeaning”',
+                                        textAlign: TextAlign.center,
+                                        maxLines: 4,
+                                        overflow: TextOverflow.ellipsis,
+                                        locale: ThaiTextProtectionProvider
+                                            .localeForText(
+                                          rawMeaning,
+                                          forceThai: isThai,
+                                        ),
+                                        style: GoogleFonts.notoSansThai(
+                                          fontSize: 15.5,
+                                          fontWeight: FontWeight.w500,
+                                          color: appColors.textStrong
+                                              .withValues(
+                                            alpha: isDark ? 0.94 : 0.92,
+                                          ),
+                                          height: 1.6,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: appColors.primaryLight
+                                            .withValues(
+                                          alpha: isDark ? 0.86 : 0.92,
+                                        ),
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                        border: Border.all(
+                                          color: appColors.primaryLightBorder
+                                              .withValues(alpha: 0.55),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              '$quoteSurahName (${quote.surahId}:${quote.verseId})',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: GoogleFonts.notoSansThai(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w600,
+                                                color: appColors.primary,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 2),
+                                          Icon(
+                                            Icons.chevron_right_rounded,
+                                            size: 16,
+                                            color: appColors.primary,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1611,255 +1906,75 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 680),
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                greeting,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.notoSansThai(
-                                  fontSize: 19,
-                                  fontWeight: FontWeight.w700,
-                                  color: appColors.textStrong,
-                                  height: 1.2,
-                                  letterSpacing: -0.2,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Wrap(
-                                spacing: 7,
-                                runSpacing: 4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Text(
-                                    subUser,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.notoSansThai(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500,
-                                      color: appColors.textMuted,
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: streakBg,
-                                      borderRadius: BorderRadius.circular(
-                                        AppTheme.radiusSm,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          hasReadToday
-                                              ? Icons.local_fire_department_rounded
-                                              : Icons.auto_awesome_outlined,
-                                          size: 12.5,
-                                          color: streakFg,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Flexible(
-                                          child: Text(
-                                            streakLabel,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: GoogleFonts.notoSansThai(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: streakFg,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: pillActionBg,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: appColors.borderSoft.withValues(alpha: 0.45),
-                            ),
-                          ),
-                          child: IconButton(
-                            padding: EdgeInsets.zero,
-                            icon: Icon(
-                              Icons.search_rounded,
-                              size: 19,
-                              color: appColors.textStrong,
-                            ),
-                            tooltip: isThai ? 'ค้นหาอัลกุรอาน' : 'Search Quran',
-                            onPressed: _openTabSearch,
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: pillActionBg,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: appColors.borderSoft.withValues(alpha: 0.45),
-                            ),
-                          ),
-                          child: IconButton(
-                            padding: EdgeInsets.zero,
-                            icon: Icon(
-                              Icons.mic_none_rounded,
-                              size: 19,
-                              color: appColors.textStrong,
-                            ),
-                            tooltip: isThai
-                                ? 'ค้นหาด้วยเสียง (อัลกุรอาน)'
-                                : 'Voice Search (Arabic Quran)',
-                            onPressed: _openVoiceSearchSheet,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 22),
-                    LayoutBuilder(
-                      builder: (ctx, constraints) {
-                        final scale = MediaQuery.textScalerOf(ctx).scale(1.0);
-                        final factor =
-                            (constraints.maxWidth < 340 || scale > 1.05)
-                                ? 0.88
-                                : 0.76;
-                        return FractionallySizedBox(
-                          widthFactor: factor,
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Semantics(
-                            button: true,
-                            label: '$quoteSurahName ${quote.surahId}:${quote.verseId}: $quoteMeaning',
-                            child: InkWell(
-                              onTap: () => _navigateToReading(
-                                context,
-                                quote.surahId,
-                                verseId: quote.verseId,
-                                saveToFreeReadOnly: true,
-                              ),
-                              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                              child: Container(
-                                padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
-                                decoration: BoxDecoration(
-                                  border: Border(
-                                    left: BorderSide(
-                                      color: appColors.mushafGold.withValues(alpha: 0.78),
-                                      width: 2,
-                                    ),
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Align(
-                                      alignment: AlignmentDirectional.centerStart,
-                                      child: Text(
-                                        quoteArabic,
-                                        textDirection: TextDirection.rtl,
-                                        locale: const Locale('ar'),
-                                        maxLines: 3,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontFamily: 'UthmanicHafs',
-                                          fontSize: 26,
-                                          height: 1.55,
-                                          letterSpacing: 0,
-                                          color: appColors.textStrong,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      '“$quoteMeaning”',
-                                      maxLines: 4,
-                                      overflow: TextOverflow.ellipsis,
-                                      locale: ThaiTextProtectionProvider.localeForText(
-                                        rawMeaning,
-                                        forceThai: isThai,
-                                      ),
-                                      style: GoogleFonts.notoSansThai(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w500,
-                                        color: appColors.foreground.withValues(
-                                          alpha: isDark ? 0.90 : 0.88,
-                                        ),
-                                        height: 1.48,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            '$quoteSurahName (${quote.surahId}:${quote.verseId})',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: GoogleFonts.notoSansThai(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                              color: appColors.primary,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 2),
-                                        Icon(
-                                          Icons.chevron_right_rounded,
-                                          size: 15,
-                                          color: appColors.primary,
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
 
+  String _localizedDefaultQuickLabel(
+    CustomQuickLink link, {
+    required bool isThai,
+  }) {
+    if (!link.isLocked || isThai) return link.label;
+    switch (link.id) {
+      case 'system_mulk':
+        return 'Before sleep';
+      case 'system_kahf':
+        return 'Friday Sunnah';
+      case 'system_yasin':
+        return 'Heart of Quran';
+      case 'system_naba':
+        return 'Juz 30';
+      case 'system_rahman':
+        return 'Mercy';
+      case 'system_yusuf':
+        return 'Prophet Yusuf';
+      case 'system_naml':
+        return 'Wisdom';
+      case 'system_waqiah':
+        return 'Sustenance';
+      case 'system_baqarah':
+        return 'Ayat al-Kursi';
+      default:
+        return link.label;
+    }
+  }
+
+  List<HomeQuickSurahItem> _curatedHomeQuickLinks({required bool isThai}) {
+    final isFriday = DateTime.now().weekday == DateTime.friday;
+    final customLinks = _quickLinks.where((l) => !l.isLocked).toList();
+    final customSurahs = customLinks.map((l) => l.surahNumber).toSet();
+
+    // Prioritize contextual defaults (Friday -> Al-Kahf first; otherwise Al-Mulk first)
+    // and cap default shortcuts on Home to 4 calm cards instead of 9 tiny tiles.
+    final priorityDefaultIds = isFriday
+        ? const ['system_kahf', 'system_mulk', 'system_yasin', 'system_waqiah']
+        : const ['system_mulk', 'system_kahf', 'system_yasin', 'system_waqiah'];
+    final defaultById = <String, CustomQuickLink>{
+      for (final l in _quickLinks)
+        if (l.isLocked) l.id: l,
+    };
+
+    final curated = <CustomQuickLink>[...customLinks];
+    for (final id in priorityDefaultIds) {
+      final match = defaultById[id];
+      if (match == null || customSurahs.contains(match.surahNumber)) continue;
+      curated.add(match);
+    }
+
+    return curated
+        .map(
+          (l) => HomeQuickSurahItem(
+            id: l.id,
+            surahNumber: l.surahNumber,
+            label: _localizedDefaultQuickLabel(l, isThai: isThai),
+            isLocked: l.isLocked,
+          ),
+        )
+        .toList();
+  }
+
   // ===========================================================================
-  // TAB 0: CLEAN HOME SHOWCASE (Ultra-Minimal Editorial Layout)
+  // TAB 0: CLEAN HOME SHOWCASE (Editorial Manuscript Layout)
   // ===========================================================================
   Widget _buildCleanHomeShowcase({
     required ColorScheme colorScheme,
@@ -1872,6 +1987,17 @@ class _HomeScreenState extends State<HomeScreen> {
   }) {
     final appColors = settings.getAppColors();
     final supabaseProv = context.watch<SupabaseProvider>();
+    final activeMeaningGoalsCount = readingProvider.profiles
+        .where((p) => !isFreeReadProfile(p) && !p.isArchived)
+        .length;
+    final activeMushafGoalsCount =
+        mushafReadingProvider.activeCustomProfiles.length;
+    final totalActiveGoals = activeMeaningGoalsCount + activeMushafGoalsCount;
+    final goalsSubtitleOverride = totalActiveGoals > 0
+        ? (isThai
+            ? '$totalActiveGoals เป้าหมายกำลังเดิน'
+            : '$totalActiveGoals active ${totalActiveGoals == 1 ? 'goal' : 'goals'}')
+        : null;
 
     return RefreshIndicator(
       onRefresh: () async {
@@ -1892,16 +2018,7 @@ class _HomeScreenState extends State<HomeScreen> {
             streakCount: statsProvider.streakCount,
             hasReadToday: statsProvider.hasReadOn(DateTime.now()),
           ),
-          _wrapHomeSection(
-            _buildHeroSection(
-              readingProvider: readingProvider,
-              mushafReadingProvider: mushafReadingProvider,
-              isSignedIn: supabaseProv.isLoggedIn,
-              isThai: isThai,
-            ),
-          ),
-          const SizedBox(height: 18),
-
+          const SizedBox(height: 4),
           _wrapHomeSection(
             HomeStudyHubGrid(
               isThai: isThai,
@@ -1912,6 +2029,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       isThai: isThai,
                     )
                   : null,
+              goalsSubtitleOverride: goalsSubtitleOverride,
               onOpenMeaning: _showMeaningHubModal,
               onOpenMushaf: _showMushafHubModal,
               onOpenHifz: () {
@@ -1928,18 +2046,18 @@ class _HomeScreenState extends State<HomeScreen> {
               onOpenGoals: () => _navigateToGoalsScreen(context),
             ),
           ),
-          const SizedBox(height: 20),
-
+          const SizedBox(height: 18),
           _wrapHomeSection(
-            _buildGoalsSection(
-              localReading: readingProvider,
-              mushafReading: mushafReadingProvider,
-              appColors: appColors,
+            _buildHeroSection(
+              readingProvider: readingProvider,
+              mushafReadingProvider: mushafReadingProvider,
+              isSignedIn: supabaseProv.isLoggedIn,
               isThai: isThai,
             ),
           ),
+
           if (_activeHifzSession != null) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             _wrapHomeSection(
               HomeHifzResumeBanner(
                 snapshot: _activeHifzSession!,
@@ -1950,20 +2068,23 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ],
-          const SizedBox(height: 20),
+
+          if (totalActiveGoals > 0) ...[
+            const SizedBox(height: 22),
+            _wrapHomeSection(
+              _buildGoalsSection(
+                localReading: readingProvider,
+                mushafReading: mushafReadingProvider,
+                appColors: appColors,
+                isThai: isThai,
+              ),
+            ),
+          ],
+          const SizedBox(height: 24),
 
           _wrapHomeSection(
             HomeQuickSurahs(
-              items: _quickLinks
-                  .map(
-                    (l) => HomeQuickSurahItem(
-                      id: l.id,
-                      surahNumber: l.surahNumber,
-                      label: l.label,
-                      isLocked: l.isLocked,
-                    ),
-                  )
-                  .toList(),
+              items: _curatedHomeQuickLinks(isThai: isThai),
               canPinMore: _quickLinks.where((l) => !l.isLocked).length < 8,
               isThai: isThai,
               appColors: appColors,
@@ -1990,7 +2111,7 @@ class _HomeScreenState extends State<HomeScreen> {
               },
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 22),
 
           _wrapHomeSection(
             _buildCommunitySection(
@@ -1999,7 +2120,7 @@ class _HomeScreenState extends State<HomeScreen> {
               isThai: isThai,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
 
           _wrapHomeSection(_buildQuranThFooter(colorScheme, textTheme, isThai)),
         ],
@@ -2031,7 +2152,7 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Icon(
                   Icons.auto_stories_outlined,
-                  size: 13.5,
+                  size: 14.5,
                   color: colorScheme.primary.withValues(alpha: 0.78),
                 ),
                 const SizedBox(width: 6),
@@ -2041,9 +2162,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.notoSansThai(
-                      fontSize: 11.5,
+                      fontSize: 12.5,
                       fontWeight: FontWeight.w600,
-                      color: colorScheme.onSurfaceVariant.withValues(alpha: 0.75),
+                      color: colorScheme.onSurfaceVariant.withValues(alpha: 0.78),
                       letterSpacing: 0.2,
                     ),
                   ),
@@ -2051,8 +2172,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(width: 4),
                 Icon(
                   Icons.open_in_new_rounded,
-                  size: 11.5,
-                  color: colorScheme.onSurfaceVariant.withValues(alpha: 0.55),
+                  size: 12.5,
+                  color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
                 ),
               ],
             ),
@@ -2314,20 +2435,53 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> _shareTadabburNote(
+    TadabburNote note,
+    String translationText,
+    bool isThai, {
+    String? arabicText,
+  }) async {
+    final sName = surahDisplayName(note.surahId, isThai: isThai);
+    await VerseShareSheet.show(
+      context,
+      surahId: note.surahId,
+      verseId: note.verseId,
+      surahName: sName,
+      arabicText: arabicText,
+      translationText: translationText,
+      reflectionText: note.noteText,
+      reflectionAuthor: note.authorName,
+      shareUrlOverride:
+          'https://quran-th.com/tadabbur/community?surah=${note.surahId}&ayah=${note.verseId}',
+      repository: widget.repository,
+      isThai: isThai,
+    );
+  }
+
   Widget _buildCommunitySection({
     required SettingsProvider settings,
     required AppThemeColors appColors,
     required bool isThai,
   }) {
-    final featuredNote =
-        _communityPool.isNotEmpty ? _communityPool.first : null;
+    final featuredNote = _communityPool.isNotEmpty
+        ? _communityPool[_communityIndex % _communityPool.length]
+        : null;
+    String arabicText = '';
     String translationText = '';
+    String? rawArabicForShare;
     if (featuredNote != null) {
       final verseObj = widget.repository.getVerse(
         featuredNote.surahId,
         featuredNote.verseId,
       );
       if (verseObj != null) {
+        if (verseObj.arabic.trim().isNotEmpty) {
+          rawArabicForShare = verseObj.arabic;
+          arabicText = formatArabicAyahText(
+            verseObj.arabic,
+            verseNumber: featuredNote.verseId,
+          );
+        }
         translationText = resolveVerseTranslationText(
           context: context,
           verseKey: '${featuredNote.surahId}:${featuredNote.verseId}',
@@ -2339,6 +2493,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return HomeCommunityPreview(
       featuredNote: featuredNote,
+      arabicText: arabicText,
       translationText: translationText,
       authorName: featuredNote?.authorName ?? '',
       loading: _loadingCommunity,
@@ -2353,6 +2508,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ).then((_) => _loadCommunityPreview());
       },
+      onRandomTap: _shuffleCommunityNote,
       onOpenNote: (note) {
         final sName = surahDisplayName(note.surahId, isThai: isThai);
         _showTadabburDetailSheet(
@@ -2361,6 +2517,16 @@ class _HomeScreenState extends State<HomeScreen> {
           translationText,
           sName,
           isThai,
+        );
+      },
+      onShareNote: (note) {
+        unawaited(
+          _shareTadabburNote(
+            note,
+            translationText,
+            isThai,
+            arabicText: rawArabicForShare,
+          ),
         );
       },
     );
@@ -3180,34 +3346,80 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(height: 24),
 
-                      // Action button
-                      FilledButton.icon(
-                        onPressed: () {
-                          Navigator.pop(ctx);
-                          _navigateToReading(
-                            context,
-                            note.surahId,
-                            verseId: note.verseId,
-                            saveToFreeReadOnly: true,
-                          );
-                        },
-                        icon: const Icon(Icons.menu_book_rounded, size: 16),
-                        label: Text(
-                          isThai
-                              ? 'เปิดอ่านในอัลกุรอาน'
-                              : 'Read in Quran Reader',
-                          style: GoogleFonts.notoSansThai(
-                            fontWeight: FontWeight.w700,
+                      // Action buttons (Share + Read in Quran Reader)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                unawaited(
+                                  _shareTadabburNote(
+                                    note,
+                                    translationText,
+                                    isThai,
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.share_outlined, size: 17),
+                              label: Text(
+                                isThai ? 'แชร์ตะดับบุร' : 'Share',
+                                style: GoogleFonts.notoSansThai(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFF8A6530),
+                                side: const BorderSide(
+                                  color: Color(0xFFD7C299),
+                                ),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 12),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFF0E5A4A),
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 2,
+                            child: FilledButton.icon(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                _navigateToReading(
+                                  context,
+                                  note.surahId,
+                                  verseId: note.verseId,
+                                  saveToFreeReadOnly: true,
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.menu_book_rounded,
+                                size: 17,
+                              ),
+                              label: Text(
+                                isThai
+                                    ? 'เปิดอ่านในอัลกุรอาน'
+                                    : 'Read in Quran Reader',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.notoSansThai(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF0E5A4A),
+                                foregroundColor: Colors.white,
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 12),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ],
                   ),

@@ -56,6 +56,7 @@ class HifzSessionProvider extends ChangeNotifier {
   ReviewPhase _reviewPhase = ReviewPhase.visible;
   int _reviewTally = 0; // current recitation count in this phase (max 2)
   static const int _reviewTargetTally = 2;
+  WordMaskMode _wordMaskMode = WordMaskMode.visible;
 
   // ---------------------------------------------------------------------------
   // Shared
@@ -141,7 +142,9 @@ class HifzSessionProvider extends ChangeNotifier {
   int get endVerse => _endVerse;
   List<HifzTask> get tasks => _tasks;
   int get currentTaskIndex => _currentTaskIndex;
-  bool get isPeekActive => _isPeekActive;
+  bool get isPeekActive => isLightReview
+      ? (hasMaskedWords && _manualHiddenOverride == false)
+      : _isPeekActive;
   Map<int, int> get verseTallyMap => Map.unmodifiable(_verseTallyMap);
   DateTime get startTime => _startTime;
 
@@ -162,6 +165,10 @@ class HifzSessionProvider extends ChangeNotifier {
         currentReq += task.currentProgress;
       }
       return totalReq == 0 ? 0.0 : (currentReq / totalReq).clamp(0.0, 1.0);
+    } else if (isLightReview) {
+      if (_reviewSteps.isEmpty) return 0.0;
+      return ((_reviewStepIndex + _reviewTally) / _reviewSteps.length)
+          .clamp(0.0, 1.0);
     } else {
       if (_reviewSteps.isEmpty) return 0.0;
       // Each step has 2 phases × 2 tally = 4 increments total
@@ -172,11 +179,15 @@ class HifzSessionProvider extends ChangeNotifier {
     }
   }
 
+  double get overallProgressFraction => routineProgress;
+
   int get totalRecitationsCount {
     if (_sessionType == HifzSessionType.newVerses) {
       int total = 0;
       _verseTallyMap.forEach((_, count) => total += count);
       return total;
+    } else if (isLightReview) {
+      return _reviewStepIndex + _reviewTally;
     } else {
       // Each increment in review = 1 recitation of the whole block
       return (_reviewStepIndex * 4) +
@@ -194,7 +205,26 @@ class HifzSessionProvider extends ChangeNotifier {
   int get reviewStepIndex => _reviewStepIndex;
   ReviewPhase get reviewPhase => _reviewPhase;
   int get reviewTally => _reviewTally;
-  int get reviewTargetTally => _reviewTargetTally;
+  ReviewStyle get reviewStyle => (_sessionType == HifzSessionType.review &&
+          _reviewTargetParams?.reviewStyle == ReviewStyle.light)
+      ? ReviewStyle.light
+      : ReviewStyle.standard;
+  bool get isLightReview =>
+      _sessionType == HifzSessionType.review && reviewStyle == ReviewStyle.light;
+  WordMaskMode get wordMaskMode => _wordMaskMode;
+  int get reviewTargetTally => isLightReview ? 1 : _reviewTargetTally;
+  bool get hasMaskedWords => isLightReview
+      ? _wordMaskMode != WordMaskMode.visible
+      : isCurrentStepDefaultHidden;
+
+  void setWordMaskMode(WordMaskMode mode) {
+    _wordMaskMode = mode;
+    _reviewTargetParams = _reviewTargetParams?.copyWith(wordMaskMode: mode);
+    _manualHiddenOverride = null;
+    _isPeekActive = false;
+    notifyListeners();
+    unawaited(_autoSave());
+  }
 
   ReviewStep? get currentReviewStep =>
       _reviewSteps.isNotEmpty && _reviewStepIndex < _reviewSteps.length
@@ -221,6 +251,8 @@ class HifzSessionProvider extends ChangeNotifier {
   }) {
     _pendingResumeSnapshot = null;
     _sessionType = HifzSessionType.newVerses;
+    _wordMaskMode = WordMaskMode.visible;
+    _manualHiddenOverride = null;
     if (surah != null) {
       _surahNumber = surah;
     }
@@ -331,6 +363,8 @@ class HifzSessionProvider extends ChangeNotifier {
     _reviewStepIndex = 0;
     _reviewPhase = ReviewPhase.visible;
     _reviewTally = 0;
+    _wordMaskMode = params.wordMaskMode;
+    _manualHiddenOverride = null;
     _isPeekActive = false;
   }
 
@@ -388,24 +422,34 @@ class HifzSessionProvider extends ChangeNotifier {
   bool get defaultReviewHidden =>
       _reviewPhase == ReviewPhase.hidden;
 
-  bool get isCurrentStepDefaultHidden =>
-      _sessionType == HifzSessionType.newVerses
-          ? defaultTaskHidden
-          : defaultReviewHidden;
+  bool get isCurrentStepDefaultHidden {
+    if (_sessionType == HifzSessionType.newVerses) {
+      return defaultTaskHidden;
+    }
+    if (isLightReview) {
+      return _wordMaskMode == WordMaskMode.hidden;
+    }
+    return defaultReviewHidden;
+  }
 
   /// Returns whether the target verse(s) are currently rendered hidden.
   bool get isTargetHidden {
     if (isSessionCompleted) return false;
+    if (isLightReview) {
+      return _manualHiddenOverride ?? (_wordMaskMode == WordMaskMode.hidden);
+    }
     return _manualHiddenOverride ?? isCurrentStepDefaultHidden;
   }
 
   /// Whether voice recitation tracking is eligible for the current session state.
-  /// Only available for:
-  /// 1. Review mode in hidden stage.
-  /// 2. New verses mode during cumulative repeat range in hidden stage.
+  /// Available for:
+  /// 1. Light Review mode in all mask modes (visible, partial, hidden).
+  /// 2. Standard Review mode in hidden stage.
+  /// 3. New verses mode during cumulative repeat range in hidden stage.
   bool get isVoiceTrackingEligible {
     if (isSessionCompleted) return false;
     if (_sessionType == HifzSessionType.review) {
+      if (isLightReview) return true;
       return _reviewPhase == ReviewPhase.hidden;
     } else if (_sessionType == HifzSessionType.newVerses) {
       final task = currentTask;
@@ -419,8 +463,15 @@ class HifzSessionProvider extends ChangeNotifier {
   /// True if the user has manually toggled the visibility away from default for this step.
   bool get isVisibilityOverridden => _manualHiddenOverride != null;
 
-  /// Toggles visibility anytime. Inverts current hidden state.
+  /// Toggles visibility anytime. Inverts current hidden state (or toggles Peek in Light Review).
   void toggleVisibilityOverride() {
+    if (isLightReview) {
+      if (!hasMaskedWords) return;
+      _manualHiddenOverride = (_manualHiddenOverride == false) ? null : false;
+      _isPeekActive = _manualHiddenOverride == false;
+      notifyListeners();
+      return;
+    }
     _manualHiddenOverride = !isTargetHidden;
     _isPeekActive = !isTargetHidden && isCurrentStepDefaultHidden;
     notifyListeners();
@@ -469,17 +520,18 @@ class HifzSessionProvider extends ChangeNotifier {
       }
     } else {
       if (isReviewSessionCompleted) return;
-      if (_reviewPhase == ReviewPhase.visible) {
+      if (!isLightReview && _reviewPhase == ReviewPhase.visible) {
         _reviewPhase = ReviewPhase.hidden;
         _reviewTally = 0;
       } else {
         final step = currentReviewStep;
         if (step != null) {
+          final tag = isLightReview ? 'Light Review' : 'Review';
           if (_reviewGranularity == ReviewGranularity.bySurah) {
             unawaited(_repo.incrementReviewCount(step.primaryIndex));
-            unawaited(_repo.recordHistory(HifzSessionType.review, 'Surah ${step.primaryIndex} (Review)', surahNumber: step.primaryIndex));
+            unawaited(_repo.recordHistory(HifzSessionType.review, 'Surah ${step.primaryIndex} ($tag)', surahNumber: step.primaryIndex));
           } else {
-            unawaited(_repo.recordHistory(HifzSessionType.review, '${step.label} (Review)', surahNumber: step.surahNumber));
+            unawaited(_repo.recordHistory(HifzSessionType.review, '${step.label} ($tag)', surahNumber: step.surahNumber));
           }
         }
         _reviewStepIndex++;
@@ -537,7 +589,7 @@ class HifzSessionProvider extends ChangeNotifier {
 
   void _incrementReview() {
     if (isReviewSessionCompleted) return;
-    if (_reviewTally < _reviewTargetTally) {
+    if (_reviewTally < reviewTargetTally) {
       _reviewTally++;
     }
     notifyListeners();
@@ -594,6 +646,25 @@ class HifzSessionProvider extends ChangeNotifier {
   void _undoReview() {
     _manualHiddenOverride = null;
     _isPeekActive = false;
+
+    if (isLightReview) {
+      if (isReviewSessionCompleted) {
+        if (_reviewSteps.isNotEmpty) {
+          _reviewStepIndex = _reviewSteps.length - 1;
+          _reviewPhase = ReviewPhase.visible;
+          _reviewTally = 0;
+        }
+        return;
+      }
+      if (_reviewTally > 0) {
+        _reviewTally--;
+      } else if (_reviewStepIndex > 0) {
+        _reviewStepIndex--;
+        _reviewPhase = ReviewPhase.visible;
+        _reviewTally = 0;
+      }
+      return;
+    }
 
     if (isReviewSessionCompleted) {
       if (_reviewSteps.isNotEmpty) {
@@ -670,6 +741,8 @@ class HifzSessionProvider extends ChangeNotifier {
       _pendingResumeSnapshot = null;
       _reviewGranularity = snap.reviewGranularity ?? ReviewGranularity.bySurah;
       _reviewTargetParams = snap.reviewTargetParams;
+      _wordMaskMode =
+          snap.reviewTargetParams?.wordMaskMode ?? WordMaskMode.visible;
       if (_reviewTargetParams != null) {
         _reviewSteps =
             _buildReviewSteps(_reviewGranularity, _reviewTargetParams!);
@@ -680,13 +753,16 @@ class HifzSessionProvider extends ChangeNotifier {
         _reviewTally = 0;
       } else {
         var stepIdx = snap.currentStepIndex.clamp(0, _reviewSteps.length - 1);
-        var phase = snap.currentMode == 'hidden'
-            ? ReviewPhase.hidden
-            : ReviewPhase.visible;
+        var phase = isLightReview
+            ? ReviewPhase.visible
+            : (snap.currentMode == 'hidden'
+                ? ReviewPhase.hidden
+                : ReviewPhase.visible);
         var tally = math.max(0, snap.currentTally);
+        final target = reviewTargetTally;
 
-        if (tally >= _reviewTargetTally) {
-          if (phase == ReviewPhase.visible) {
+        if (tally >= target) {
+          if (!isLightReview && phase == ReviewPhase.visible) {
             phase = ReviewPhase.hidden;
             tally = 0;
           } else if (stepIdx + 1 < _reviewSteps.length) {
@@ -694,7 +770,7 @@ class HifzSessionProvider extends ChangeNotifier {
             phase = ReviewPhase.visible;
             tally = 0;
           } else {
-            tally = _reviewTargetTally - 1;
+            tally = (target - 1).clamp(0, target);
           }
         }
         _reviewStepIndex = stepIdx;
@@ -817,10 +893,11 @@ class HifzSessionProvider extends ChangeNotifier {
       } else {
         if (_reviewSteps.isEmpty || isReviewSessionCompleted) return;
         var savedStepIdx = _reviewStepIndex.clamp(0, _reviewSteps.length - 1);
-        var savedPhase = _reviewPhase;
+        var savedPhase = isLightReview ? ReviewPhase.visible : _reviewPhase;
         var savedTally = _reviewTally;
-        if (savedTally >= _reviewTargetTally) {
-          if (savedPhase == ReviewPhase.visible) {
+        final target = reviewTargetTally;
+        if (savedTally >= target) {
+          if (!isLightReview && savedPhase == ReviewPhase.visible) {
             savedPhase = ReviewPhase.hidden;
             savedTally = 0;
           } else if (savedStepIdx + 1 < _reviewSteps.length) {
@@ -834,6 +911,10 @@ class HifzSessionProvider extends ChangeNotifier {
             (_reviewGranularity == ReviewGranularity.bySurah
                 ? savedStepObj.primaryIndex
                 : _reviewTargetParams?.surahNumber);
+        final savedTargetParams = _reviewTargetParams?.copyWith(
+          reviewStyle: reviewStyle,
+          wordMaskMode: _wordMaskMode,
+        );
         snap = ActiveSessionSnapshot(
           sessionId: _sessionId,
           sessionType: _sessionType,
@@ -841,12 +922,12 @@ class HifzSessionProvider extends ChangeNotifier {
           currentVerse: savedStepObj.verseStart ?? 1,
           totalSteps: _reviewSteps.length,
           reviewGranularity: _reviewGranularity,
-          reviewTargetParams: _reviewTargetParams,
+          reviewTargetParams: savedTargetParams,
           currentStepIndex: savedStepIdx,
           currentMode:
               savedPhase == ReviewPhase.hidden ? 'hidden' : 'visible',
           currentTally: savedTally,
-          targetTally: _reviewTargetTally,
+          targetTally: target,
           lastUpdatedTimestamp: DateTime.now().millisecondsSinceEpoch,
         );
       }
