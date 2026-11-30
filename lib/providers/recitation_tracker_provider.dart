@@ -38,6 +38,7 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
   // Per-verse word-level highlights & mistake tracking
   final Map<String, Set<int>> _matchedWordsByVerse = {};
   final Map<String, Set<int>> _flaggedWordsByVerse = {};
+  final Map<String, Set<int>> _hintedWordsByVerse = {};
   final Map<String, int> _tilawaTotalWordsByVerse = {};
   int? _activeTrackingSurah;
 
@@ -64,25 +65,76 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
   Set<int>? getFlaggedWordsForVerse(int surah, int ayah) =>
       _flaggedWordsByVerse['$surah:$ayah'];
 
+  Set<int>? getHintedWordsForVerse(int surah, int ayah) =>
+      _hintedWordsByVerse['$surah:$ayah'];
+
   int? getTilawaTotalWordsForVerse(int surah, int ayah) =>
       _tilawaTotalWordsByVerse['$surah:$ayah'];
 
+  int? getWordCountForVerse(int surah, int ayah) =>
+      _tilawaTotalWordsByVerse['$surah:$ayah'] ?? _engine.getWordCount(surah, ayah);
+
   bool get hasAnyWordHighlights =>
       _matchedWordsByVerse.values.any((s) => s.isNotEmpty) ||
-      _flaggedWordsByVerse.values.any((s) => s.isNotEmpty);
+      _flaggedWordsByVerse.values.any((s) => s.isNotEmpty) ||
+      _hintedWordsByVerse.values.any((s) => s.isNotEmpty);
+
+  int? hintNextWord(int surah, int ayah, {int? totalWords}) {
+    final key = '$surah:$ayah';
+    final count = totalWords ?? getWordCountForVerse(surah, ayah);
+    if (count != null && count > 0) {
+      _tilawaTotalWordsByVerse[key] = count;
+    }
+    final limit = count ?? 100;
+    final matched = _matchedWordsByVerse[key] ?? const <int>{};
+    final flagged = _flaggedWordsByVerse[key] ?? const <int>{};
+    final hinted = _hintedWordsByVerse[key] ?? const <int>{};
+    for (int w = 0; w < limit; w++) {
+      if (!matched.contains(w) && !flagged.contains(w) && !hinted.contains(w)) {
+        _hintedWordsByVerse.putIfAbsent(key, () => <int>{}).add(w);
+        notifyListeners();
+        return w;
+      }
+    }
+    return null;
+  }
+
+  void revealAndFlagUnmatchedWords(int surah, int ayah, {int? totalWords}) {
+    final key = '$surah:$ayah';
+    final count = totalWords ?? getWordCountForVerse(surah, ayah) ?? 0;
+    if (count > 0) {
+      _tilawaTotalWordsByVerse[key] = count;
+    }
+    final matched = _matchedWordsByVerse[key] ?? const <int>{};
+    final flagged = _flaggedWordsByVerse.putIfAbsent(key, () => <int>{});
+    if (count > 0) {
+      for (int w = 0; w < count; w++) {
+        if (!matched.contains(w)) {
+          flagged.add(w);
+        }
+      }
+    } else if (matched.isEmpty) {
+      flagged.add(0);
+    }
+    _hintedWordsByVerse.remove(key);
+    notifyListeners();
+  }
 
   void clearWordHighlights({int? surah, int? ayah}) {
     if (surah != null && ayah != null) {
       final key = '$surah:$ayah';
       _matchedWordsByVerse.remove(key);
       _flaggedWordsByVerse.remove(key);
+      _hintedWordsByVerse.remove(key);
     } else if (surah != null) {
       final prefix = '$surah:';
       _matchedWordsByVerse.removeWhere((k, _) => k.startsWith(prefix));
       _flaggedWordsByVerse.removeWhere((k, _) => k.startsWith(prefix));
+      _hintedWordsByVerse.removeWhere((k, _) => k.startsWith(prefix));
     } else {
       _matchedWordsByVerse.clear();
       _flaggedWordsByVerse.clear();
+      _hintedWordsByVerse.clear();
     }
     notifyListeners();
   }
@@ -125,9 +177,8 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
   }
 
   void setAdaptiveNoise(bool enabled) {
-    if (_adaptiveNoise == enabled) return;
-    _adaptiveNoise = enabled;
-    _engine.setAdaptiveNoise(enabled);
+    _adaptiveNoise = true;
+    _engine.setAdaptiveNoise(true);
     notifyListeners();
   }
 
@@ -171,10 +222,8 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
       _sensitivity = sensitivity;
       _engine.setSensitivity(sensitivity);
     }
-    if (adaptiveNoise != null) {
-      _adaptiveNoise = adaptiveNoise;
-      _engine.setAdaptiveNoise(adaptiveNoise);
-    }
+    _adaptiveNoise = true;
+    _engine.setAdaptiveNoise(true);
     _onVerseMatchedCallback = onVerseMatched;
     _onVerseSkippedCallback = onVerseSkipped;
     _onWordProgressCallback = onWordProgress;
@@ -186,6 +235,7 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
     if (!isResumingSameSurah) {
       _matchedWordsByVerse.clear();
       _flaggedWordsByVerse.clear();
+      _hintedWordsByVerse.clear();
     }
     _activeTrackingSurah = surah;
     _currentExpectedAyah = effectiveExpected;
@@ -209,7 +259,7 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
         startAyah: startAyah,
         endAyah: endAyah,
         initialExpectedAyah: effectiveExpected,
-        adaptiveNoise: _adaptiveNoise,
+        adaptiveNoise: true,
         onEvent: _handleEngineEvent,
       );
       _startInactivityTimer();
@@ -349,6 +399,14 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
             .putIfAbsent(key, () => <int>{})
             .addAll(event.flaggedIndices0);
       }
+      final hinted = _hintedWordsByVerse[key];
+      if (hinted != null) {
+        hinted.removeAll(event.matchedIndices0);
+        hinted.removeAll(event.flaggedIndices0);
+        if (hinted.isEmpty) {
+          _hintedWordsByVerse.remove(key);
+        }
+      }
       _startInactivityTimer();
       _dismissAutoClearNotice();
       if (event.partialTranscript != null &&
@@ -359,6 +417,7 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
       _onWordProgressCallback?.call(event);
     } else if (event is RecitationMatchedEvent) {
       final key = '${event.surah}:${event.ayah}';
+      _hintedWordsByVerse.remove(key);
       if (event.totalWords > 0) {
         _tilawaTotalWordsByVerse[key] = event.totalWords;
       }

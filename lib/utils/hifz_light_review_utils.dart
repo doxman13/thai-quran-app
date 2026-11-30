@@ -9,7 +9,7 @@ enum ReviewStyle { standard, light }
 
 enum WordMaskMode { visible, partial, hidden }
 
-enum WordVisualHighlight { none, correct, mistake }
+enum WordVisualHighlight { none, correct, mistake, hint }
 
 class WordVisualState {
   final bool isMasked;
@@ -103,7 +103,7 @@ bool shouldMaskWordInPartialMode(
   return hideFirstInPair ? posInPair == 0 : posInPair == 1;
 }
 
-/// Computes combined visibility (blur/mask) and green/red highlight status
+/// Computes combined visibility (blur/mask) and green/red/hint highlight status
 /// for a single Quranic word during Light Review or standard Hifz.
 WordVisualState computeLightReviewWordVisualState({
   required int surahId,
@@ -116,6 +116,7 @@ WordVisualState computeLightReviewWordVisualState({
   required bool isVerseRevealed,
   Set<int>? matchedIndices0,
   Set<int>? flaggedWordIndices0,
+  Set<int>? hintedIndices0,
 }) {
   final isMistake = doesFlaggedWordSetMatchDisplayWord(
     flaggedWordIndices0,
@@ -129,20 +130,85 @@ WordVisualState computeLightReviewWordVisualState({
     displayWordCount,
     tilawaTotalWords: tilawaTotalWords,
   );
+  final isHinted = doesTilawaIndexSetMatchDisplayWord(
+    hintedIndices0,
+    wordIndex0,
+    displayWordCount,
+    tilawaTotalWords: tilawaTotalWords,
+  );
 
-  // Flagged mistake words stay highlighted red even after the verse completes.
-  final WordVisualHighlight highlight = isMistake
-      ? WordVisualHighlight.mistake
-      : (isWordMatched || isVerseRevealed
-          ? WordVisualHighlight.correct
-          : WordVisualHighlight.none);
+  int highestRevealedDisplayIdx = -1;
+  void trackHighest(Set<int>? indices0) {
+    if (indices0 == null || indices0.isEmpty) return;
+    for (final tilawaIdx in indices0) {
+      final displayIdx = (tilawaTotalWords == null ||
+              tilawaTotalWords <= 0 ||
+              displayWordCount <= 0 ||
+              tilawaTotalWords == displayWordCount)
+          ? tilawaIdx
+          : mapTilawaIndexToDisplayWordIndex(
+              tilawaIdx,
+              tilawaTotalWords,
+              displayWordCount,
+            );
+      if (displayIdx > highestRevealedDisplayIdx) {
+        highestRevealedDisplayIdx = displayIdx;
+      }
+    }
+  }
 
-  if (isPeekActive || highlight != WordVisualHighlight.none) {
-    return WordVisualState(isMasked: false, highlight: highlight);
+  trackHighest(matchedIndices0);
+  trackHighest(flaggedWordIndices0);
+
+  // 1. Explicit mistake
+  if (isMistake) {
+    return const WordVisualState(
+      isMasked: false,
+      highlight: WordVisualHighlight.mistake,
+    );
+  }
+  // 2. Explicit matched word
+  if (isWordMatched) {
+    return const WordVisualState(
+      isMasked: false,
+      highlight: WordVisualHighlight.correct,
+    );
+  }
+  // 3. Zero-Gap UI Invariant: never leave an empty hole behind a revealed word
+  if (highestRevealedDisplayIdx >= 0 &&
+      wordIndex0 < highestRevealedDisplayIdx) {
+    return const WordVisualState(
+      isMasked: false,
+      highlight: WordVisualHighlight.mistake,
+    );
+  }
+  // 4. Whole verse revealed
+  if (isVerseRevealed) {
+    return const WordVisualState(
+      isMasked: false,
+      highlight: WordVisualHighlight.correct,
+    );
+  }
+  // 5. Progressive hint
+  if (isHinted) {
+    return const WordVisualState(
+      isMasked: false,
+      highlight: WordVisualHighlight.hint,
+    );
+  }
+  // 6. Temporary peek
+  if (isPeekActive) {
+    return const WordVisualState(
+      isMasked: false,
+      highlight: WordVisualHighlight.none,
+    );
   }
 
   if (wordMaskMode == WordMaskMode.hidden) {
-    return WordVisualState(isMasked: true, highlight: highlight);
+    return const WordVisualState(
+      isMasked: true,
+      highlight: WordVisualHighlight.none,
+    );
   }
 
   if (wordMaskMode == WordMaskMode.partial) {
@@ -153,11 +219,14 @@ WordVisualState computeLightReviewWordVisualState({
         wordIndex0,
         totalWords: displayWordCount,
       ),
-      highlight: highlight,
+      highlight: WordVisualHighlight.none,
     );
   }
 
-  return WordVisualState(isMasked: false, highlight: highlight);
+  return const WordVisualState(
+    isMasked: false,
+    highlight: WordVisualHighlight.none,
+  );
 }
 
 /// Determines whether a Mushaf word belongs to the current Light Review session

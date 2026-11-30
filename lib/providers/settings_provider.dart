@@ -114,7 +114,7 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   static const String _voiceRecitationAdaptiveNoiseKey = 'voice_recitation_adaptive_noise';
   bool _voiceRecitationAdaptiveNoise = true;
-  bool get voiceRecitationAdaptiveNoise => _voiceRecitationAdaptiveNoise;
+  bool get voiceRecitationAdaptiveNoise => true;
 
   // Dual-slot translation model
   // Built-in ID: 'thai_v3'. Other active IDs should come from downloaded API translations.
@@ -488,7 +488,7 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
     _showTajweedColors = prefs.getBool('showTajweedColors') ?? false;
     _thaiFontFamily = prefs.getString('thaiFontFamily') ?? 'Noto Sans Thai';
     _voiceRecitationEnabled = prefs.getBool(_voiceRecitationEnabledKey) ?? true;
-    _voiceRecitationAdaptiveNoise = prefs.getBool(_voiceRecitationAdaptiveNoiseKey) ?? true;
+    _voiceRecitationAdaptiveNoise = true;
     final savedSensitivity = prefs.getString(_voiceRecitationSensitivityKey);
     if (savedSensitivity != null) {
       _voiceRecitationSensitivity = RecitationSensitivity.values.firstWhere(
@@ -911,11 +911,10 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> setVoiceRecitationAdaptiveNoise(bool enabled) async {
-    if (_voiceRecitationAdaptiveNoise == enabled) return;
-    _voiceRecitationAdaptiveNoise = enabled;
+    _voiceRecitationAdaptiveNoise = true;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_voiceRecitationAdaptiveNoiseKey, enabled);
+    await prefs.setBool(_voiceRecitationAdaptiveNoiseKey, true);
     await _markSettingsChanged(prefs);
   }
 

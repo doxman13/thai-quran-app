@@ -548,7 +548,63 @@ void main() {
       matcher = await CtcMatcher.load();
     });
 
-    test('repeating opening words when stuck on 112:3 or 1:7 does NOT match later words', () {
+    test('Test 1: zero-gap skipped word in evaluateLiveWordProgress and computeLightReviewWordVisualState', () {
+      // Surah 1:7 has 9 words; recite 0, 1, SKIP 2, recite 3, 4
+      final skippedMiddleTokens = _tokensForWords(matcher, 1, 7, [0, 1, 3, 4]);
+      final progress = matcher.evaluateLiveWordProgress(
+        surah: 1,
+        expectedAyah: 7,
+        candidateTokens: skippedMiddleTokens,
+      );
+
+      expect(progress, isNotNull);
+      final highest = progress!.matchedIndices0.last;
+      // Every word strictly before highestMatchedW MUST be in either matchedIndices0 or flaggedIndices0 (zero gaps)
+      for (int w = 0; w < highest; w++) {
+        final isMatched = progress.matchedIndices0.contains(w);
+        final isFlagged = progress.flaggedIndices0.contains(w);
+        expect(isMatched || isFlagged, isTrue, reason: 'Word $w behind $highest must not be a blank gap');
+        expect(isMatched && isFlagged, isFalse);
+      }
+      expect(progress.flaggedIndices0, contains(2));
+
+      // Even if UI only receives matchedIndices0 = {0, 3} with an empty flagged set,
+      // computeLightReviewWordVisualState enforces zero-gap invariant -> words 1 & 2 are mistake (unmasked red)
+      for (final skippedW in [1, 2]) {
+        final state = computeLightReviewWordVisualState(
+          surahId: 1,
+          ayahNum: 7,
+          wordIndex0: skippedW,
+          displayWordCount: 9,
+          tilawaTotalWords: 9,
+          wordMaskMode: WordMaskMode.hidden,
+          isPeekActive: false,
+          isVerseRevealed: false,
+          matchedIndices0: const {0, 3},
+          flaggedWordIndices0: const <int>{},
+        );
+        expect(state.isMasked, isFalse);
+        expect(state.highlight, WordVisualHighlight.mistake);
+      }
+
+      // Hinted word after highest matched renders as hint (unmasked)
+      final hintedState = computeLightReviewWordVisualState(
+        surahId: 1,
+        ayahNum: 7,
+        wordIndex0: 4,
+        displayWordCount: 9,
+        tilawaTotalWords: 9,
+        wordMaskMode: WordMaskMode.hidden,
+        isPeekActive: false,
+        isVerseRevealed: false,
+        matchedIndices0: const {0, 3},
+        hintedIndices0: const {4},
+      );
+      expect(hintedState.isMasked, isFalse);
+      expect(hintedState.highlight, WordVisualHighlight.hint);
+    });
+
+    test('Test 2: repeating opening words when stuck on 112:3 or 1:7 does NOT match later words', () {
       // 112:3: "لَمْ يَلِدْ وَلَمْ يُولَدْ" (4 words). User knows 0..1, forgets 2..3, repeats 0..1.
       final v112_3Open = _tokensForWords(matcher, 112, 3, [0, 1]);
       final progress112 = matcher.evaluateLiveWordProgress(
@@ -576,7 +632,7 @@ void main() {
       }
     });
 
-    test('accidental single word near end or dirty buffer tail does NOT reveal whole verse in RecitationEngine', () async {
+    test('Test 3: accidental single word near end with <50% match or dirty stumble does NOT reveal verse', () async {
       final events = <RecitationEvent>[];
       final engine = RecitationEngine();
       engine.setHifzModeForTest(
@@ -589,7 +645,7 @@ void main() {
         onEvent: events.add,
       );
 
-      // User reads words 0..3 of 1:7 (4/9 = 44%), gets stuck
+      // User reads words 0..3 of 1:7 (4/9 = 44% < 50%), gets stuck
       await engine.processHifzTokensForTest(
         _tokensForWords(matcher, 1, 7, [0, 1, 2, 3]),
         isFlush: false,
@@ -607,12 +663,69 @@ void main() {
       expect(
         events.whereType<RecitationMatchedEvent>(),
         isEmpty,
-        reason: 'Forgetting words 4..7 and hitting only word 8 must never reveal 1:7',
+        reason: 'Forgetting words 4..7 and stumbling before word 8 must never reveal 1:7',
       );
       expect(engine.currentExpectedAyah, 7);
     });
 
-    test('forgetting later half of short verse (1:2) + accidental last word or starting next verse does NOT complete verse', () async {
+    test('Test 4: 50%+ with last word on flush reveals full verse with red marks and advances', () async {
+      // Case A: 1:2 words [0, 1, 3] (3/4 = 75% + last word) on flush
+      final events75 = <RecitationEvent>[];
+      final engine = RecitationEngine();
+      engine.setHifzModeForTest(
+        matcher: matcher,
+        surah: 1,
+        startAyah: 1,
+        endAyah: 7,
+        initialExpectedAyah: 2,
+        sensitivity: RecitationSensitivity.balanced,
+        onEvent: events75.add,
+      );
+
+      await engine.processHifzTokensForTest(
+        _tokensForWords(matcher, 1, 2, [0, 1]),
+        isFlush: false,
+      );
+      await engine.processHifzTokensForTest(
+        _tokensForWords(matcher, 1, 2, [3]),
+        isFlush: true,
+      );
+      final matches75 = events75.whereType<RecitationMatchedEvent>().toList();
+      expect(matches75, hasLength(1));
+      expect(matches75.first.ayah, 2);
+      expect(matches75.first.matchedWordIndices0, equals([0, 1, 3]));
+      expect(matches75.first.flaggedWordIndices0, equals([2]));
+      expect(engine.currentExpectedAyah, 3);
+
+      // Case B: 1:2 words [0, 3] (2/4 = 50% + last word) on flush
+      final events50 = <RecitationEvent>[];
+      engine.setHifzModeForTest(
+        matcher: matcher,
+        surah: 1,
+        startAyah: 1,
+        endAyah: 7,
+        initialExpectedAyah: 2,
+        sensitivity: RecitationSensitivity.balanced,
+        onEvent: events50.add,
+      );
+      await engine.processHifzTokensForTest(
+        _tokensForWords(matcher, 1, 2, [0]),
+        isFlush: false,
+      );
+      await engine.processHifzTokensForTest(
+        _tokensForWords(matcher, 1, 2, [3]),
+        isFlush: true,
+      );
+      final matches50 = events50.whereType<RecitationMatchedEvent>().toList();
+      expect(matches50, hasLength(1));
+      expect(matches50.first.ayah, 2);
+      expect(matches50.first.matchedWordIndices0, equals([0, 3]));
+      expect(matches50.first.flaggedWordIndices0, equals([1, 2]));
+      expect(engine.currentExpectedAyah, 3);
+    });
+
+    test('Test 5: seamless next-verse auto-advance settles V2 without RecitationSkippedEvent, while 2+ verse jump still emits skip', () async {
+      // Part A: Read 50% of 1:2, then recite 1:3 -> auto-reveals 1:2 with red marks, matches 1:3, NO skip popup!
       final events = <RecitationEvent>[];
       final engine = RecitationEngine();
       engine.setHifzModeForTest(
@@ -625,26 +738,55 @@ void main() {
         onEvent: events.add,
       );
 
-      // User reads only words 0, 1 of 1:2 (50%), pauses
       await engine.processHifzTokensForTest(
         _tokensForWords(matcher, 1, 2, [0, 1]),
         isFlush: true,
       );
       expect(events.whereType<RecitationMatchedEvent>(), isEmpty);
 
-      // User repeats or says only the final word 3 (skipping word 2) -> still 3/4 = 75% < 85% balanced!
       await engine.processHifzTokensForTest(
-        _tokensForWords(matcher, 1, 2, [3]),
+        matcher.getTargetTokens(1, 3)!,
         isFlush: true,
       );
-      expect(
-        events.whereType<RecitationMatchedEvent>(),
-        isEmpty,
-        reason: 'Missing word 2 in 4-word verse must not complete in Balanced (85%) mode',
-      );
 
-      // Even if user starts opening of 1:3 after only 50% of 1:2, must NOT reveal 1:2!
-      events.clear();
+      expect(events.whereType<RecitationSkippedEvent>(), isEmpty);
+      final matched = events.whereType<RecitationMatchedEvent>().toList();
+      expect(matched.map((m) => m.ayah).toList(), equals([2, 3]));
+      expect(matched.first.matchedWordIndices0, equals([0, 1]));
+      expect(matched.first.flaggedWordIndices0, equals([2, 3]));
+      expect(engine.currentExpectedAyah, 4);
+
+      // Part B: Read 50% of 1:2, then recite opening of 1:3 (with 4-word verse 1:4->1:5 or 1:2->1:3)
+      // Specifically test flow into opening of next verse (1:3 has 2 words; test 1:4 which has 3 words after 50% of 1:3, or 1:2 -> 1:3 opening)
+      final flowEvents = <RecitationEvent>[];
+      engine.setHifzModeForTest(
+        matcher: matcher,
+        surah: 1,
+        startAyah: 1,
+        endAyah: 7,
+        initialExpectedAyah: 1,
+        sensitivity: RecitationSensitivity.balanced,
+        onEvent: flowEvents.add,
+      );
+      await engine.processHifzTokensForTest(
+        _tokensForWords(matcher, 1, 1, [0, 1]),
+        isFlush: false,
+      );
+      await engine.processHifzTokensForTest(
+        _tokensForWords(matcher, 1, 2, [0, 1]),
+        isFlush: true,
+      );
+      expect(flowEvents.whereType<RecitationSkippedEvent>(), isEmpty);
+      final flowMatched = flowEvents.whereType<RecitationMatchedEvent>().toList();
+      expect(flowMatched, hasLength(1));
+      expect(flowMatched.first.ayah, 1);
+      expect(flowMatched.first.matchedWordIndices0, equals([0, 1]));
+      expect(flowMatched.first.flaggedWordIndices0, equals([2, 3]));
+      expect(engine.currentExpectedAyah, 2);
+      expect(engine.activeAyahMatchedWords0ForTest, containsAll([0, 1]));
+
+      // Part C: Jumping 2+ verses ahead (1:2 -> 1:4) DOES still emit RecitationSkippedEvent
+      final skipEvents = <RecitationEvent>[];
       engine.setHifzModeForTest(
         matcher: matcher,
         surah: 1,
@@ -652,82 +794,59 @@ void main() {
         endAyah: 7,
         initialExpectedAyah: 2,
         sensitivity: RecitationSensitivity.balanced,
-        onEvent: events.add,
+        onEvent: skipEvents.add,
       );
       await engine.processHifzTokensForTest(
-        _tokensForWords(matcher, 1, 2, [0, 1]),
-        isFlush: false,
+        matcher.getTargetTokens(1, 4)!,
+        isFlush: true,
       );
-      await engine.processHifzTokensForTest(
-        _tokensForWords(matcher, 1, 3, [0]),
-        isFlush: false,
-      );
-      expect(events.whereType<RecitationMatchedEvent>(), isEmpty);
+      final skips = skipEvents.whereType<RecitationSkippedEvent>().toList();
+      expect(skips, hasLength(1));
+      expect(skips.first.expectedAyah, 2);
+      expect(skips.first.jumpedToAyah, 4);
     });
 
-    test('sensitivity levels enforce Web fractions (70% quickRecap, 85% balanced, 95% strict)', () async {
-      // 1:7 has 9 words. Missing 1 middle word (8/9 = 88.9%): passes quickRecap & balanced, fails strict.
-      final eightOfNine = _tokensForWords(matcher, 1, 7, [0, 1, 3, 4, 5, 6, 7, 8]);
+    test('Test 6: RecitationTrackerProvider.hintNextWord and revealAndFlagUnmatchedWords', () {
+      final tracker = RecitationTrackerProvider();
 
-      final balancedEvents = <RecitationEvent>[];
-      final engine = RecitationEngine();
-      engine.setHifzModeForTest(
-        matcher: matcher,
-        surah: 1,
-        startAyah: 1,
-        endAyah: 7,
-        initialExpectedAyah: 7,
-        sensitivity: RecitationSensitivity.balanced,
-        onEvent: balancedEvents.add,
-      );
-      await engine.processHifzTokensForTest(eightOfNine, isFlush: true);
-      final balancedMatches = balancedEvents.whereType<RecitationMatchedEvent>().toList();
-      expect(balancedMatches, hasLength(1));
-      expect(balancedMatches.first.flaggedWordIndices0, contains(2));
+      // Hint word 0 first when nothing is matched
+      expect(tracker.hintNextWord(1, 2, totalWords: 4), 0);
+      expect(tracker.getHintedWordsForVerse(1, 2), equals({0}));
 
-      // Strict requires 95% (9/9) -> 8/9 must NOT complete
-      final strictEvents = <RecitationEvent>[];
-      engine.setHifzModeForTest(
-        matcher: matcher,
-        surah: 1,
-        startAyah: 1,
-        endAyah: 7,
-        initialExpectedAyah: 7,
-        sensitivity: RecitationSensitivity.strict,
-        onEvent: strictEvents.add,
+      // Match words 0 and 1 via progress event -> clears hint on 0, next hint is 2
+      tracker.handleEngineEventForTest(
+        const RecitationWordProgressEvent(
+          surah: 1,
+          ayah: 2,
+          wordIndex1Based: 2,
+          totalWords: 4,
+          matchedIndices0: [0, 1],
+        ),
       );
-      await engine.processHifzTokensForTest(eightOfNine, isFlush: true);
-      expect(strictEvents.whereType<RecitationMatchedEvent>(), isEmpty);
+      expect(tracker.getHintedWordsForVerse(1, 2), isNull);
+      expect(tracker.hintNextWord(1, 2, totalWords: 4), 2);
+      expect(tracker.getHintedWordsForVerse(1, 2), equals({2}));
 
-      // Missing 2 middle words (7/9 = 77.8%): fails balanced (85%), passes quickRecap (70%)
-      final sevenOfNine = _tokensForWords(matcher, 1, 7, [0, 1, 4, 5, 6, 7, 8]);
-      final balancedEvents2 = <RecitationEvent>[];
-      engine.setHifzModeForTest(
-        matcher: matcher,
-        surah: 1,
-        startAyah: 1,
-        endAyah: 7,
-        initialExpectedAyah: 7,
-        sensitivity: RecitationSensitivity.balanced,
-        onEvent: balancedEvents2.add,
-      );
-      await engine.processHifzTokensForTest(sevenOfNine, isFlush: true);
-      expect(balancedEvents2.whereType<RecitationMatchedEvent>(), isEmpty);
+      // Next hint skips already-hinted 2 and hints 3, then returns null when exhausted
+      expect(tracker.hintNextWord(1, 2, totalWords: 4), 3);
+      expect(tracker.hintNextWord(1, 2, totalWords: 4), isNull);
 
-      final quickEvents = <RecitationEvent>[];
-      engine.setHifzModeForTest(
-        matcher: matcher,
-        surah: 1,
-        startAyah: 1,
-        endAyah: 7,
-        initialExpectedAyah: 7,
-        sensitivity: RecitationSensitivity.quickRecap,
-        onEvent: quickEvents.add,
-      );
-      await engine.processHifzTokensForTest(sevenOfNine, isFlush: true);
-      final quickMatches = quickEvents.whereType<RecitationMatchedEvent>().toList();
-      expect(quickMatches, hasLength(1));
-      expect(quickMatches.first.flaggedWordIndices0, containsAll([2, 3]));
+      // Reveal & flag marks unmatched words (2, 3) red and clears hints
+      tracker.revealAndFlagUnmatchedWords(1, 2, totalWords: 4);
+      expect(tracker.getMatchedWordsForVerse(1, 2), equals({0, 1}));
+      expect(tracker.getFlaggedWordsForVerse(1, 2), equals({2, 3}));
+      expect(tracker.getHintedWordsForVerse(1, 2), isNull);
+
+      tracker.dispose();
+    });
+
+    test('CtcMatcher getRequiredWordCount and balanced 60% fraction work cleanly on 1-6+ word verses', () {
+      expect(CtcMatcher.getMinWordFraction(RecitationSensitivity.balanced), 0.60);
+      expect(CtcMatcher.getMinWordFraction(RecitationSensitivity.strict), 0.95);
+      // 1:2 (4 words) -> 2, 1:1 (4 words) -> 2, 1:3 (2 words) -> 2, 1:7 (9 words) -> 5
+      expect(matcher.getRequiredWordCount(1, 3), 2);
+      expect(matcher.getRequiredWordCount(1, 2), 2);
+      expect(matcher.getRequiredWordCount(1, 7), 5);
     });
 
     test('genuine continuation after pause completes 1:2 on flush and stale chatter clears after 7.5s', () async {
@@ -772,6 +891,311 @@ void main() {
       expect(matches.first.ayah, 2);
       expect(matches.first.matchedWordIndices0, equals([0, 1, 2, 3]));
       expect(matches.first.flaggedWordIndices0, isEmpty);
+    });
+  });
+
+  group('Similar Consecutive Verses Anti-False-Skip Guards', () {
+    late CtcMatcher matcher;
+
+    setUpAll(() async {
+      matcher = await CtcMatcher.load();
+    });
+
+    test('Al-Falaq 113:3 -> 113:4 -> 113:5: partial opening stays on 113:3, full 113:3 completes only 113:3, real skip to 113:4 settles 113:3', () async {
+      // Case A: Reciting words 0..1 ("وَمِن شَرِّ") of 113:3 must stay on 113:3 (never advance to 113:4)
+      final partialEvents = <RecitationEvent>[];
+      final engine = RecitationEngine();
+      engine.setHifzModeForTest(
+        matcher: matcher,
+        surah: 113,
+        startAyah: 1,
+        endAyah: 5,
+        initialExpectedAyah: 3,
+        sensitivity: RecitationSensitivity.balanced,
+        onEvent: partialEvents.add,
+      );
+
+      final w01 = _tokensForWords(matcher, 113, 3, [0, 1]);
+      await engine.processHifzTokensForTest(w01, isFlush: false);
+      expect(partialEvents.whereType<RecitationMatchedEvent>(), isEmpty);
+      expect(engine.currentExpectedAyah, 3);
+
+      await engine.processHifzTokensForTest(const [], isFlush: true);
+      expect(partialEvents.whereType<RecitationMatchedEvent>(), isEmpty);
+      expect(engine.currentExpectedAyah, 3);
+      expect(engine.activeAyahMatchedWords0ForTest, equals({0, 1}));
+
+      // Case B: Reciting full 113:3 completes ONLY 113:3, sets expectedAyah == 4, and leaves 113:4 clean
+      final full113_3Events = <RecitationEvent>[];
+      engine.setHifzModeForTest(
+        matcher: matcher,
+        surah: 113,
+        startAyah: 1,
+        endAyah: 5,
+        initialExpectedAyah: 3,
+        sensitivity: RecitationSensitivity.balanced,
+        onEvent: full113_3Events.add,
+      );
+      await engine.processHifzTokensForTest(
+        matcher.getTargetTokens(113, 3)!,
+        isFlush: true,
+      );
+      final matched113_3 = full113_3Events.whereType<RecitationMatchedEvent>().toList();
+      expect(matched113_3.map((e) => e.ayah).toList(), equals([3]));
+      expect(engine.currentExpectedAyah, 4);
+      expect(engine.activeAyahMatchedWords0ForTest, isEmpty);
+
+      // Case C: Genuinely skipping 113:3 and reciting full 113:4 settles 113:3 (red) and completes 113:4
+      final skipEvents = <RecitationEvent>[];
+      engine.setHifzModeForTest(
+        matcher: matcher,
+        surah: 113,
+        startAyah: 1,
+        endAyah: 5,
+        initialExpectedAyah: 3,
+        sensitivity: RecitationSensitivity.balanced,
+        onEvent: skipEvents.add,
+      );
+      await engine.processHifzTokensForTest(
+        matcher.getTargetTokens(113, 4)!,
+        isFlush: true,
+      );
+      expect(skipEvents.whereType<RecitationSkippedEvent>(), isEmpty);
+      final skipMatched = skipEvents.whereType<RecitationMatchedEvent>().toList();
+      expect(skipMatched.map((e) => e.ayah).toList(), equals([3, 4]));
+      expect(skipMatched.first.matchedWordIndices0, isEmpty);
+      expect(skipMatched.first.flaggedWordIndices0, equals([0, 1, 2, 3, 4]));
+      expect(engine.currentExpectedAyah, 5);
+    });
+
+    test('Al-Inshirah 94:5 -> 94:6: full 94:5 and dropped-fa 94:5 both complete ONLY 94:5', () async {
+      final engine = RecitationEngine();
+
+      // Full 94:5
+      final eventsFull = <RecitationEvent>[];
+      engine.setHifzModeForTest(
+        matcher: matcher,
+        surah: 94,
+        startAyah: 1,
+        endAyah: 8,
+        initialExpectedAyah: 5,
+        sensitivity: RecitationSensitivity.balanced,
+        onEvent: eventsFull.add,
+      );
+      await engine.processHifzTokensForTest(
+        matcher.getTargetTokens(94, 5)!,
+        isFlush: true,
+      );
+      expect(
+        eventsFull.whereType<RecitationMatchedEvent>().map((e) => e.ayah).toList(),
+        equals([5]),
+      );
+      expect(engine.currentExpectedAyah, 6);
+      expect(engine.activeAyahMatchedWords0ForTest, isEmpty);
+
+      // Dropped opening letter ("إِنَّ مَعَ الْعُسْرِ يُسْرًا", identical to 94:6) when expecting 94:5
+      final eventsDroppedFa = <RecitationEvent>[];
+      engine.setHifzModeForTest(
+        matcher: matcher,
+        surah: 94,
+        startAyah: 1,
+        endAyah: 8,
+        initialExpectedAyah: 5,
+        sensitivity: RecitationSensitivity.balanced,
+        onEvent: eventsDroppedFa.add,
+      );
+      await engine.processHifzTokensForTest(
+        matcher.getTargetTokens(94, 6)!,
+        isFlush: true,
+      );
+      expect(eventsDroppedFa.whereType<RecitationSkippedEvent>(), isEmpty);
+      expect(
+        eventsDroppedFa.whereType<RecitationMatchedEvent>().map((e) => e.ayah).toList(),
+        equals([5]),
+      );
+      expect(engine.currentExpectedAyah, 6);
+      expect(engine.activeAyahMatchedWords0ForTest, isEmpty);
+
+      // Reciting 94:5 AND 94:6 back-to-back in one flush DOES complete both 94:5 and 94:6
+      final eventsBoth = <RecitationEvent>[];
+      engine.setHifzModeForTest(
+        matcher: matcher,
+        surah: 94,
+        startAyah: 1,
+        endAyah: 8,
+        initialExpectedAyah: 5,
+        sensitivity: RecitationSensitivity.balanced,
+        onEvent: eventsBoth.add,
+      );
+      await engine.processHifzTokensForTest(
+        [
+          ...matcher.getTargetTokens(94, 5)!,
+          ...matcher.getTargetTokens(94, 6)!,
+        ],
+        isFlush: true,
+      );
+      expect(
+        eventsBoth.whereType<RecitationMatchedEvent>().map((e) => e.ayah).toList(),
+        equals([5, 6]),
+      );
+      expect(engine.currentExpectedAyah, 7);
+    });
+
+    test('At-Takathur 102:3 -> 102:4: reciting 102:3 completes ONLY 102:3', () async {
+      final events = <RecitationEvent>[];
+      final engine = RecitationEngine();
+      engine.setHifzModeForTest(
+        matcher: matcher,
+        surah: 102,
+        startAyah: 1,
+        endAyah: 8,
+        initialExpectedAyah: 3,
+        sensitivity: RecitationSensitivity.balanced,
+        onEvent: events.add,
+      );
+
+      await engine.processHifzTokensForTest(
+        matcher.getTargetTokens(102, 3)!,
+        isFlush: true,
+      );
+
+      expect(
+        events.whereType<RecitationMatchedEvent>().map((e) => e.ayah).toList(),
+        equals([3]),
+      );
+      expect(engine.currentExpectedAyah, 4);
+      expect(engine.activeAyahMatchedWords0ForTest, isEmpty);
+    });
+
+    test('Al-Kafirun 109:3 -> 109:4 -> 109:5: each verse completes only itself', () async {
+      final events = <RecitationEvent>[];
+      final engine = RecitationEngine();
+      engine.setHifzModeForTest(
+        matcher: matcher,
+        surah: 109,
+        startAyah: 1,
+        endAyah: 6,
+        initialExpectedAyah: 3,
+        sensitivity: RecitationSensitivity.balanced,
+        onEvent: events.add,
+      );
+
+      await engine.processHifzTokensForTest(
+        matcher.getTargetTokens(109, 3)!,
+        isFlush: true,
+      );
+      expect(
+        events.whereType<RecitationMatchedEvent>().map((e) => e.ayah).toList(),
+        equals([3]),
+      );
+      expect(engine.currentExpectedAyah, 4);
+
+      await engine.processHifzTokensForTest(
+        matcher.getTargetTokens(109, 4)!,
+        isFlush: true,
+      );
+      expect(
+        events.whereType<RecitationMatchedEvent>().map((e) => e.ayah).toList(),
+        equals([3, 4]),
+      );
+      expect(engine.currentExpectedAyah, 5);
+    });
+
+    test('An-Nas 114:1 -> 114:2 -> 114:3: reciting 114:1 and 114:2 each leaves next verse clean', () async {
+      final events = <RecitationEvent>[];
+      final engine = RecitationEngine();
+      engine.setHifzModeForTest(
+        matcher: matcher,
+        surah: 114,
+        startAyah: 1,
+        endAyah: 6,
+        initialExpectedAyah: 1,
+        sensitivity: RecitationSensitivity.balanced,
+        onEvent: events.add,
+      );
+
+      await engine.processHifzTokensForTest(
+        matcher.getTargetTokens(114, 1)!,
+        isFlush: true,
+      );
+      expect(
+        events.whereType<RecitationMatchedEvent>().map((e) => e.ayah).toList(),
+        equals([1]),
+      );
+      expect(engine.currentExpectedAyah, 2);
+      expect(engine.activeAyahMatchedWords0ForTest, isEmpty);
+
+      await engine.processHifzTokensForTest(
+        matcher.getTargetTokens(114, 2)!,
+        isFlush: true,
+      );
+      expect(
+        events.whereType<RecitationMatchedEvent>().map((e) => e.ayah).toList(),
+        equals([1, 2]),
+      );
+      expect(engine.currentExpectedAyah, 3);
+      expect(engine.activeAyahMatchedWords0ForTest, isEmpty);
+
+      // Trailing echo/Madd of 114:1's ending ("النَّاسِ" repeated) must NOT bleed into 114:2
+      final echoEvents = <RecitationEvent>[];
+      engine.setHifzModeForTest(
+        matcher: matcher,
+        surah: 114,
+        startAyah: 1,
+        endAyah: 6,
+        initialExpectedAyah: 1,
+        sensitivity: RecitationSensitivity.balanced,
+        onEvent: echoEvents.add,
+      );
+      await engine.processHifzTokensForTest(
+        [
+          ...matcher.getTargetTokens(114, 1)!,
+          ..._tokensForWords(matcher, 114, 1, [3]),
+        ],
+        isFlush: true,
+      );
+      expect(
+        echoEvents.whereType<RecitationMatchedEvent>().map((e) => e.ayah).toList(),
+        equals([1]),
+      );
+      expect(engine.currentExpectedAyah, 2);
+      expect(engine.activeAyahMatchedWords0ForTest, isEmpty);
+    });
+
+    test('Al-Qariah 101:1 -> 101:2 -> 101:3: reciting 101:1 and 101:2 each completes only itself', () async {
+      final events = <RecitationEvent>[];
+      final engine = RecitationEngine();
+      engine.setHifzModeForTest(
+        matcher: matcher,
+        surah: 101,
+        startAyah: 1,
+        endAyah: 11,
+        initialExpectedAyah: 1,
+        sensitivity: RecitationSensitivity.balanced,
+        onEvent: events.add,
+      );
+
+      await engine.processHifzTokensForTest(
+        matcher.getTargetTokens(101, 1)!,
+        isFlush: true,
+      );
+      expect(
+        events.whereType<RecitationMatchedEvent>().map((e) => e.ayah).toList(),
+        equals([1]),
+      );
+      expect(engine.currentExpectedAyah, 2);
+      expect(engine.activeAyahMatchedWords0ForTest, isEmpty);
+
+      await engine.processHifzTokensForTest(
+        matcher.getTargetTokens(101, 2)!,
+        isFlush: true,
+      );
+      expect(
+        events.whereType<RecitationMatchedEvent>().map((e) => e.ayah).toList(),
+        equals([1, 2]),
+      );
+      expect(engine.currentExpectedAyah, 3);
+      expect(engine.activeAyahMatchedWords0ForTest, isEmpty);
     });
   });
 }

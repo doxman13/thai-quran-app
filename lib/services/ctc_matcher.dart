@@ -887,11 +887,11 @@ class CtcMatcher {
   static double getMinWordFraction(RecitationSensitivity sensitivity) {
     switch (sensitivity) {
       case RecitationSensitivity.quickRecap:
-        return 0.70;
+        return 0.60;
       case RecitationSensitivity.strict:
         return 0.95;
       case RecitationSensitivity.balanced:
-        return 0.85;
+        return 0.60;
     }
   }
 
@@ -904,6 +904,10 @@ class CtcMatcher {
     final totalW = data?.words.length ?? 0;
     if (totalW <= 0) return 0;
     if (totalW <= 2) return totalW;
+
+    if (sensitivity != RecitationSensitivity.strict) {
+      return math.max(2, (totalW * 0.60).round()).clamp(1, totalW);
+    }
 
     final (adaptiveRecall, _) = getAdaptiveThresholds(
       surah,
@@ -937,11 +941,11 @@ class CtcMatcher {
     switch (sensitivity) {
       case RecitationSensitivity.quickRecap:
         if (isShort) {
-          return (0.62, 0.58);
+          return (0.58, 0.55);
         } else if (isMedium) {
-          return (0.68, 0.62);
+          return (0.62, 0.58);
         } else {
-          return (0.74, 0.64);
+          return (0.66, 0.60);
         }
       case RecitationSensitivity.strict:
         if (isShort) {
@@ -953,11 +957,11 @@ class CtcMatcher {
         }
       case RecitationSensitivity.balanced:
         if (isShort) {
-          return (0.70, 0.65);
+          return (0.62, 0.58);
         } else if (isMedium) {
-          return (0.76, 0.68);
+          return (0.66, 0.60);
         } else {
-          return (0.82, 0.70);
+          return (0.70, 0.62);
         }
     }
   }
@@ -1262,20 +1266,10 @@ class CtcMatcher {
         if (w >= effectiveConsumed) break;
         final wLen = _wordPhonemeLen(data, w);
         final ratio = wordMatches[w] / wLen;
-        if (ratio >= 0.48) {
+        if (ratio >= 0.45) {
           matchedWordIndices0.add(w);
-        } else if (ratio < 0.42) {
-          bool hasLaterMatched = false;
-          for (int wNext = w + 1; wNext < data.words.length; wNext++) {
-            final wNextLen = _wordPhonemeLen(data, wNext);
-            if (wordMatches[wNext] / wNextLen >= 0.58) {
-              hasLaterMatched = true;
-              break;
-            }
-          }
-          if (hasLaterMatched) {
-            flaggedWordIndices0.add(w);
-          }
+        } else {
+          flaggedWordIndices0.add(w);
         }
       }
     }
@@ -1366,6 +1360,7 @@ class CtcMatcher {
         firstUnmatched - 1,
         firstUnmatched,
         firstUnmatched + 1,
+        if (wordCount <= 5) firstUnmatched + 2,
         maxMatched,
         maxMatched + 1,
       ]) {
@@ -1478,15 +1473,33 @@ class CtcMatcher {
 
       if (utteranceMatched.isEmpty) continue;
 
-      // Never allow a single isolated word hit to skip word 0, firstUnmatched, or startW itself.
+      // Reject a single isolated trailing word after a >=3-word gap within the same alignment
+      // (prevents 0..3 + random stumble + accidental last word from completing a long verse).
+      for (int idx = 0; idx + 1 < utteranceMatched.length; idx++) {
+        if (utteranceMatched[idx + 1] - utteranceMatched[idx] > 3 &&
+            (utteranceMatched.length - (idx + 1)) < 2) {
+          utteranceMatched.removeRange(idx + 1, utteranceMatched.length);
+          break;
+        }
+      }
+      if (utteranceMatched.isEmpty) continue;
+
+      // Never allow a single isolated word hit to skip word 0, firstUnmatched, or startW itself,
+      // except a clean high-confidence jump of <=2 words on a short/medium verse with no stumble prefix.
+      final matchedObsSpan = bestEndJ - bestObsStart;
       final skippedEntryWord = startW > 0 &&
           (startW > nextSequentialW || !utteranceMatched.contains(startW));
-      if (skippedEntryWord && utteranceMatched.length < 2) {
+      final bool allowCleanShortJump = wordCount <= 5 &&
+          startW <= nextSequentialW + 2 &&
+          utteranceMatched.contains(startW) &&
+          bestObsStart <= 8 &&
+          matchedObsSpan >= 6 &&
+          bestPer <= baseMaxPer * 0.5;
+      if (skippedEntryWord && utteranceMatched.length < 2 && !allowCleanShortJump) {
         continue;
       }
 
       // Guard single-word continuation hits against accidental short/noisy phoneme overlap.
-      final matchedObsSpan = bestEndJ - bestObsStart;
       if (startW > 0 && utteranceMatched.length == 1) {
         final onlyW = utteranceMatched.first;
         final onlyWLen = _wordPhonemeLen(data, onlyW);
@@ -1557,25 +1570,23 @@ class CtcMatcher {
       ...alreadyMatchedWords0,
       ...winningUtteranceMatched,
     };
-    final matchedIndices0 = combinedSet.toList()..sort();
-    if (matchedIndices0.isEmpty) return null;
+    if (combinedSet.isEmpty) return null;
 
-    final highestMatchedW = matchedIndices0.last;
+    final highestMatchedW = combinedSet.reduce(math.max);
     final flaggedIndices0 = <int>[];
-    // Strictly inspect words BEFORE highestMatchedW to prevent active-word red flicker.
+    // Strictly inspect words BEFORE highestMatchedW to prevent active-word red flicker,
+    // and eliminate dead zones so every word < highestMatchedW is either matched or flagged.
     for (int w = 0; w < highestMatchedW; w++) {
       if (combinedSet.contains(w)) continue;
-      if (w < winningStartW) {
-        // Word prior to continuation start was never matched -> flag as skipped/missed.
-        flaggedIndices0.add(w);
+      if (w >= winningStartW &&
+          (winningMatchedInWord[w] / _wordPhonemeLen(data, w)) >= 0.45) {
+        combinedSet.add(w);
       } else {
-        final wLen = _wordPhonemeLen(data, w);
-        if ((winningMatchedInWord[w] / wLen) < 0.40) {
-          flaggedIndices0.add(w);
-        }
+        flaggedIndices0.add(w);
       }
     }
 
+    final matchedIndices0 = combinedSet.toList()..sort();
     final partialTranscript =
         matchedIndices0.map((idx) => data.words[idx]).join(' ');
 
@@ -1701,6 +1712,73 @@ class CtcMatcher {
     );
   }
 
+  /// Returns true if [slice] is contained inside [ayahPhonemes] either verbatim or
+  /// via low-PER phonetic alignment (PER <= 0.22).
+  bool _isPhonemeSliceInsideAyah(String ayahPhonemes, String slice) {
+    if (slice.isEmpty || ayahPhonemes.isEmpty) return false;
+    if (ayahPhonemes.contains(slice)) return true;
+    final fit = alignSubstring(
+      ayahPhonemes,
+      0,
+      ayahPhonemes.length,
+      slice,
+      (o) => true,
+    );
+    return fit != null && fit.per <= 0.22;
+  }
+
+  /// Returns true if two consecutive ayahs share substantial contiguous phonetic overlap
+  /// (>= 55% of the shorter ayah aligns inside the longer ayah, i.e. PER <= 0.45).
+  bool _areSimilarConsecutiveAyahs(AyahRefData? expData, AyahRefData? nextData) {
+    if (expData == null || nextData == null) return false;
+    final p1 = expData.phonemes;
+    final p2 = nextData.phonemes;
+    if (p1.isEmpty || p2.isEmpty) return false;
+    final shorter = p1.length <= p2.length ? p1 : p2;
+    final longer = p1.length <= p2.length ? p2 : p1;
+    if (longer.contains(shorter)) return true;
+    final fit = alignSubstring(
+      longer,
+      0,
+      longer.length,
+      shorter,
+      (o) => true,
+    );
+    return fit != null && fit.per <= 0.45;
+  }
+
+  /// Returns true if [remainingTokens] merely echoes the trailing 1-2 words (e.g. Madd
+  /// sustain or trailing word repeat) of [surah]:[ayah], so flush should discard it.
+  bool isTrailingEchoOfAyah({
+    required int surah,
+    required int ayah,
+    required List<int> remainingTokens,
+  }) {
+    if (remainingTokens.isEmpty) return true;
+    final data = ayahsByKey['$surah:$ayah'];
+    if (data == null || data.phonemes.isEmpty) return false;
+    final remObs = tokensToPhonemes(remainingTokens);
+    if (remObs.isEmpty) return true;
+
+    final tailWordIdx = math.max(0, data.offsets.length - 2);
+    final tailStart =
+        tailWordIdx < data.offsets.length ? data.offsets[tailWordIdx] : 0;
+    final tailLen = data.phonemes.length - tailStart;
+    if (remObs.length > tailLen + 6) return false;
+
+    final fit = alignSubstring(
+      data.phonemes,
+      tailStart,
+      data.phonemes.length,
+      remObs,
+      data.isWordStart,
+    );
+    if (fit == null) return false;
+    final matchedSpan = math.max(1, fit.end - fit.start);
+    final weightedRatio = fit.cost / (kUnit * matchedSpan);
+    return fit.per <= 0.18 || weightedRatio <= 0.18;
+  }
+
   /// Detects if the tail of [obs] cleanly starts [nextAyah]'s opening words, returning the
   /// character/token index in [obs] where [nextAyah] begins, or null if not found.
   /// Prevents [expectedAyah] from borrowing [nextAyah]'s opening phonemes to pass prematurely.
@@ -1712,33 +1790,78 @@ class CtcMatcher {
   }) {
     final expData = ayahsByKey['$surah:$expectedAyah'];
     final nextData = ayahsByKey['$surah:$nextAyah'];
-    if (expData == null || nextData == null || obs.length < 10) return null;
+    if (expData == null || nextData == null || nextData.words.isEmpty || obs.length < 10) {
+      return null;
+    }
 
-    // Build nextAyah opening slice: prefer first 2 words (or 1st word if >= 6 phonemes)
-    final int openEnd;
-    if (nextData.offsets.length >= 3) {
-      openEnd = nextData.offsets[2];
-    } else if (nextData.offsets.length >= 2 && nextData.offsets[1] >= 6) {
-      openEnd = nextData.offsets[1];
-    } else {
+    final int word0End = nextData.offsets.length >= 2
+        ? nextData.offsets[1]
+        : nextData.phonemes.length;
+    final String word0Slice = nextData.phonemes.substring(
+      0,
+      math.min(word0End, nextData.phonemes.length),
+    );
+
+    // Start at word count k = 2 (or 1 if word 0 alone has >= 6 phonemes and is NOT inside expData).
+    // Expand k until the slice includes at least one distinctive word of nextAyah not in expData.
+    int k = (word0Slice.length >= 6 &&
+            !_isPhonemeSliceInsideAyah(expData.phonemes, word0Slice))
+        ? 1
+        : math.min(2, nextData.words.length);
+    String openingSlice = '';
+    int openEnd = nextData.phonemes.length;
+    bool allContainedInExp = false;
+
+    while (k <= nextData.words.length) {
+      final int endOfK = k < nextData.offsets.length
+          ? nextData.offsets[k]
+          : nextData.phonemes.length;
+      final String candidate = nextData.phonemes.substring(
+        0,
+        math.min(endOfK, nextData.phonemes.length),
+      );
+      if (!_isPhonemeSliceInsideAyah(expData.phonemes, candidate)) {
+        openingSlice = candidate;
+        openEnd = endOfK;
+        break;
+      }
+      k++;
+    }
+
+    if (openingSlice.isEmpty) {
+      // All words of nextAyah are contained in expData (e.g. 94:5->94:6, 101:1->101:2,
+      // or identical verses): do NOT cut unless obs is long enough to hold both verses back-to-back.
+      allContainedInExp = true;
+      final int minBothLen = (expData.phonemes.length * 0.85).floor() +
+          (nextData.phonemes.length * 0.5).floor();
+      if (obs.length < minBothLen) {
+        return null;
+      }
+      openingSlice = nextData.phonemes;
       openEnd = nextData.phonemes.length;
     }
-    final openingSlice = nextData.phonemes.substring(0, math.min(openEnd, nextData.phonemes.length));
+
     if (openingSlice.length < 5) return null;
 
-    // Also try 1-word opening slice if first word alone is long and distinctive (>= 6 phonemes),
-    // e.g. user stopped expectedAyah 1 word short and started Allahu / first word of next verse
+    // Also try 1-word opening slice only if first word alone is long (>= 6 phonemes)
+    // and NOT inside expData.phonemes.
     final slices = <String>[openingSlice];
-    if (nextData.offsets.length >= 2 && nextData.offsets[1] >= 6 && nextData.offsets[1] < openEnd) {
-      slices.add(nextData.phonemes.substring(0, nextData.offsets[1]));
+    if (!allContainedInExp &&
+        nextData.offsets.length >= 2 &&
+        nextData.offsets[1] >= 6 &&
+        nextData.offsets[1] < openEnd &&
+        !_isPhonemeSliceInsideAyah(expData.phonemes, word0Slice)) {
+      slices.add(word0Slice);
     }
 
-    final int minSearchStart = math.max(3, (obs.length * 0.25).floor());
+    final int minSearchStart = allContainedInExp
+        ? math.max(3, (expData.phonemes.length * 0.70).floor())
+        : math.max(3, (obs.length * 0.25).floor());
     if (minSearchStart >= obs.length - 4) return null;
 
     int? earliestCut;
     for (final slice in slices) {
-      if (expData.phonemes.endsWith(slice)) continue;
+      if (!allContainedInExp && expData.phonemes.endsWith(slice)) continue;
       final fit = alignSubstring(
         obs,
         minSearchStart,
@@ -1862,7 +1985,7 @@ class CtcMatcher {
         : candidateTokens;
     final bool expRequireLastWord = nextOpeningCut != null ? true : requireLastWord;
 
-    final expectedAlign = evaluateAyahMatch(
+    AlignmentResult expectedAlign = evaluateAyahMatch(
       surah,
       expectedAyah,
       expTokens,
@@ -1872,6 +1995,53 @@ class CtcMatcher {
       sensitivity: sensitivity,
       requireLastWord: expRequireLastWord,
     );
+
+    // Step 1 safety: if a cut truncated expTokens on similar consecutive verses,
+    // verify full candidateTokens so a cut never sabotages expectedAyah — unless
+    // nextAyah itself cleanly matches candidateTokens better than expectedAyah.
+    if ((expectedAlign.recall < effectiveExpRecall || expectedAlign.score < effectiveExpScore) &&
+        nextOpeningCut != null &&
+        expectedAyah + 1 <= maxAyah) {
+      final expData = ayahsByKey['$surah:$expectedAyah'];
+      final nextData = ayahsByKey['$surah:${expectedAyah + 1}'];
+      if (_areSimilarConsecutiveAyahs(expData, nextData)) {
+        final fullExpectedAlign = evaluateAyahMatch(
+          surah,
+          expectedAyah,
+          candidateTokens,
+          candidateText: candidateText,
+          recallThreshold: effectiveExpRecall,
+          scoreThreshold: effectiveExpScore,
+          sensitivity: sensitivity,
+          requireLastWord: requireLastWord,
+        );
+        if (fullExpectedAlign.recall >= effectiveExpRecall &&
+            fullExpectedAlign.score >= effectiveExpScore) {
+          final (nextRecall, nextScore) = getAdaptiveThresholds(
+            surah,
+            expectedAyah + 1,
+            sensitivity: sensitivity,
+          );
+          final nextSkipAlign = evaluateAyahMatch(
+            surah,
+            expectedAyah + 1,
+            candidateTokens,
+            candidateText: candidateText,
+            recallThreshold: recallThreshold ?? nextRecall,
+            scoreThreshold: scoreThreshold ?? nextScore,
+            sensitivity: sensitivity,
+            requireLastWord: requireLastWord,
+          );
+          final bool nextMatchedBetter =
+              nextSkipAlign.recall >= (recallThreshold ?? nextRecall) &&
+              nextSkipAlign.score >= (scoreThreshold ?? nextScore) &&
+              nextSkipAlign.score > fullExpectedAlign.score;
+          if (!nextMatchedBetter) {
+            expectedAlign = fullExpectedAlign;
+          }
+        }
+      }
+    }
 
     if (expectedAlign.recall >= effectiveExpRecall && expectedAlign.score >= effectiveExpScore) {
       final data = ayahsByKey['$surah:$expectedAyah'];
@@ -1919,25 +2089,53 @@ class CtcMatcher {
         );
 
         if (prevAlign.recall >= effectivePrevRecall && prevAlign.score >= effectivePrevScore) {
-          final data = ayahsByKey['$surah:$prevAyah'];
-          final wordsText = data != null ? data.words.join(' ') : candidateText;
-          return RecitationMatchResult(
-            surah: surah,
-            expectedAyah: expectedAyah,
-            detectedAyah: prevAyah,
-            confidence: prevAlign.score,
-            isSkip: false,
-            matchedTokens: candidateTokens.sublist(
-              0,
-              math.min(prevAlign.endIndex, candidateTokens.length),
-            ),
-            tokensConsumed: prevAlign.endIndex,
-            wordsConsumed: prevAlign.wordsConsumed,
-            decodedText: wordsText,
-            matchedWordIndices0: prevAlign.matchedWordIndices0,
-            flaggedWordIndices0: prevAlign.flaggedWordIndices0,
-            totalWords: prevAlign.totalWords,
-          );
+          // Guard against tail-only overlap with prevAyah (missing word 0) hijacking a clean
+          // forward transition into expectedAyah + 1 (e.g., 1:2 tail + 1:3 overlapping 1:1).
+          bool blockedByCleanNextAyah = false;
+          if (!prevAlign.matchedWordIndices0.contains(0) &&
+              expectedAyah + 1 <= maxAyah) {
+            final (nextRecall, nextScore) = getAdaptiveThresholds(
+              surah,
+              expectedAyah + 1,
+              sensitivity: sensitivity,
+            );
+            final nextAlign = evaluateAyahMatch(
+              surah,
+              expectedAyah + 1,
+              candidateTokens,
+              candidateText: candidateText,
+              recallThreshold: recallThreshold ?? nextRecall,
+              scoreThreshold: scoreThreshold ?? nextScore,
+              sensitivity: sensitivity,
+              requireLastWord: requireLastWord,
+            );
+            if (nextAlign.recall >= (recallThreshold ?? nextRecall) &&
+                nextAlign.score >= (scoreThreshold ?? nextScore) &&
+                nextAlign.score >= prevAlign.score) {
+              blockedByCleanNextAyah = true;
+            }
+          }
+          if (!blockedByCleanNextAyah) {
+            final data = ayahsByKey['$surah:$prevAyah'];
+            final wordsText = data != null ? data.words.join(' ') : candidateText;
+            return RecitationMatchResult(
+              surah: surah,
+              expectedAyah: expectedAyah,
+              detectedAyah: prevAyah,
+              confidence: prevAlign.score,
+              isSkip: false,
+              matchedTokens: candidateTokens.sublist(
+                0,
+                math.min(prevAlign.endIndex, candidateTokens.length),
+              ),
+              tokensConsumed: prevAlign.endIndex,
+              wordsConsumed: prevAlign.wordsConsumed,
+              decodedText: wordsText,
+              matchedWordIndices0: prevAlign.matchedWordIndices0,
+              flaggedWordIndices0: prevAlign.flaggedWordIndices0,
+              totalWords: prevAlign.totalWords,
+            );
+          }
         }
       }
     }
@@ -1965,6 +2163,59 @@ class CtcMatcher {
       );
 
       if (skipAlign.recall >= effectiveSkipRecall && skipAlign.score >= effectiveSkipScore) {
+        if (nextAyah == expectedAyah + 1 && nextOpeningCut == null) {
+          final expData = ayahsByKey['$surah:$expectedAyah'];
+          final nextData = ayahsByKey['$surah:$nextAyah'];
+          final obsLen = candidateTokens.length;
+          final combinedMinObsLen = ((expData?.phonemes.length ?? 20) * 0.85 +
+                  (nextData?.phonemes.length ?? 20) * 0.55)
+              .floor();
+
+          final expAlignFull = evaluateAyahMatch(
+            surah,
+            expectedAyah,
+            candidateTokens,
+            candidateText: candidateText,
+            recallThreshold: 0.45,
+            scoreThreshold: 0.45,
+            sensitivity: sensitivity,
+            requireLastWord: false,
+          );
+
+          final bool fitsExpectedNearlyAsWell =
+              expAlignFull.score >= skipAlign.score - 0.14 &&
+              obsLen < combinedMinObsLen;
+          final bool similarConsecutive =
+              _areSimilarConsecutiveAyahs(expData, nextData);
+          final bool similarAyahsUnprovenSkip = similarConsecutive &&
+              obsLen < combinedMinObsLen &&
+              skipAlign.score < expAlignFull.score + 0.18;
+
+          if (fitsExpectedNearlyAsWell || similarAyahsUnprovenSkip) {
+            if (expAlignFull.recall >= 0.50 && expAlignFull.score >= 0.50) {
+              final wordsText = expData != null ? expData.words.join(' ') : candidateText;
+              return RecitationMatchResult(
+                surah: surah,
+                expectedAyah: expectedAyah,
+                detectedAyah: expectedAyah,
+                confidence: expAlignFull.score,
+                isSkip: false,
+                matchedTokens: candidateTokens.sublist(
+                  0,
+                  math.min(expAlignFull.endIndex, candidateTokens.length),
+                ),
+                tokensConsumed: expAlignFull.endIndex,
+                wordsConsumed: expAlignFull.wordsConsumed,
+                decodedText: wordsText,
+                matchedWordIndices0: expAlignFull.matchedWordIndices0,
+                flaggedWordIndices0: expAlignFull.flaggedWordIndices0,
+                totalWords: expAlignFull.totalWords,
+              );
+            }
+            continue;
+          }
+        }
+
         final data = ayahsByKey['$surah:$nextAyah'];
         final wordsText = data != null ? data.words.join(' ') : candidateText;
         return RecitationMatchResult(

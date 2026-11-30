@@ -2709,6 +2709,7 @@ class MushafLine extends StatelessWidget {
   final bool Function(String verseKey, int wordPosition)? isWordHidden;
   final bool Function(String verseKey, int wordPosition)? isWordHighlighted;
   final bool Function(String verseKey, int wordPosition)? isWordMistake;
+  final bool Function(String verseKey, int wordPosition)? isWordHinted;
   final bool Function(String verseKey, int wordPosition)? isWordDimmed;
   final bool isPeekActive;
 
@@ -2740,6 +2741,7 @@ class MushafLine extends StatelessWidget {
     this.isWordHidden,
     this.isWordHighlighted,
     this.isWordMistake,
+    this.isWordHinted,
     this.isWordDimmed,
     this.isPeekActive = false,
     this.enableVerseTap = false,
@@ -2806,7 +2808,9 @@ class MushafLine extends StatelessWidget {
           !isEndWord;
       final isWeak = (weakVerseKeys?.contains(word.verseKey) ?? false) && !isWordHiddenBool;
       final isMistakeWord = (isWordMistake != null && isWordMistake!(word.verseKey, word.position)) && !isWordHiddenBool;
-      final isHinted = (hintedVerseKeys?.contains(word.verseKey) ?? false) && !isWordHiddenBool && word.position == 1;
+      final isHinted = ((isWordHinted != null && isWordHinted!(word.verseKey, word.position)) ||
+              ((hintedVerseKeys?.contains(word.verseKey) ?? false) && word.position == 1)) &&
+          !isWordHiddenBool;
       final isHighlighted = (isWordHighlighted != null
               ? isWordHighlighted!(word.verseKey, word.position)
               : ((highlightedVerseKeys?.contains(word.verseKey) ?? false) || highlightedVerseKey == word.verseKey)) &&
@@ -2816,7 +2820,7 @@ class MushafLine extends StatelessWidget {
       final highlightColor = (isMistakeWord || isWeak)
           ? Theme.of(context).colorScheme.error.withValues(alpha: isDarkMode ? 0.34 : 0.20)
           : (isHinted
-              ? Theme.of(context).colorScheme.primaryContainer.withValues(alpha: isDarkMode ? 0.45 : 0.35)
+              ? context.appColors.mushafGoldSoft
               : (isHighlighted
                   ? Theme.of(context).colorScheme.primary.withValues(alpha: isDarkMode ? 0.24 : 0.14)
                   : null));
