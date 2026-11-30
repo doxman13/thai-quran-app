@@ -658,13 +658,6 @@ class _TadabburCommunityScreenState extends State<TadabburCommunityScreen> {
 
   Future<void> _handleShareNote(TadabburNote note, bool isThai) async {
     final sName = surahDisplayName(note.surahId, isThai: isThai);
-    final author = note.isQuranReflect
-        ? ((note.userEmail ?? '').trim().isNotEmpty
-            ? note.userEmail!.trim()
-            : 'QuranReflect')
-        : (note.isAnonymous
-            ? (isThai ? 'ผู้ไม่ประสงค์ออกนาม' : 'Anonymous')
-            : (note.userEmail?.split('@').first ?? 'Thai Quran'));
     final verseObj = widget.repository.getVerse(note.surahId, note.verseId);
     final translationText = resolveVerseTranslationText(
       context: context,
@@ -679,9 +672,18 @@ class _TadabburCommunityScreenState extends State<TadabburCommunityScreen> {
       surahName: sName,
       translationText: translationText,
       reflectionText: note.noteText,
-      reflectionAuthor: author,
-      shareUrlOverride:
-          'https://quran-th.com/tadabbur/community?surah=${note.surahId}&ayah=${note.verseId}',
+      reflectionAuthor: resolveShareReflectionAuthor(
+        reflectionAuthor: note.userEmail,
+        isQuranReflect: note.isQuranReflect,
+        isThai: isThai,
+      ),
+      isQuranReflect: note.isQuranReflect,
+      shareUrlOverride: buildTadabburShareUrl(
+        surahId: note.surahId,
+        verseId: note.verseId,
+        isPublic: true,
+        noteId: note.id,
+      ),
       repository: widget.repository,
       isThai: isThai,
     );
@@ -1726,14 +1728,7 @@ class _CommunityNoteCardState extends State<_CommunityNoteCard> {
     final isGuestAuthor = !note.isQuranReflect && note.userId.startsWith('guest-');
     final canDelete = isAuthor || isGuestAuthor;
 
-    final authorName = note.isQuranReflect
-        ? ((note.userEmail ?? '').trim().isNotEmpty
-            ? note.userEmail!.trim()
-            : 'QuranReflect')
-        : (note.isAnonymous
-            ? (isThai ? 'ผู้ไม่ประสงค์ออกนาม' : 'Anonymous')
-            : (note.userEmail?.split('@').first ??
-                (isThai ? 'ผู้ใคร่ครวญอัลกุรอาน' : 'Quran Reader')));
+    final authorName = resolveTadabburDisplayAuthor(note, isThai: isThai);
     final sourceLabel = note.isQuranReflect
         ? 'QuranReflect'
         : (isThai ? 'ชุมชน' : 'Community');

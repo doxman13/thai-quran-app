@@ -23,6 +23,7 @@ import '../providers/settings_provider.dart';
 import '../providers/stats_provider.dart';
 import '../providers/translation_manager_provider.dart';
 import '../providers/thai_text_protection_provider.dart';
+import '../services/footnote_service.dart';
 import '../models/verse.dart';
 import '../theme/app_theme.dart';
 import '../shared/shared.dart';
@@ -4569,14 +4570,35 @@ class _TranslationVerseRowState extends State<_TranslationVerseRow> {
                             : widget.verse.shortTafsir,
                         _ => widget.verse.shortTafsir,
                       };
+                      final shortTafsirSource = switch (effectiveLang) {
+                        'ms' => widget.verse.shortTafsirSourceId ??
+                            widget.verse.shortTafsirSourceEn ??
+                            widget.verse.shortTafsirSource,
+                        'en' => widget.verse.shortTafsirSourceEn ??
+                            widget.verse.shortTafsirSource,
+                        _ => widget.verse.shortTafsirSource,
+                      };
+                      final footnoteEntry = FootnoteService().getEntry(
+                        widget.verseKey,
+                        widget.settings.primaryTranslationId,
+                      );
+                      final translationLabel = resolveTranslationShareLabel(
+                        widget.settings.primaryTranslationId,
+                        transManager: transManager,
+                      );
                       VerseShareSheet.show(
                         context,
                         surahId: widget.verse.surahId,
                         verseId: widget.verse.id,
                         surahName: sName,
                         arabicText: widget.verse.arabic,
-                        translationText: translation,
+                        translationText: rawTranslation,
+                        translationId: widget.settings.primaryTranslationId,
+                        translationLabel: translationLabel,
                         shortTafsir: shortTafsir,
+                        shortTafsirSource: shortTafsirSource,
+                        footnotes: footnoteEntry?.footnotes,
+                        annotatedTranslationText: footnoteEntry?.annotated,
                         repository: widget.quranRepository,
                         isThai: isThai,
                       );
@@ -4933,14 +4955,51 @@ class _MushafVerseDetailSheetState extends State<_MushafVerseDetailSheet> {
                     tooltip: isThai ? 'แชร์' : 'Share',
                     icon: Icon(Icons.share_outlined, color: colors.primary),
                     onPressed: () {
+                      final transManager =
+                          context.read<TranslationManagerProvider>();
+                      final verse = widget.quranRepository.getVerse(
+                        widget.surahId,
+                        widget.verseId,
+                      );
+                      final effectiveLang = resolveEffectiveTranslationLanguage(
+                        context,
+                        settings: settings,
+                        transManager: transManager,
+                        translationId: settings.primaryTranslationId,
+                      );
+                      final shortTafsirSource = verse == null
+                          ? null
+                          : switch (effectiveLang) {
+                              'ms' => verse.shortTafsirSourceId ??
+                                  verse.shortTafsirSourceEn ??
+                                  verse.shortTafsirSource,
+                              'en' => verse.shortTafsirSourceEn ??
+                                  verse.shortTafsirSource,
+                              _ => verse.shortTafsirSource,
+                            };
+                      final footnoteEntry = FootnoteService().getEntry(
+                        widget.verseKey,
+                        settings.primaryTranslationId,
+                      );
+                      final translationLabel = resolveTranslationShareLabel(
+                        settings.primaryTranslationId,
+                        transManager: transManager,
+                      );
                       VerseShareSheet.show(
                         context,
                         surahId: widget.surahId,
                         verseId: widget.verseId,
                         surahName: surahName,
                         arabicText: _arabicText,
-                        translationText: widget.translationText,
+                        translationText: stripInvisibleShareChars(
+                          widget.translationText,
+                        ),
+                        translationId: settings.primaryTranslationId,
+                        translationLabel: translationLabel,
                         shortTafsir: widget.shortTafsir,
+                        shortTafsirSource: shortTafsirSource,
+                        footnotes: footnoteEntry?.footnotes,
+                        annotatedTranslationText: footnoteEntry?.annotated,
                         repository: widget.quranRepository,
                         isThai: isThai,
                       );

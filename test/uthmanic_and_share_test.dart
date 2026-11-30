@@ -26,8 +26,10 @@ import 'package:thai_quran_app/screens/notes_screen.dart';
 import 'package:thai_quran_app/screens/tadabbur_community_screen.dart';
 import 'package:thai_quran_app/screens/tadabbur_private_screen.dart';
 import 'package:thai_quran_app/services/footnote_service.dart';
+import 'package:thai_quran_app/shared/quran_contract.dart';
 import 'package:thai_quran_app/shared/quran_translation_helper.dart';
 import 'package:thai_quran_app/shared/share_formatter.dart';
+import 'package:thai_quran_app/theme/app_theme.dart';
 import 'package:thai_quran_app/widgets/tadabbur_panel.dart';
 import 'package:thai_quran_app/widgets/verse_card.dart';
 import 'package:thai_quran_app/widgets/verse_share_sheet.dart';
@@ -491,10 +493,14 @@ void main() {
             await tester.pumpAndSettle();
           }
 
-          // Aspect ratio selector switches across 1:1, แนวนอน (Landscape), and แนวตั้ง (Portrait)
+          // Aspect ratio selector switches across 1:1, สตอรี่ (9:16), แนวนอน (Landscape), and แนวตั้ง (Portrait)
           await tapChip(find.text('1:1'));
           expect(tester.getSize(cardFinder).width, 480.0);
           expect(tester.getSize(cardFinder).height, greaterThanOrEqualTo(480.0));
+
+          await tapChip(find.text('สตอรี่'));
+          expect(tester.getSize(cardFinder).width, 390.0);
+          expect(tester.getSize(cardFinder).height, greaterThanOrEqualTo(693.0));
 
           await tapChip(find.text('แนวนอน'));
           expect(tester.getSize(cardFinder).width, 640.0);
@@ -545,7 +551,10 @@ void main() {
           // Toggle WBW, Short Tafsir, All Footnotes ON
           await tapChip(find.text('คำต่อคำ (WBW)'));
           expect(
-            find.descendant(of: cardFinder, matching: find.text('อัลลอฮฺ')),
+            find.descendant(
+              of: cardFinder,
+              matching: _findNormalizedText('อัลลอฮฺ'),
+            ),
             findsOneWidget,
           );
 
@@ -555,7 +564,10 @@ void main() {
           final tafsirDecoration =
               tester.widget<Container>(tafsirCardFinder).decoration as BoxDecoration?;
           expect(tafsirDecoration?.border, isNull);
-          expect(tafsirDecoration?.borderRadius, BorderRadius.circular(14));
+          expect(
+            tafsirDecoration?.borderRadius,
+            BorderRadius.circular(AppTheme.radius),
+          );
           expect(
             find.descendant(
               of: cardFinder,
@@ -610,8 +622,9 @@ void main() {
           await tapChip(find.text('มรกต'));
           expect(cardColor(), const Color(0xFFFDFBF7));
 
-          // 4-button action bar includes Copy Text, Copy Image, Save Image, and Share
+          // 5-button action bar includes Copy Text, Copy Link, Copy Image, Save Image, and Share
           expect(find.text('คัดลอกข้อความ'), findsOneWidget);
+          expect(find.text('คัดลอกลิงก์'), findsOneWidget);
           expect(find.text('คัดลอกรูป'), findsOneWidget);
           expect(find.text('บันทึกภาพ'), findsOneWidget);
           expect(find.text('แชร์'), findsOneWidget);
@@ -622,7 +635,15 @@ void main() {
           expect(copiedText, isNotNull);
           expect(copiedText, contains('อัลบะเกาะเราะฮฺ (2:255)'));
           expect(copiedText, contains('https://quran-th.com/surah/2#v-255'));
+          expect(copiedText, isNot(contains('\u2060')));
+          expect(copiedText, isNot(contains('\u200B')));
           expect(find.text('คัดลอกข้อความแล้ว'), findsOneWidget);
+
+          // Copy link button copies URL and displays feedback
+          await tester.tap(find.text('คัดลอกลิงก์'));
+          await tester.pump();
+          expect(copiedText, 'https://quran-th.com/surah/2#v-255');
+          expect(find.text('คัดลอกลิงก์แล้ว'), findsOneWidget);
         } finally {
           FlutterError.onError = previousOnError;
         }
@@ -831,7 +852,7 @@ void main() {
     );
 
     testWidgets(
-      'Tadabbur Reflection Share mode shows reflection + author toggles and hides cleanly on 360x640',
+      'Tadabbur Reflection Share mode removes Author toggle, shows unified internal author, and hides reflection cleanly on 360x640',
       (tester) async {
         final overflowErrors = <FlutterErrorDetails>[];
         final previousOnError = FlutterError.onError;
@@ -884,30 +905,24 @@ void main() {
 
           final cardFinder = find.byKey(const ValueKey('verse_share_card'));
           expect(find.text('แชร์ข้อคิดตะดับบุร'), findsOneWidget);
-          expect(
-            find.descendant(
-              of: cardFinder,
-              matching: find.text('ข้อคิดตะดับบุร • Tadabbur'),
-            ),
-            findsOneWidget,
-          );
-          expect(
-            find.descendant(
-              of: cardFinder,
-              matching: find.text('— Ahmad'),
-            ),
-            findsOneWidget,
-          );
+          // Author toggle pill is removed completely
+          expect(find.text('ผู้เขียน'), findsNothing);
+          expect(find.text('Author'), findsNothing);
 
-          // Toggle Author OFF -> hidden from card
-          await tester.tap(find.text('ผู้เขียน'));
-          await tester.pumpAndSettle();
           expect(
             find.descendant(
               of: cardFinder,
-              matching: find.text('— Ahmad'),
+              matching: _findNormalizedText('ข้อคิดตะดับบุร • Tadabbur'),
             ),
-            findsNothing,
+            findsOneWidget,
+          );
+          // Internal Supabase notes consistently render localized reader label
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: _findNormalizedText('— ผู้อ่านอัลกุรอาน'),
+            ),
+            findsOneWidget,
           );
 
           // Toggle Reflection OFF -> reflection box hidden from card
@@ -916,7 +931,7 @@ void main() {
           expect(
             find.descendant(
               of: cardFinder,
-              matching: find.text('ข้อคิดตะดับบุร • Tadabbur'),
+              matching: _findNormalizedText('ข้อคิดตะดับบุร • Tadabbur'),
             ),
             findsNothing,
           );
@@ -929,7 +944,7 @@ void main() {
     );
 
     testWidgets(
-      'Long Tadabbur text preserves exact Portrait (420x525), 1:1 (480x480), and Landscape (640x360) dimensions with zero overflow',
+      'Long multi-paragraph Tadabbur preserves exact fixed aspect ratios across Portrait, 1:1, Story 9:16, and Landscape with multi-slide carousel, continuation header, and zero overflow',
       (tester) async {
         final overflowErrors = <FlutterErrorDetails>[];
         final previousOnError = FlutterError.onError;
@@ -948,13 +963,12 @@ void main() {
           }
         };
 
-        const longReflection =
-            'การใคร่ครวญอายะฮฺนี้สอนให้หัวใจของเรามั่นคงแม้ในวันที่ทุกอย่างดูเหมือนยากลำบาก '
-            'เพราะพระองค์ไม่เคยทอดทิ้งบ่าวที่หันกลับมาขอความช่วยเหลือจากพระองค์ด้วยความบริสุทธิ์ใจ '
-            'ความอดทนไม่ใช่เพียงการนิ่งเฉย แต่คือการก้าวเดินต่อไปด้วยความหวังและความไว้วางใจในพระผู้เป็นเจ้า '
-            'ทุกบททดสอบล้วนซ่อนความเมตตาและปัญญาอันลึกซึ้งที่รอให้เราเรียนรู้และเติบโตขึ้น '
-            'เมื่อเราวางใจในอัลลอฮฺอย่างแท้จริง ความสงบจะเกิดขึ้นภายในใจก่อนที่สถานการณ์ภายนอกจะเปลี่ยนไปเสียอีก '
-            'จงอย่าสิ้นหวังในความเมตตาของพระองค์ และจงขอบคุณในทุกๆ ความโปรดปรานที่เราได้รับในแต่ละวัน';
+        final multiParagraphReflection = List.generate(
+          8,
+          (i) =>
+              'ย่อหน้าที่ ${i + 1}: การใคร่ครวญอายะฮฺนี้สอนให้หัวใจของเรามั่นคงแม้ในวันที่ทุกอย่างดูเหมือนยากลำบาก '
+              'เพราะอัลลอฮฺไม่เคยทอดทิ้งบ่าวที่หันกลับมาขอความช่วยเหลือจากพระองค์ด้วยความบริสุทธิ์ใจ',
+        ).join('\n\n');
 
         try {
           await tester.pumpWidget(
@@ -965,16 +979,17 @@ void main() {
                   onPressed: () {
                     VerseShareSheet.show(
                       ctx,
-                      surahId: '94',
-                      verseId: '6',
-                      surahName: 'อัชชัรหฺ',
-                      arabicText: 'إِنَّ مَعَ ٱلۡعُسۡرِ يُسۡرًا',
+                      surahId: '40',
+                      verseId: '49',
+                      surahName: 'ฆอฟิร',
+                      arabicText:
+                          'وَقَالَ ٱلَّذِينَ فِي ٱلنَّارِ لِخَزَنَةِ جَهَنَّمَ ٱدۡعُواْ رَبَّكُمۡ يُخَفِّفۡ عَنَّا يَوۡمٗا مِّنَ ٱلۡعَذَابِ',
                       translationText:
-                          'แท้จริงพร้อมกับความยากลำบากนั้นย่อมมีความง่ายดายอยู่เสมอ',
-                      reflectionText: longReflection,
+                          'และบรรดาผู้ที่อยู่ในไฟนรกจะกล่าวแก่บรรดาผู้เฝ้านรกญะฮันนัมว่า จงวิงวอนต่อพระเจ้าของพวกท่านเถิดเพื่อพระองค์จะได้ทรงผ่อนปรนการลงโทษแก่พวกเราสักวันหนึ่ง',
+                      reflectionText: multiParagraphReflection,
                       reflectionAuthor: 'Long Reflection Author',
                       shareUrlOverride:
-                          'https://quran-th.com/tadabbur/community?surah=94&ayah=6',
+                          'https://quran-th.com/tadabbur/community?surah=40&ayah=49',
                       isThai: true,
                     );
                   },
@@ -989,6 +1004,70 @@ void main() {
 
           final cardFinder = find.byKey(const ValueKey('verse_share_card'));
           expect(tester.getSize(cardFinder), const Size(420.0, 525.0));
+          expect(
+            find.byKey(const ValueKey('share_multi_slide_banner')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('share_carousel_nav')),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.textContaining('quran-th.com  ·  1 /'),
+            ),
+            findsOneWidget,
+          );
+
+          // Navigate to slide 2 -> verify footer counter, then find continuation header on slide 2 or 3
+          final nextBtn = find.byKey(const ValueKey('share_slide_next'));
+          await tester.ensureVisible(nextBtn);
+          await tester.pumpAndSettle();
+          await tester.tap(nextBtn);
+          await tester.pumpAndSettle();
+          expect(tester.getSize(cardFinder), const Size(420.0, 525.0));
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.textContaining('quran-th.com  ·  2 /'),
+            ),
+            findsOneWidget,
+          );
+          final contFinder = find.descendant(
+            of: cardFinder,
+            matching: _findNormalizedText(
+              'ข้อคิดตะดับบุร (ต่อ) — ผู้อ่านอัลกุรอาน',
+            ),
+          );
+          if (contFinder.evaluate().isEmpty) {
+            await tester.ensureVisible(nextBtn);
+            await tester.pumpAndSettle();
+            await tester.tap(nextBtn);
+            await tester.pumpAndSettle();
+          }
+          expect(contFinder, findsOneWidget);
+
+          final prevBtn = find.byKey(const ValueKey('share_slide_prev'));
+          while (find
+              .descendant(
+                of: cardFinder,
+                matching: find.textContaining('quran-th.com  ·  1 /'),
+              )
+              .evaluate()
+              .isEmpty) {
+            await tester.ensureVisible(prevBtn);
+            await tester.pumpAndSettle();
+            await tester.tap(prevBtn);
+            await tester.pumpAndSettle();
+          }
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.textContaining('quran-th.com  ·  1 /'),
+            ),
+            findsOneWidget,
+          );
 
           Future<void> tapRatio(String label) async {
             final target = find.text(label);
@@ -1001,8 +1080,20 @@ void main() {
           await tapRatio('1:1');
           expect(tester.getSize(cardFinder), const Size(480.0, 480.0));
 
+          await tapRatio('สตอรี่');
+          expect(tester.getSize(cardFinder), const Size(390.0, 693.0));
+
           await tapRatio('แนวนอน');
           expect(tester.getSize(cardFinder), const Size(640.0, 360.0));
+
+          // Landscape 16:9 uses single-column layout (never 2-column Row inside body)
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.byType(PageView),
+            ),
+            findsNothing,
+          );
 
           await tapRatio('แนวตั้ง');
           expect(tester.getSize(cardFinder), const Size(420.0, 525.0));
@@ -1013,6 +1104,462 @@ void main() {
         expect(overflowErrors, isEmpty);
       },
     );
+
+    testWidgets(
+      'Font scale changes monotonically increase text size on multi-content card across 90%–150% without width shrinking',
+      (tester) async {
+        final previousOnError = FlutterError.onError;
+        FlutterError.onError = (details) {
+          if (details.exceptionAsString().contains('allowRuntimeFetching')) {
+            return;
+          }
+          previousOnError?.call(details);
+        };
+
+        try {
+          await tester.pumpWidget(
+            buildSheetHost(
+              languageCode: 'th',
+              triggerBuilder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    VerseShareSheet.show(
+                      ctx,
+                      surahId: '2',
+                      verseId: '255',
+                      surahName: 'อัลบะเกาะเราะฮฺ',
+                      arabicText: 'ٱللَّهُ لَا إِلَٰهَ إِلَّا هُوَ',
+                      translationText: 'อัลลอฮฺนั้น ไม่มีผู้ใดนอกจากพระองค์',
+                      shortTafsir: 'คำอธิบายตัฟซีรฉบับย่อ',
+                      isThai: true,
+                    );
+                  },
+                  child: const Text('Open Scale Test'),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.tap(find.text('Open Scale Test'));
+          await tester.pumpAndSettle();
+
+          final cardFinder = find.byKey(const ValueKey('verse_share_card'));
+          await tester.ensureVisible(find.text('ตัฟซีรสั้น'));
+          await tester.tap(find.text('ตัฟซีรสั้น'));
+          await tester.pumpAndSettle();
+
+          double currentArabicFontSize() {
+            final t = tester.widget<Text>(
+              find.descendant(
+                of: cardFinder,
+                matching: find.textContaining('ٱللَّهُ'),
+              ).first,
+            );
+            return t.style!.fontSize!;
+          }
+
+          double currentTranslationFontSize() {
+            final t = tester.widget<Text>(
+              find.descendant(
+                of: cardFinder,
+                matching: find.textContaining('ไม่มีผู้ใดนอกจากพระองค์'),
+              ).first,
+            );
+            return t.style!.fontSize!;
+          }
+
+          // Step down to 90%
+          for (var i = 0; i < 2; i++) {
+            await tester.ensureVisible(
+              find.byKey(const ValueKey('share_font_decrease')),
+            );
+            await tester.tap(find.byKey(const ValueKey('share_font_decrease')));
+            await tester.pumpAndSettle();
+          }
+          expect(find.text('90%'), findsOneWidget);
+
+          final sizes = <double>[];
+          final trSizes = <double>[];
+          sizes.add(currentArabicFontSize());
+          trSizes.add(currentTranslationFontSize());
+
+          // Step up 90% -> 95% -> 100% -> 105% -> 110%
+          for (final expectedLabel in ['95%', '100%', '105%', '110%']) {
+            await tester.ensureVisible(
+              find.byKey(const ValueKey('share_font_increase')),
+            );
+            await tester.tap(find.byKey(const ValueKey('share_font_increase')));
+            await tester.pumpAndSettle();
+            expect(find.text(expectedLabel), findsOneWidget);
+            expect(tester.getSize(cardFinder).width, 420.0);
+            sizes.add(currentArabicFontSize());
+            trSizes.add(currentTranslationFontSize());
+          }
+
+          for (var i = 1; i < sizes.length; i++) {
+            expect(sizes[i], greaterThan(sizes[i - 1]));
+            expect(trSizes[i], greaterThan(trSizes[i - 1]));
+          }
+        } finally {
+          FlutterError.onError = previousOnError;
+        }
+      },
+    );
+
+    testWidgets(
+      'Very long verse (>= 1200 chars) splits into fixed-ratio carousel slides without overflow and updates slide count with font size',
+      (tester) async {
+        final overflowErrors = <FlutterErrorDetails>[];
+        final previousOnError = FlutterError.onError;
+        tester.view.physicalSize = const Size(360, 640);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        FlutterError.onError = (details) {
+          if (details.exceptionAsString().contains('RenderFlex overflowed')) {
+            overflowErrors.add(details);
+          } else {
+            previousOnError?.call(details);
+          }
+        };
+
+        final veryLongTranslation = List.filled(
+          30,
+          'โอ้บรรดาผู้ศรัทธาเอ๋ย เมื่อพวกเจ้ากู้ยืมหนี้สินต่อกันตามกำหนดเวลาที่แน่นอน จงบันทึกมันไว้ให้เรียบร้อย ',
+        ).join();
+
+        const mediaShareChannel = MethodChannel(
+          'com.thaiquran.app/media_share',
+        );
+        final mediaCalls = <MethodCall>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(mediaShareChannel, (call) async {
+          mediaCalls.add(call);
+          return true;
+        });
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(mediaShareChannel, null);
+        });
+
+        try {
+          await tester.pumpWidget(
+            buildSheetHost(
+              languageCode: 'th',
+              triggerBuilder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    VerseShareSheet.show(
+                      ctx,
+                      surahId: '2',
+                      verseId: '282',
+                      surahName: 'อัลบะเกาะเราะฮฺ',
+                      arabicText: 'يَٰٓأَيُّهَا ٱلَّذِينَ ءَامَنُوٓاْ إِذَا تَدَايَنتُم بِدَيۡنٍ إِلَىٰٓ أَجَلٖ مُّسَمّٗى فَٱكۡتُبُوهُ',
+                      translationText: veryLongTranslation,
+                      isThai: true,
+                    );
+                  },
+                  child: const Text('Open Long Verse'),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.tap(find.text('Open Long Verse'));
+          await tester.pumpAndSettle();
+
+          expect(
+            find.byKey(const ValueKey('share_multi_slide_banner')),
+            findsOneWidget,
+          );
+          final cardFinder = find.byKey(const ValueKey('verse_share_card'));
+          // Exact fixed 4:5 Portrait dimensions
+          expect(tester.getSize(cardFinder), const Size(420.0, 525.0));
+
+          // Share CTA adapts to multi-slide count
+          expect(find.textContaining('แชร์ทั้งหมด ('), findsOneWidget);
+
+          // Copy image copies slide 1/N
+          await tester.tap(find.text('คัดลอกรูป'));
+          await tester.pump();
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 150)),
+          );
+          await tester.pump();
+          expect(mediaCalls.any((c) => c.method == 'copyImage'), isTrue);
+          final copyArgs = mediaCalls
+              .firstWhere((c) => c.method == 'copyImage')
+              .arguments as Map;
+          expect(copyArgs['fileName'], contains('_1of'));
+          expect(find.textContaining('คัดลอกรูปสไลด์ 1/'), findsOneWidget);
+
+          // Save image saves all slides sequentially
+          await tester.tap(find.text('บันทึกภาพ'));
+          for (var i = 0; i < 16; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 40)),
+            );
+          }
+          await tester.pump();
+          final saveCalls =
+              mediaCalls.where((c) => c.method == 'saveImage').toList();
+          expect(saveCalls.length, greaterThan(1));
+          expect(
+            (saveCalls.first.arguments as Map)['fileName'],
+            contains('_1of'),
+          );
+
+          // Increasing font scale increases slide count naturally without squeezing width
+          final initialSaveCount = saveCalls.length;
+          for (var i = 0; i < 6; i++) {
+            final incBtn = find.byKey(const ValueKey('share_font_increase'));
+            await tester.ensureVisible(incBtn);
+            await tester.tap(incBtn);
+            await tester.pumpAndSettle();
+          }
+          expect(find.text('130%'), findsOneWidget);
+          expect(tester.getSize(cardFinder), const Size(420.0, 525.0));
+          expect(
+            find.textContaining('แบ่งเป็น '),
+            findsOneWidget,
+          );
+          expect(initialSaveCount, greaterThan(1));
+        } finally {
+          FlutterError.onError = previousOnError;
+        }
+        expect(overflowErrors, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'QuranReflect attribution renders "<Name> · QuranReflect", English internal notes render "Quran Reader", and blank card guard blocks disabling last section',
+      (tester) async {
+        final previousOnError = FlutterError.onError;
+        FlutterError.onError = (details) {
+          if (details.exceptionAsString().contains('allowRuntimeFetching')) {
+            return;
+          }
+          previousOnError?.call(details);
+        };
+
+        try {
+          // 1. QuranReflect attribution
+          await tester.pumpWidget(
+            buildSheetHost(
+              languageCode: 'en',
+              triggerBuilder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    VerseShareSheet.show(
+                      ctx,
+                      surahId: '1',
+                      verseId: '1',
+                      surahName: 'Al-Fatihah',
+                      arabicText: 'بِسۡمِ ٱللَّهِ',
+                      translationText: 'Loading translation...',
+                      reflectionText: 'Always begin with Allah.',
+                      reflectionAuthor: 'Dr. Omar',
+                      isQuranReflect: true,
+                      isThai: false,
+                    );
+                  },
+                  child: const Text('Open QR Share'),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.tap(find.text('Open QR Share'));
+          await tester.pumpAndSettle();
+
+          final cardFinder = find.byKey(const ValueKey('verse_share_card'));
+          // 'Loading translation...' is never rendered on card
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.textContaining('Loading translation...'),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.text('— Dr. Omar · QuranReflect'),
+            ),
+            findsOneWidget,
+          );
+
+          // Blank card guard: turn Arabic OFF -> only Reflection remains ON
+          await tester.tap(find.text('Arabic'));
+          await tester.pumpAndSettle();
+          // Attempting to turn Reflection OFF (last active pill) keeps it ON & shows toast
+          await tester.tap(find.text('Reflection'));
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.text('Reflection • Tadabbur'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.text('At least one section must stay enabled'),
+            findsOneWidget,
+          );
+
+          // Close sheet and verify English internal note renders "— Quran Reader"
+          await tester.tap(find.byIcon(Icons.close_rounded));
+          await tester.pumpAndSettle();
+
+          await tester.pumpWidget(
+            buildSheetHost(
+              languageCode: 'en',
+              triggerBuilder: (ctx) => Center(
+                child: ElevatedButton(
+                  onPressed: () {
+                    VerseShareSheet.show(
+                      ctx,
+                      surahId: '1',
+                      verseId: '2',
+                      surahName: 'Al-Fatihah',
+                      arabicText: 'ٱلۡحَمۡدُ لِلَّهِ',
+                      translationText: 'All praise is due to Allah[1].',
+                      annotatedTranslationText: 'All praise is due to Allah[1].',
+                      footnotes: [
+                        FootnoteItem(
+                          id: 1,
+                          origId: 1,
+                          text: 'Praise and gratitude.',
+                        ),
+                      ],
+                      reflectionText: 'Gratitude transforms the heart.',
+                      isThai: false,
+                    );
+                  },
+                  child: const Text('Open EN Internal'),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          await tester.tap(find.text('Open EN Internal'));
+          await tester.pumpAndSettle();
+
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.text('— Quran Reader'),
+            ),
+            findsOneWidget,
+          );
+          // Footnotes OFF -> [1] marker stripped from rendered translation
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.text('All praise is due to Allah.'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.textContaining('[1]'),
+            ),
+            findsNothing,
+          );
+
+          // Footnotes ON -> [1] marker shown
+          await tester.ensureVisible(find.text('All Footnotes (1)'));
+          await tester.tap(find.text('All Footnotes (1)'));
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(
+              of: cardFinder,
+              matching: find.text('All praise is due to Allah[1].'),
+            ),
+            findsOneWidget,
+          );
+        } finally {
+          FlutterError.onError = previousOnError;
+        }
+      },
+    );
+
+    test('share_formatter helpers resolve author, URL note param, and strip markup/invisible chars', () {
+      expect(
+        buildTadabburShareUrl(
+          surahId: '2',
+          verseId: '255',
+          isPublic: true,
+          noteId: 'note-123',
+        ),
+        'https://quran-th.com/tadabbur/community?surah=2&ayah=255&note=note-123',
+      );
+      expect(
+        buildTadabburShareUrl(
+          surahId: '2',
+          verseId: '255',
+          isPublic: false,
+          noteId: 'note-123',
+        ),
+        'https://quran-th.com/surah/2#v-255',
+      );
+      expect(
+        resolveShareReflectionAuthor(
+          reflectionAuthor: 'Ahmad',
+          isQuranReflect: false,
+          isThai: true,
+        ),
+        'ผู้อ่านอัลกุรอาน',
+      );
+      expect(
+        resolveShareReflectionAuthor(
+          reflectionAuthor: 'Ahmad',
+          isQuranReflect: false,
+          isThai: false,
+        ),
+        'Quran Reader',
+      );
+      expect(
+        resolveShareReflectionAuthor(
+          reflectionAuthor: 'Nadia',
+          isQuranReflect: true,
+          isThai: false,
+        ),
+        'Nadia · QuranReflect',
+      );
+      expect(
+        resolveShareReflectionAuthor(
+          reflectionAuthor: '',
+          isQuranReflect: true,
+          isThai: true,
+        ),
+        'QuranReflect',
+      );
+
+      final formatted = formatVerseShareText(
+        const SharePayload(
+          surahId: '1',
+          verseId: '1',
+          verseKey: '1:1',
+          surahName: 'อัล\u2060ฟาติหะฮฺ',
+          arabic: 'بِسۡمِ ٱللَّهِ',
+          translation: 'ด้วยพระนามแห่งอัล\u2060ลอฮฺ<sup foot_note=1>1</sup>',
+          translationVersion: 'thai_v3',
+          url: 'https://quran-th.com/surah/1#v-1',
+        ),
+        'arabic_and_translation',
+        language: 'th',
+      );
+      expect(formatted, isNot(contains('\u2060')));
+      expect(formatted, isNot(contains('<sup')));
+      expect(formatted, isNot(contains('[1]')));
+      expect(formatted, contains('อัลฟาติหะฮฺ (1:1)'));
+      expect(formatted, contains('https://quran-th.com/surah/1#v-1'));
+    });
   });
 
   group('Screen & VerseCard Share Studio integration', () {

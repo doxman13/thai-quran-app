@@ -5,12 +5,17 @@ import 'package:timeago/timeago.dart' as timeago;
 
 import '../providers/notes_provider.dart';
 import '../providers/settings_provider.dart';
+import '../providers/translation_manager_provider.dart';
 import '../models/tadabbur_note.dart';
+import '../data/offline_surah_names.dart';
+import '../data/quran_repository.dart';
 import '../data/tadabbur_repository.dart';
+import '../services/footnote_service.dart';
+import '../shared/shared.dart';
 import '../theme/app_theme.dart';
-import '../shared/localization.dart';
 import '../providers/supabase_provider.dart';
 import 'auth_bottom_sheet.dart';
+import 'verse_share_sheet.dart';
 
 class TadabburPanel extends StatefulWidget {
   final String surahId;
@@ -326,15 +331,19 @@ class _TadabburPanelState extends State<TadabburPanel> {
                 _buildPrivacyChip(colors),
                 const SizedBox(width: 8),
               ],
-              Text(
-                timeago.format(_savedNote!.updatedAt),
-                style: GoogleFonts.notoSansThai(
-                  fontSize: 11,
-                  color: colors.textMuted,
-                  fontWeight: FontWeight.w500,
+              Expanded(
+                child: Text(
+                  timeago.format(_savedNote!.updatedAt),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.notoSansThai(
+                    fontSize: 11,
+                    color: colors.textMuted,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
-              const Spacer(),
+              const SizedBox(width: 4),
               if (hasNoteText) ...[
                 if (_savedNote!.isPublic)
                   TextButton.icon(
@@ -385,6 +394,12 @@ class _TadabburPanelState extends State<TadabburPanel> {
                     style: TextButton.styleFrom(
                       foregroundColor: colors.primary,
                       visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                   )
                 else if (_reviewStatus == 'open' || _reviewStatus == 'reviewing')
@@ -482,16 +497,96 @@ class _TadabburPanelState extends State<TadabburPanel> {
                     style: TextButton.styleFrom(
                       foregroundColor: colors.primary,
                       visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                   ),
               ],
               IconButton(
                 icon: Icon(
+                  Icons.share_outlined,
+                  size: 18,
+                  color: colors.textMuted,
+                ),
+                tooltip: isThai ? 'แชร์' : 'Share',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                padding: const EdgeInsets.all(4),
+                onPressed: () {
+                  QuranRepository? repo;
+                  try {
+                    repo = context.read<QuranRepository>();
+                  } catch (_) {}
+                  TranslationManagerProvider? transManager;
+                  try {
+                    transManager = context.read<TranslationManagerProvider>();
+                  } catch (_) {}
+                  final verseKey = '${widget.surahId}:${widget.verseId}';
+                  final verseObj = repo?.getVerse(
+                    widget.surahId,
+                    widget.verseId,
+                  );
+                  final translationText = resolveVerseTranslationText(
+                    context: context,
+                    verseKey: verseKey,
+                    verse: verseObj,
+                    settings: settings,
+                    transManager: transManager,
+                    repository: repo,
+                  );
+                  final fnEntry = FootnoteService().getEntry(
+                    verseKey,
+                    settings.primaryTranslationId,
+                  );
+                  VerseShareSheet.show(
+                    context,
+                    surahId: widget.surahId,
+                    verseId: widget.verseId,
+                    surahName: surahDisplayName(
+                      widget.surahId,
+                      isThai: isThai,
+                    ),
+                    arabicText: verseObj?.arabic,
+                    translationText: translationText,
+                    translationId: settings.primaryTranslationId,
+                    translationLabel: resolveTranslationShareLabel(
+                      settings.primaryTranslationId,
+                      transManager: transManager,
+                    ),
+                    footnotes: fnEntry?.footnotes,
+                    annotatedTranslationText: fnEntry?.annotated,
+                    reflectionText:
+                        hasNoteText ? _savedNote!.noteText : null,
+                    reflectionAuthor: resolveShareReflectionAuthor(
+                      isThai: isThai,
+                    ),
+                    shareUrlOverride: hasNoteText
+                        ? buildTadabburShareUrl(
+                            surahId: widget.surahId,
+                            verseId: widget.verseId,
+                            isPublic: _savedNote!.isPublic,
+                            noteId: _savedNote!.id,
+                          )
+                        : null,
+                    repository: repo,
+                    isThai: isThai,
+                  );
+                },
+              ),
+              IconButton(
+                icon: Icon(
                   Icons.delete_outline_rounded,
-                  size: 20,
+                  size: 19,
                   color: colors.danger,
                 ),
                 tooltip: context.tr('unfavorite'),
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                padding: const EdgeInsets.all(4),
                 onPressed: () async {
                   final confirm = await showDialog<bool>(
                     context: context,

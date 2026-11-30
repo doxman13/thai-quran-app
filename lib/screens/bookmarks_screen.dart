@@ -8,6 +8,8 @@ import '../providers/mushaf_reading_provider.dart';
 import '../providers/notes_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/supabase_provider.dart';
+import '../providers/translation_manager_provider.dart';
+import '../services/footnote_service.dart';
 import '../widgets/auth_bottom_sheet.dart';
 import '../data/quran_repository.dart';
 import '../data/quran_foundation_repository.dart';
@@ -300,6 +302,49 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
     }
   }
 
+  Future<void> _shareVerse({
+    required String surahId,
+    required String verseId,
+    required SettingsProvider settings,
+    required bool isThai,
+  }) async {
+    TranslationManagerProvider? transManager;
+    try {
+      transManager = context.read<TranslationManagerProvider>();
+    } catch (_) {}
+    final verseKey = '$surahId:$verseId';
+    final verseObj = widget.repository.getVerse(surahId, verseId);
+    final translationText = resolveVerseTranslationText(
+      context: context,
+      verseKey: verseKey,
+      verse: verseObj,
+      settings: settings,
+      transManager: transManager,
+      repository: widget.repository,
+    );
+    final fnEntry = FootnoteService().getEntry(
+      verseKey,
+      settings.primaryTranslationId,
+    );
+    await VerseShareSheet.show(
+      context,
+      surahId: surahId,
+      verseId: verseId,
+      surahName: surahDisplayName(surahId, isThai: isThai),
+      arabicText: verseObj?.arabic,
+      translationText: translationText,
+      translationId: settings.primaryTranslationId,
+      translationLabel: resolveTranslationShareLabel(
+        settings.primaryTranslationId,
+        transManager: transManager,
+      ),
+      footnotes: fnEntry?.footnotes,
+      annotatedTranslationText: fnEntry?.annotated,
+      repository: widget.repository,
+      isThai: isThai,
+    );
+  }
+
   Widget _buildVerseItem(
     ColorScheme colorScheme, {
     required String title,
@@ -312,6 +357,7 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
     required bool isMushaf,
     required VoidCallback onTap,
     VoidCallback? onOpenMushaf,
+    VoidCallback? onShare,
     Widget? trailing,
     bool isThai = true,
   }) {
@@ -469,6 +515,23 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
                             ),
                           ),
                           const SizedBox(width: 4),
+                        ],
+                        if (onShare != null) ...[
+                          IconButton(
+                            icon: Icon(
+                              Icons.share_outlined,
+                              size: 17,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                            padding: const EdgeInsets.all(4),
+                            constraints: const BoxConstraints(
+                              minWidth: 28,
+                              minHeight: 28,
+                            ),
+                            tooltip: isThai ? 'แชร์อายะฮฺ' : 'Share Verse',
+                            onPressed: onShare,
+                          ),
+                          const SizedBox(width: 2),
                         ],
                         if (trailing != null)
                           trailing
@@ -897,6 +960,12 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
               isThai: isThai,
               onTap: () => _handleVerseRecentTap(reading, localReading),
               onOpenMushaf: () => _openMushaf(null, 1, pageNumber: pageNum),
+              onShare: () => _shareVerse(
+                surahId: reading.verse.surahId,
+                verseId: reading.verse.verseId,
+                settings: settings,
+                isThai: isThai,
+              ),
             ),
           );
         }),
@@ -1014,6 +1083,12 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
                 );
               },
               onOpenMushaf: () => _openMushaf(null, 1, pageNumber: pageNum),
+              onShare: () => _shareVerse(
+                surahId: rawSurahId,
+                verseId: rawVerseId,
+                settings: settings,
+                isThai: isThai,
+              ),
               trailing: IconButton(
                 icon: Icon(
                   Icons.delete_outline,
@@ -1115,6 +1190,12 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
                 bookmark.mushafId,
                 pageNumber: bookmark.pageNumber,
                 highlightedVerseKey: bookmark.verseKey,
+              ),
+              onShare: () => _shareVerse(
+                surahId: surahId,
+                verseId: verseId,
+                settings: settings,
+                isThai: isThai,
               ),
               trailing: IconButton(
                 icon: Icon(
@@ -1974,9 +2055,15 @@ class _BookmarkNoteCardState extends State<_BookmarkNoteCard> {
                         reflectionText: note.noteText.trim().isNotEmpty
                             ? note.noteText
                             : null,
-                        shareUrlOverride: note.isPublic
-                            ? 'https://quran-th.com/tadabbur/community?surah=$surahId&ayah=$verseId'
-                            : 'https://quran-th.com/surah/$surahId#v-$verseId',
+                        reflectionAuthor: resolveShareReflectionAuthor(
+                          isThai: widget.isThai,
+                        ),
+                        shareUrlOverride: buildTadabburShareUrl(
+                          surahId: surahId,
+                          verseId: verseId,
+                          isPublic: note.isPublic,
+                          noteId: note.id,
+                        ),
                         repository: widget.repository,
                         isThai: widget.isThai,
                       );

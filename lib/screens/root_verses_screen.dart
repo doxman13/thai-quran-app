@@ -2,14 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import '../data/medina_mushaf_pages.dart';
+import '../data/offline_surah_names.dart';
 import '../data/quran_foundation_repository.dart';
 import '../data/quran_repository.dart';
 import '../providers/mushaf_reading_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/translation_manager_provider.dart';
+import '../services/footnote_service.dart';
 import '../services/offline_quran_database_service.dart';
 import '../shared/quran_translation_helper.dart';
 import '../theme/app_theme.dart';
+import '../widgets/verse_share_sheet.dart';
 import '../widgets/word_by_word_strip.dart';
 import 'mushaf_reader_screen.dart';
 import 'reading_screen.dart';
@@ -195,13 +198,66 @@ class _RootVersesScreenState extends State<RootVersesScreen> {
                                   ),
                                 ),
                               ),
-                              Text(
-                                '${index + 1} / ${_verses!.length}',
-                                style: GoogleFonts.notoSans(
-                                  fontSize: 12,
-                                  color: colorScheme.onSurfaceVariant,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    '${index + 1} / ${_verses!.length}',
+                                    style: GoogleFonts.notoSans(
+                                      fontSize: 12,
+                                      color: colorScheme.onSurfaceVariant,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  IconButton(
+                                    icon: Icon(
+                                      Icons.share_outlined,
+                                      size: 18,
+                                      color: colors.textMuted,
+                                    ),
+                                    padding: const EdgeInsets.all(4),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 30,
+                                      minHeight: 30,
+                                    ),
+                                    tooltip: settings.isThai ? 'แชร์' : 'Share',
+                                    onPressed: () {
+                                      final isThai = settings.isThai;
+                                      QuranRepository? repo;
+                                      try {
+                                        repo = context.read<QuranRepository>();
+                                      } catch (_) {}
+                                      final fnEntry = FootnoteService().getEntry(
+                                        verseKey,
+                                        settings.primaryTranslationId,
+                                      );
+                                      VerseShareSheet.show(
+                                        context,
+                                        surahId: surahNum.toString(),
+                                        verseId: ayahNum.toString(),
+                                        surahName: surahDisplayName(
+                                          surahNum.toString(),
+                                          isThai: isThai,
+                                        ),
+                                        arabicText: rawTextUthmani,
+                                        translationText: translationText,
+                                        translationId:
+                                            settings.primaryTranslationId,
+                                        translationLabel:
+                                            resolveTranslationShareLabel(
+                                          settings.primaryTranslationId,
+                                          transManager: transManager,
+                                        ),
+                                        footnotes: fnEntry?.footnotes,
+                                        annotatedTranslationText:
+                                            fnEntry?.annotated,
+                                        repository: repo,
+                                        isThai: isThai,
+                                      );
+                                    },
+                                  ),
+                                ],
                               ),
                             ],
                           ),

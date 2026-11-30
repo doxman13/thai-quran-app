@@ -113,16 +113,8 @@ List<TadabburNote> selectHomepageCommunityNotes({
 }
 
 extension _TadabburNoteAuthorExt on TadabburNote {
-  String get authorName {
-    if (isQuranReflect) {
-      final raw = (userEmail ?? '').trim();
-      return raw.isNotEmpty ? raw : 'QuranReflect';
-    }
-    if (isAnonymous) return 'ผู้ศรัทธา (ไม่ระบุชื่อ)';
-    final raw = (userEmail ?? '').trim();
-    if (raw.isEmpty) return 'ผู้ศรัทธา';
-    return raw.contains('@') ? raw.split('@').first : raw;
-  }
+  String authorNameFor({required bool isThai}) =>
+      resolveTadabburDisplayAuthor(this, isThai: isThai);
 }
 
 class _ModeSelectionCard extends StatelessWidget {
@@ -2450,9 +2442,18 @@ class _HomeScreenState extends State<HomeScreen> {
       arabicText: arabicText,
       translationText: translationText,
       reflectionText: note.noteText,
-      reflectionAuthor: note.authorName,
-      shareUrlOverride:
-          'https://quran-th.com/tadabbur/community?surah=${note.surahId}&ayah=${note.verseId}',
+      reflectionAuthor: resolveShareReflectionAuthor(
+        reflectionAuthor: note.userEmail,
+        isQuranReflect: note.isQuranReflect,
+        isThai: isThai,
+      ),
+      isQuranReflect: note.isQuranReflect,
+      shareUrlOverride: buildTadabburShareUrl(
+        surahId: note.surahId,
+        verseId: note.verseId,
+        isPublic: true,
+        noteId: note.id,
+      ),
       repository: widget.repository,
       isThai: isThai,
     );
@@ -2495,7 +2496,7 @@ class _HomeScreenState extends State<HomeScreen> {
       featuredNote: featuredNote,
       arabicText: arabicText,
       translationText: translationText,
-      authorName: featuredNote?.authorName ?? '',
+      authorName: featuredNote?.authorNameFor(isThai: isThai) ?? '',
       loading: _loadingCommunity,
       isThai: isThai,
       appColors: appColors,
@@ -3338,7 +3339,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        isThai ? 'โดย ${note.authorName}' : 'By ${note.authorName}',
+                        isThai
+                            ? 'โดย ${note.authorNameFor(isThai: isThai)}'
+                            : 'By ${note.authorNameFor(isThai: isThai)}',
                         style: GoogleFonts.notoSansThai(
                           fontSize: 12,
                           color: colorScheme.onSurfaceVariant,

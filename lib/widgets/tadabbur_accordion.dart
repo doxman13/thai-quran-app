@@ -2,10 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:timeago/timeago.dart' as timeago;
+import '../data/offline_surah_names.dart';
+import '../data/quran_repository.dart';
 import '../models/tadabbur_note.dart';
 import '../providers/notes_provider.dart';
+import '../providers/settings_provider.dart';
+import '../providers/translation_manager_provider.dart';
 import '../data/tadabbur_repository.dart';
+import '../services/footnote_service.dart';
+import '../shared/shared.dart';
 import '../theme/app_theme.dart';
+import 'verse_share_sheet.dart';
 
 class TadabburAccordion extends StatefulWidget {
   final String surahId;
@@ -245,19 +252,18 @@ class _TadabburAccordionState extends State<TadabburAccordion> with SingleTicker
       );
     }
 
+    bool isThai = true;
+    try {
+      isThai = Provider.of<SettingsProvider>(context, listen: false).isThai;
+    } catch (_) {}
+
     return ListView.separated(
       padding: const EdgeInsets.all(12),
       itemCount: _communityNotes.length,
       separatorBuilder: (_, _) => Divider(color: colors.borderSoft),
       itemBuilder: (context, index) {
         final note = _communityNotes[index];
-        final authorName = note.isQuranReflect
-            ? ((note.userEmail ?? '').trim().isNotEmpty
-                ? note.userEmail!.trim()
-                : 'QuranReflect')
-            : (note.isAnonymous
-                ? 'Anonymous'
-                : (note.userEmail?.split('@').first ?? 'Someone'));
+        final authorName = resolveTadabburDisplayAuthor(note, isThai: isThai);
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -343,6 +349,84 @@ class _TadabburAccordionState extends State<TadabburAccordion> with SingleTicker
                       ),
                     ],
                   ),
+                ),
+                const Spacer(),
+                IconButton(
+                  icon: Icon(
+                    Icons.share_outlined,
+                    size: 16,
+                    color: colors.textMuted,
+                  ),
+                  tooltip: isThai ? 'แชร์' : 'Share',
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  padding: const EdgeInsets.all(4),
+                  onPressed: () {
+                    SettingsProvider? settings;
+                    TranslationManagerProvider? transManager;
+                    QuranRepository? repo;
+                    try {
+                      settings = context.read<SettingsProvider>();
+                    } catch (_) {}
+                    try {
+                      transManager = context.read<TranslationManagerProvider>();
+                    } catch (_) {}
+                    try {
+                      repo = context.read<QuranRepository>();
+                    } catch (_) {}
+
+                    final verseKey = '${note.surahId}:${note.verseId}';
+                    final verseObj = repo?.getVerse(note.surahId, note.verseId);
+                    final translationText = settings != null
+                        ? resolveVerseTranslationText(
+                            context: context,
+                            verseKey: verseKey,
+                            verse: verseObj,
+                            settings: settings,
+                            transManager: transManager,
+                            repository: repo,
+                          )
+                        : '';
+                    final translationId =
+                        settings?.primaryTranslationId ?? 'thai_v3';
+                    final fnEntry = FootnoteService().getEntry(
+                      verseKey,
+                      translationId,
+                    );
+                    VerseShareSheet.show(
+                      context,
+                      surahId: note.surahId,
+                      verseId: note.verseId,
+                      surahName: surahDisplayName(
+                        note.surahId,
+                        isThai: isThai,
+                      ),
+                      arabicText: verseObj?.arabic,
+                      translationText: translationText,
+                      translationId: translationId,
+                      translationLabel: resolveTranslationShareLabel(
+                        translationId,
+                        transManager: transManager,
+                      ),
+                      footnotes: fnEntry?.footnotes,
+                      annotatedTranslationText: fnEntry?.annotated,
+                      reflectionText: note.noteText,
+                      reflectionAuthor: resolveShareReflectionAuthor(
+                        reflectionAuthor: note.userEmail,
+                        isQuranReflect: note.isQuranReflect,
+                        isThai: isThai,
+                      ),
+                      isQuranReflect: note.isQuranReflect,
+                      shareUrlOverride: buildTadabburShareUrl(
+                        surahId: note.surahId,
+                        verseId: note.verseId,
+                        isPublic: true,
+                        noteId: note.id,
+                      ),
+                      repository: repo,
+                      isThai: isThai,
+                    );
+                  },
                 ),
               ],
             ),

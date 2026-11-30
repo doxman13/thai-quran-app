@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -19,7 +20,7 @@ import '../services/footnote_service.dart';
 import '../services/offline_quran_database_service.dart';
 import '../shared/quran_translation_helper.dart';
 import '../shared/share_formatter.dart';
-import '../shared/translation_constants.dart';
+import '../shared/share_slide_paginator.dart';
 import '../theme/app_theme.dart';
 
 enum ShareCardTheme {
@@ -36,18 +37,19 @@ enum ShareCardTheme {
 enum ShareCardAspectRatio {
   square('1:1', '1:1', 480, 480),
   portrait('แนวตั้ง', 'Portrait', 420, 525),
+  story('สตอรี่', 'Story 9:16', 390, 693),
   landscape('แนวนอน', 'Landscape', 640, 360);
 
   final String labelTh;
   final String labelEn;
   final double width;
-  final double minHeight;
+  final double height;
 
   const ShareCardAspectRatio(
     this.labelTh,
     this.labelEn,
     this.width,
-    this.minHeight,
+    this.height,
   );
 
   String labelFor(bool isThai) => isThai ? labelTh : labelEn;
@@ -132,17 +134,17 @@ class _ShareCardPalette {
         return _ShareCardPalette(
           containerBg: const Color(0xFF131210),
           containerBorder: const Color(0xFF2E2C27),
-          headerText: const Color(0xFFF1F5F9),
-          headerSubText: const Color(0xFF94A3B8),
+          headerText: const Color(0xFFFAF6EE),
+          headerSubText: const Color(0xFF96928A),
           arabicText: const Color(0xFFFFFFFF),
-          meaningText: const Color(0xFFE2E8F0).withValues(alpha: 0.88),
+          meaningText: const Color(0xFFD8D4CD).withValues(alpha: 0.90),
           innerCardBg: Colors.white.withValues(alpha: 0.055),
           innerCardBorder: Colors.transparent,
           reflectionBg: const Color(0xFF4A9E89).withValues(alpha: 0.12),
           reflectionBorder: Colors.transparent,
           reflectionAccent: const Color(0xFF4A9E89),
           divider: const Color(0xFFFFFFFF).withValues(alpha: 0.10),
-          footerText: const Color(0xFF94A3B8),
+          footerText: const Color(0xFF96928A),
           watermark: const Color(0xFF7ABFAE),
           accentLine: const Color(0xFF4A9E89),
         );
@@ -260,6 +262,7 @@ class VerseShareSheet extends StatefulWidget {
   final String? annotatedTranslationText;
   final String? reflectionText;
   final String? reflectionAuthor;
+  final bool isQuranReflect;
   final String? shareUrlOverride;
   final List<Map<String, dynamic>>? wbwWords;
   final QuranRepository? repository;
@@ -280,6 +283,7 @@ class VerseShareSheet extends StatefulWidget {
     this.annotatedTranslationText,
     this.reflectionText,
     this.reflectionAuthor,
+    this.isQuranReflect = false,
     this.shareUrlOverride,
     this.wbwWords,
     this.repository,
@@ -301,6 +305,7 @@ class VerseShareSheet extends StatefulWidget {
     String? annotatedTranslationText,
     String? reflectionText,
     String? reflectionAuthor,
+    bool isQuranReflect = false,
     String? shareUrlOverride,
     List<Map<String, dynamic>>? wbwWords,
     QuranRepository? repository,
@@ -325,6 +330,7 @@ class VerseShareSheet extends StatefulWidget {
         annotatedTranslationText: annotatedTranslationText,
         reflectionText: reflectionText,
         reflectionAuthor: reflectionAuthor,
+        isQuranReflect: isQuranReflect,
         shareUrlOverride: shareUrlOverride,
         wbwWords: wbwWords,
         repository: repository,
@@ -343,7 +349,9 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
   );
 
   final GlobalKey _cardKey = GlobalKey();
+  final GlobalKey _exportCardKey = GlobalKey();
   final GlobalKey _shareButtonKey = GlobalKey();
+  final PageController _pageController = PageController();
 
   late String _arabicText;
   late String _translationText;
@@ -355,7 +363,6 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
   List<Map<String, dynamic>> _wbwWords = const [];
 
   late bool _includeReflection;
-  late bool _includeAuthor;
   bool _includeArabic = true;
   bool _includeTranslation = true;
   bool _includeWbw = false;
@@ -365,6 +372,8 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
   ShareCardAspectRatio _aspectRatio = ShareCardAspectRatio.portrait;
   bool _precachedScenic = false;
   double _fontScale = 1.0;
+  int _activeSlideIndex = 0;
+  ShareSlideData? _exportSlide;
   bool _isGenerating = false;
   bool _isCopyingImage = false;
   bool _isSavingImage = false;
@@ -377,9 +386,6 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
   String get _verseKey => '${widget.surahId}:${widget.verseId}';
   bool get _hasReflectionInput =>
       widget.reflectionText != null && widget.reflectionText!.trim().isNotEmpty;
-  bool get _hasAuthorInput =>
-      widget.reflectionAuthor != null &&
-      widget.reflectionAuthor!.trim().isNotEmpty;
 
   String get _shareUrl {
     final override = widget.shareUrlOverride?.trim();
@@ -390,12 +396,13 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
   @override
   void initState() {
     super.initState();
-    _arabicText = (widget.arabicText ?? '').trim();
+    _arabicText = stripInvisibleShareChars(widget.arabicText ?? '').trim();
     _translationText = _cleanPlainTranslation(widget.translationText ?? '');
-    _translationLabel = (widget.translationLabel ?? '').trim();
-    _shortTafsir = widget.shortTafsir?.trim().isNotEmpty == true
-        ? widget.shortTafsir!.trim()
-        : null;
+    _translationLabel = stripInvisibleShareChars(
+      widget.translationLabel ?? '',
+    ).trim();
+    final rawTafsir = stripInvisibleShareChars(widget.shortTafsir ?? '').trim();
+    _shortTafsir = rawTafsir.isNotEmpty ? rawTafsir : null;
     _shortTafsirSource = widget.shortTafsirSource?.trim().isNotEmpty == true
         ? widget.shortTafsirSource!.trim()
         : 'Al-Mukhtasar';
@@ -407,7 +414,6 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
     _wbwWords = _filterWbwWords(widget.wbwWords);
 
     _includeReflection = _hasReflectionInput;
-    _includeAuthor = _hasAuthorInput;
 
     _readProviderContext();
     _hydrateMissingData();
@@ -432,6 +438,7 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
   @override
   void dispose() {
     _toastTimer?.cancel();
+    _pageController.dispose();
     super.dispose();
   }
 
@@ -472,7 +479,7 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
     }
 
     if (_translationLabel.isEmpty) {
-      _translationLabel = _resolveDefaultTranslationLabel(
+      _translationLabel = resolveTranslationShareLabel(
         _primaryTranslationId,
         transManager: transManager,
       );
@@ -522,28 +529,6 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
         }
       }
     }
-  }
-
-  String _resolveDefaultTranslationLabel(
-    String translationId, {
-    TranslationManagerProvider? transManager,
-  }) {
-    final canonical = TranslationConstants.resolveTranslationId(translationId);
-    if (canonical == 'thai_v3') return 'ไทย - King Fahd';
-    final known = TranslationConstants.getKnownOption(canonical);
-    if (known != null) return known.name.replaceAll('(Offline)', '').trim();
-    if (transManager != null) {
-      final apiId = TranslationConstants.resolveApiId(translationId);
-      if (apiId != null) {
-        for (final t in transManager.downloadedTranslations) {
-          if (t['id'] == apiId &&
-              (t['name']?.toString().trim().isNotEmpty ?? false)) {
-            return t['name'].toString().trim();
-          }
-        }
-      }
-    }
-    return 'ไทย - King Fahd';
   }
 
   Future<void> _hydrateMissingData() async {
@@ -632,7 +617,10 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
         _verseKey,
         lang: _effectiveLang,
       );
-      if (mounted && text != null && text.trim().isNotEmpty) {
+      if (mounted &&
+          text != null &&
+          text.trim().isNotEmpty &&
+          text.trim() != 'Loading translation...') {
         setState(() => _translationText = _cleanPlainTranslation(text));
       }
     } catch (_) {}
@@ -667,19 +655,7 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
   }
 
   static String _cleanPlainTranslation(String raw) {
-    if (raw.trim().isEmpty) return '';
-    return raw
-        .replaceAllMapped(
-          RegExp(
-            r'''<sup\s+[^>]*foot_note[^>]*>(\d+)<\/sup>''',
-            caseSensitive: false,
-          ),
-          (m) => '[${m.group(1)}]',
-        )
-        .replaceAll(RegExp(r'''<br\s*/?>''', caseSensitive: false), ' ')
-        .replaceAll(RegExp(r'<[^>]+>'), '')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
+    return cleanShareTranslationText(raw, keepFootnoteMarkers: true);
   }
 
   void _showToast(String message) {
@@ -740,17 +716,22 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
 
   bool get _isWidescreen => _aspectRatio == ShareCardAspectRatio.landscape;
   double get _cardWidth => _aspectRatio.width;
-  double get _cardMinHeight => _aspectRatio.minHeight;
+  double get _cardHeight => _aspectRatio.height;
   int get _fontScalePercent => (_fontScale * 100).round();
 
   String get _displayTranslationText {
-    if (_hasFootnotes &&
-        _annotatedTranslationText != null &&
-        _annotatedTranslationText!.isNotEmpty &&
-        !RegExp(r'\[\d+\]').hasMatch(_translationText)) {
-      return _annotatedTranslationText!;
+    final base = _translationText.trim() == 'Loading translation...'
+        ? ''
+        : _translationText;
+    if (_hasFootnotes) {
+      if (_annotatedTranslationText != null &&
+          _annotatedTranslationText!.isNotEmpty &&
+          !RegExp(r'\[\d+\]').hasMatch(base)) {
+        return _annotatedTranslationText!;
+      }
+      return base;
     }
-    return _translationText;
+    return stripFootnoteMarkers(base);
   }
 
   bool get _isMultiContent =>
@@ -758,8 +739,152 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
       ((_hasTafsir || _hasFootnotes || _hasWbw || _hasReflection) &&
           (_includeArabic || _includeTranslation));
 
-  bool get _useCompactMode =>
-      _fontScale <= 0.90 || (_fontScalePercent == 100 && _isMultiContent);
+  bool get _useCompactMode => _fontScale <= 0.90;
+
+  int get _activeContentCount {
+    var count = 0;
+    if (_hasReflection) count++;
+    if (_includeArabic && _arabicText.isNotEmpty) count++;
+    if (_includeTranslation && _translationText.isNotEmpty) count++;
+    if (_hasWbw) count++;
+    if (_hasTafsir) count++;
+    if (_hasFootnotes) count++;
+    return count;
+  }
+
+  void _toggleContentSection(
+    bool currentValue,
+    VoidCallback applyToggle,
+    bool isThai,
+  ) {
+    if (currentValue && _activeContentCount <= 1) {
+      _showToast(
+        isThai
+            ? 'ต้องเปิดแสดงเนื้อหาอย่างน้อย 1 ส่วน'
+            : 'At least one section must stay enabled',
+      );
+      return;
+    }
+    setState(applyToggle);
+  }
+
+  String _resolvedReflectionAuthor(bool isThai) {
+    return resolveShareReflectionAuthor(
+      reflectionAuthor: widget.reflectionAuthor,
+      isQuranReflect: widget.isQuranReflect,
+      isThai: isThai,
+    );
+  }
+
+  ShareCardLayoutMetrics _buildLayoutMetrics(String translationDisplay) {
+    final compact = _useCompactMode;
+    final hasFullVerseStack = _includeArabic &&
+        _arabicText.isNotEmpty &&
+        _hasWbw &&
+        _includeTranslation &&
+        translationDisplay.isNotEmpty;
+
+    final scale = _fontScale;
+    final scaleT = ((scale - 0.75) / 0.75).clamp(0.0, 1.0);
+    final arabicLineHeight = hasFullVerseStack
+        ? ui.lerpDouble(2.0, 1.82, scaleT)!
+        : ui.lerpDouble(2.18, 1.98, scaleT)!;
+
+    final baseArabic = _isMultiContent ? 21.0 : 25.0;
+    final baseMeaning = _isMultiContent ? 13.0 : 14.5;
+
+    return ShareCardLayoutMetrics(
+      cardWidth: _cardWidth,
+      cardHeight: _cardHeight,
+      isWidescreen: _isWidescreen,
+      compact: compact,
+      hasFullVerseStack: hasFullVerseStack,
+      arabicSize: (baseArabic * scale).clamp(14.0, 42.0),
+      arabicLineHeight: arabicLineHeight,
+      wbwArabicSize: (20.0 * scale).clamp(14.0, 32.0),
+      wbwMeaningSize: (10.0 * scale).clamp(9.0, 15.0),
+      meaningSize: (baseMeaning * scale).clamp(10.5, 24.0),
+      reflectionSize: ((_isMultiContent ? 13.0 : 14.0) * scale).clamp(10.5, 23.0),
+      tafsirSize: (11.5 * scale).clamp(10.0, 19.0),
+      footnoteSize: (10.5 * scale).clamp(9.0, 17.0),
+      headerLabelSize: (12.0 * scale).clamp(10.0, 16.0),
+      reflectionLabelSize: (10.5 * scale).clamp(9.5, 14.5),
+      reflectionAuthorSize: (11.5 * scale).clamp(10.0, 15.5),
+      tafsirLabelSize: (11.0 * scale).clamp(9.5, 15.0),
+      footnoteLabelSize: (10.5 * scale).clamp(9.5, 14.5),
+      footerLabelSize: (11.0 * scale).clamp(9.5, 14.0),
+      bodyPadH: _isWidescreen
+          ? (hasFullVerseStack ? 28.0 : 34.0)
+          : (hasFullVerseStack ? 20.0 : (compact ? 22.0 : 26.0)),
+      bodyPadV: hasFullVerseStack
+          ? 8.0
+          : (_isWidescreen ? 12.0 : (compact ? 12.0 : 16.0)),
+      sectionGap: hasFullVerseStack ? 9.0 : (compact ? 12.0 : 16.0),
+      wbwGap: hasFullVerseStack ? 8.0 : (compact ? 12.0 : 16.0),
+    );
+  }
+
+  List<ShareSlideData> _computeSlides({
+    required ShareCardLayoutMetrics metrics,
+    required bool isThai,
+    required String translationDisplay,
+  }) {
+    final formattedArabic = (_includeArabic && _arabicText.isNotEmpty)
+        ? formatArabicAyahText(_arabicText, verseNumber: widget.verseId)
+        : null;
+    final wbwTokens = _hasWbw
+        ? [
+            for (final w in _wbwWords)
+              ShareWbwToken(
+                arabic: _wbwWordArabic(w),
+                meaning: _wbwWordMeaning(w),
+              ),
+          ]
+        : const <ShareWbwToken>[];
+    final cleanTranslation = (_includeTranslation &&
+            translationDisplay.isNotEmpty &&
+            translationDisplay != 'Loading translation...')
+        ? translationDisplay
+        : null;
+    final footnotes = _hasFootnotes
+        ? [
+            for (var i = 0; i < _footnotes.length; i++)
+              ShareFootnoteEntry(
+                id: _footnotes[i].id,
+                index: i,
+                text: _footnotes[i].text,
+              ),
+          ]
+        : const <ShareFootnoteEntry>[];
+
+    return paginateShareSlides(
+      metrics: metrics,
+      isThai: isThai,
+      headerReferenceText: '${widget.surahName} · $_verseKey',
+      arabicText: formattedArabic,
+      wbwTokens: wbwTokens,
+      translationText: cleanTranslation,
+      reflectionText: _hasReflection ? widget.reflectionText : null,
+      resolvedAuthor: _hasReflection ? _resolvedReflectionAuthor(isThai) : null,
+      tafsirText: _hasTafsir ? _shortTafsir : null,
+      tafsirSource: _hasTafsir ? _shortTafsirSource : null,
+      footnotes: footnotes,
+      protectThai: (s) => ThaiTextProtectionProvider.protectSafe(context, s),
+    );
+  }
+
+  void _goToSlide(int index, int totalSlides) {
+    final maxIdx = totalSlides > 0 ? totalSlides - 1 : 0;
+    final target = index.clamp(0, maxIdx);
+    setState(() => _activeSlideIndex = target);
+    if (_pageController.hasClients) {
+      _pageController.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   Future<void> _handleCopyText() async {
     final isThai = _isThaiUi();
@@ -767,9 +892,7 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
 
     if (_hasReflection) {
       lines.add(widget.reflectionText!.trim());
-      if (_includeAuthor && _hasAuthorInput) {
-        lines.add('— ${widget.reflectionAuthor!.trim()}');
-      }
+      lines.add('— ${_resolvedReflectionAuthor(isThai)}');
       lines.add('');
     }
 
@@ -792,7 +915,9 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
     }
 
     final translationCopy = _displayTranslationText.trim();
-    if (_includeTranslation && translationCopy.isNotEmpty) {
+    if (_includeTranslation &&
+        translationCopy.isNotEmpty &&
+        translationCopy != 'Loading translation...') {
       lines.add(translationCopy);
       final cleanLabel = _translationLabel.replaceAll('(ปรับปรุง)', '').trim();
       if (cleanLabel.isNotEmpty) {
@@ -819,19 +944,40 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
 
     lines.add('${isThai ? 'อ่านต่อ' : 'Read more'}: $_shareUrl');
 
-    await Clipboard.setData(ClipboardData(text: lines.join('\n')));
+    final cleanedCopy = stripInvisibleShareChars(lines.join('\n'));
+    await Clipboard.setData(ClipboardData(text: cleanedCopy));
     _showToast(isThai ? 'คัดลอกข้อความแล้ว' : 'Copied text');
   }
 
-  Future<Uint8List> _captureCardPngBytes() async {
-    await WidgetsBinding.instance.endOfFrame;
-    final boundary = _cardKey.currentContext?.findRenderObject()
+  Future<void> _handleCopyLink() async {
+    final isThai = _isThaiUi();
+    await Clipboard.setData(ClipboardData(text: _shareUrl));
+    _showToast(isThai ? 'คัดลอกลิงก์แล้ว' : 'Link copied');
+  }
+
+  Future<Uint8List> _captureBoundaryPngBytes(
+    GlobalKey key, {
+    bool waitForEndOfFrame = true,
+  }) async {
+    final bgAsset = _ShareCardPalette.of(_theme).backgroundAsset;
+    if (bgAsset != null && mounted) {
+      await precacheImage(AssetImage(bgAsset), context).catchError((_) {});
+    }
+    if (waitForEndOfFrame) {
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    final boundary = key.currentContext?.findRenderObject()
         as RenderRepaintBoundary?;
     if (boundary == null) {
       throw StateError('Share card render boundary is unavailable.');
     }
 
-    final image = await boundary.toImage(pixelRatio: 3.0);
+    final size = boundary.size;
+    final maxDim = math.max(size.width, size.height);
+    final double pixelRatio = maxDim > 0
+        ? math.min(3.0, 4096.0 / maxDim).clamp(1.0, 3.0)
+        : 3.0;
+    final image = await boundary.toImage(pixelRatio: pixelRatio);
     final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
     final bytes = byteData?.buffer.asUint8List();
     if (bytes == null) {
@@ -840,9 +986,20 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
     return bytes;
   }
 
+  Future<Uint8List> _captureSlidePngBytes(
+    ShareSlideData slide,
+    int totalSlides,
+  ) async {
+    if (totalSlides <= 1) {
+      return _captureBoundaryPngBytes(_cardKey);
+    }
+    setState(() => _exportSlide = slide);
+    await WidgetsBinding.instance.endOfFrame;
+    return _captureBoundaryPngBytes(_exportCardKey, waitForEndOfFrame: false);
+  }
+
   Future<({Uint8List bytes, String ext, String mime})>
-  _captureCardJpegOrFallback() async {
-    final pngBytes = await _captureCardPngBytes();
+  _encodeJpegOrFallback(Uint8List pngBytes) async {
     if (!kIsWeb) {
       try {
         final encoded = await _mediaShareChannel.invokeMethod<Object?>(
@@ -859,19 +1016,35 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
     return (bytes: pngBytes, ext: 'png', mime: 'image/png');
   }
 
-  Future<void> _handleCopyImage() async {
+  Future<void> _handleCopyImage(List<ShareSlideData> slides) async {
     if (_isCopyingImage || _isSavingImage || _isGenerating) return;
     final isThai = _isThaiUi();
+    if (kIsWeb) {
+      _showToast(
+        isThai
+            ? 'ฟีเจอร์นี้ยังไม่รองรับบนเว็บ กรุณาใช้แชร์หรือคัดลอกข้อความ'
+            : 'Copy image is not supported on Web',
+      );
+      return;
+    }
     setState(() => _isCopyingImage = true);
+    final safeIdx = _activeSlideIndex.clamp(0, math.max(0, slides.length - 1));
 
     try {
-      final bytes = await _captureCardPngBytes();
+      final bytes = await _captureBoundaryPngBytes(_cardKey);
+      final suffix = slides.length > 1 ? '_${safeIdx + 1}of${slides.length}' : '';
       await _mediaShareChannel.invokeMethod<bool>('copyImage', {
         'bytes': bytes,
-        'fileName': 'quran_${widget.surahId}_${widget.verseId}.png',
+        'fileName': 'quran_${widget.surahId}_${widget.verseId}$suffix.png',
       });
       _showToast(
-        isThai ? 'คัดลอกรูปภาพแล้ว กดวางได้เลย' : 'Image copied to clipboard',
+        slides.length > 1
+            ? (isThai
+                ? 'คัดลอกรูปสไลด์ ${safeIdx + 1}/${slides.length} แล้ว'
+                : 'Copied slide ${safeIdx + 1}/${slides.length}')
+            : (isThai
+                ? 'คัดลอกรูปภาพแล้ว กดวางได้เลย'
+                : 'Image copied to clipboard'),
       );
     } catch (e) {
       debugPrint('Error copying verse card image: $e');
@@ -885,20 +1058,51 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
     }
   }
 
-  Future<void> _handleSaveImage() async {
+  Future<void> _handleSaveImage(List<ShareSlideData> slides) async {
     if (_isSavingImage || _isCopyingImage || _isGenerating) return;
     final isThai = _isThaiUi();
+    if (kIsWeb) {
+      _showToast(
+        isThai
+            ? 'ฟีเจอร์นี้ยังไม่รองรับบนเว็บ กรุณาใช้แชร์หรือคัดลอกข้อความ'
+            : 'Save image is not supported on Web',
+      );
+      return;
+    }
     setState(() => _isSavingImage = true);
 
     try {
-      final pngBytes = await _captureCardPngBytes();
-      await _mediaShareChannel.invokeMethod<bool>('saveImage', {
-        'bytes': pngBytes,
-        'fileName': 'quran_${widget.surahId}_${widget.verseId}.jpg',
-      });
-      _showToast(
-        isThai ? 'บันทึกรูปภาพลงอัลบั้มสำเร็จ' : 'Image saved to Photos',
-      );
+      final prefix = _hasReflection ? 'tadabbur' : 'quran';
+      if (slides.length <= 1) {
+        final pngBytes = await _captureSlidePngBytes(slides.first, 1);
+        await _mediaShareChannel.invokeMethod<bool>('saveImage', {
+          'bytes': pngBytes,
+          'fileName': '${prefix}_${widget.surahId}_${widget.verseId}.jpg',
+        });
+        _showToast(
+          isThai ? 'บันทึกรูปภาพลงอัลบั้มสำเร็จ' : 'Image saved to Photos',
+        );
+      } else {
+        for (var i = 0; i < slides.length; i++) {
+          if (!mounted) break;
+          _showToast(
+            isThai
+                ? 'กำลังบันทึก ${i + 1}/${slides.length}...'
+                : 'Saving ${i + 1}/${slides.length}...',
+          );
+          final pngBytes = await _captureSlidePngBytes(slides[i], slides.length);
+          await _mediaShareChannel.invokeMethod<bool>('saveImage', {
+            'bytes': pngBytes,
+            'fileName':
+                '${prefix}_${widget.surahId}_${widget.verseId}_${i + 1}of${slides.length}.jpg',
+          });
+        }
+        _showToast(
+          isThai
+              ? 'บันทึกครบทั้ง ${slides.length} สไลด์แล้ว'
+              : 'Saved all ${slides.length} slides',
+        );
+      }
     } on PlatformException catch (e) {
       debugPrint('Error saving verse card image: $e');
       if (e.code == 'permission_denied') {
@@ -919,18 +1123,41 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
       );
     } finally {
       if (mounted) {
-        setState(() => _isSavingImage = false);
+        setState(() {
+          _exportSlide = null;
+          _isSavingImage = false;
+        });
       }
     }
   }
 
-  Future<void> _handleShareImage() async {
+  Future<void> _cleanupOldShareTempFiles(Directory dir) async {
+    try {
+      await for (final entity in dir.list()) {
+        if (entity is File) {
+          final name = entity.uri.pathSegments.isNotEmpty
+              ? entity.uri.pathSegments.last
+              : '';
+          if ((name.startsWith('quran_') || name.startsWith('tadabbur_')) &&
+              (name.endsWith('.jpg') || name.endsWith('.png'))) {
+            await entity.delete().catchError((_) => entity);
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _handleShareImage(List<ShareSlideData> slides) async {
     if (_isGenerating || _isCopyingImage || _isSavingImage) return;
     final isThai = _isThaiUi();
     setState(() => _isGenerating = true);
 
     try {
-      final captured = await _captureCardJpegOrFallback();
+      final capturedSlides = <({Uint8List bytes, String ext, String mime})>[];
+      for (var i = 0; i < slides.length; i++) {
+        final pngBytes = await _captureSlidePngBytes(slides[i], slides.length);
+        capturedSlides.add(await _encodeJpegOrFallback(pngBytes));
+      }
 
       Rect? origin;
       final btnBox = _shareButtonKey.currentContext?.findRenderObject()
@@ -945,38 +1172,56 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
         _shareUrl,
       );
 
-      File? tempFile;
-      final XFile xFile;
+      final prefix = _hasReflection ? 'tadabbur' : 'quran';
+      final tempFiles = <File>[];
+      final xFiles = <XFile>[];
+
       if (kIsWeb) {
-        xFile = XFile.fromData(
-          captured.bytes,
-          mimeType: captured.mime,
-          name: 'quran-${widget.surahId}-${widget.verseId}.${captured.ext}',
-        );
+        for (var i = 0; i < capturedSlides.length; i++) {
+          final cap = capturedSlides[i];
+          final suffix =
+              capturedSlides.length > 1 ? '-${i + 1}of${capturedSlides.length}' : '';
+          xFiles.add(
+            XFile.fromData(
+              cap.bytes,
+              mimeType: cap.mime,
+              name:
+                  '$prefix-${widget.surahId}-${widget.verseId}$suffix.${cap.ext}',
+            ),
+          );
+        }
       } else {
         final dir = await getTemporaryDirectory();
-        tempFile = File(
-          '${dir.path}/quran_${widget.surahId}_${widget.verseId}.${captured.ext}',
-        );
-        await tempFile.writeAsBytes(captured.bytes, flush: true);
-        xFile = XFile(tempFile.path, mimeType: captured.mime);
+        await _cleanupOldShareTempFiles(dir);
+        for (var i = 0; i < capturedSlides.length; i++) {
+          final cap = capturedSlides[i];
+          final suffix =
+              capturedSlides.length > 1 ? '_${i + 1}of${capturedSlides.length}' : '';
+          final file = File(
+            '${dir.path}/${prefix}_${widget.surahId}_${widget.verseId}$suffix.${cap.ext}',
+          );
+          await file.writeAsBytes(cap.bytes, flush: true);
+          tempFiles.add(file);
+          xFiles.add(XFile(file.path, mimeType: cap.mime));
+        }
       }
 
-      // Reset loading spinner BEFORE opening the native share sheet so it
-      // never stays stuck behind the iPad popover.
+      // Reset loading spinner & export overlay BEFORE opening native share sheet
+      // so it never stays stuck behind the iPad popover.
       if (mounted) {
-        setState(() => _isGenerating = false);
+        setState(() {
+          _exportSlide = null;
+          _isGenerating = false;
+        });
       }
 
-      // Copy caption to clipboard for convenient pasting in apps like Facebook Feed.
-      await Clipboard.setData(ClipboardData(text: caption));
-
-      if (!kIsWeb && Platform.isIOS && tempFile != null) {
+      if (!kIsWeb && Platform.isIOS && tempFiles.isNotEmpty) {
         try {
           final status = await _mediaShareChannel.invokeMethod<String>(
             'shareImage',
             {
-              'filePath': tempFile.path,
+              'filePath': tempFiles.first.path,
+              'filePaths': tempFiles.map((f) => f.path).toList(),
               'text': caption,
               'originX': origin?.left,
               'originY': origin?.top,
@@ -995,7 +1240,7 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
 
       final shareResult = await SharePlus.instance.share(
         ShareParams(
-          files: [xFile],
+          files: xFiles,
           text: caption,
           sharePositionOrigin: origin,
         ),
@@ -1009,8 +1254,11 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
         isThai ? 'ไม่สามารถสร้างรูปภาพสำหรับแชร์ได้' : 'Could not share image',
       );
     } finally {
-      if (mounted && _isGenerating) {
-        setState(() => _isGenerating = false);
+      if (mounted && (_isGenerating || _exportSlide != null)) {
+        setState(() {
+          _exportSlide = null;
+          _isGenerating = false;
+        });
       }
     }
   }
@@ -1021,6 +1269,24 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
     final isThai = _isThaiUi();
     final maxHeight = MediaQuery.sizeOf(context).height * 0.92;
     final palette = _ShareCardPalette.of(_theme);
+    final translationDisplay = _displayTranslationText;
+    final metrics = _buildLayoutMetrics(translationDisplay);
+    final slides = _computeSlides(
+      metrics: metrics,
+      isThai: isThai,
+      translationDisplay: translationDisplay,
+    );
+    final safeSlideIndex = _activeSlideIndex.clamp(0, slides.length - 1);
+    if (safeSlideIndex != _activeSlideIndex) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() => _activeSlideIndex = safeSlideIndex);
+          if (_pageController.hasClients) {
+            _pageController.jumpToPage(safeSlideIndex);
+          }
+        }
+      });
+    }
 
     return Align(
       alignment: Alignment.bottomCenter,
@@ -1036,79 +1302,368 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
           ),
           child: SafeArea(
             top: false,
-            child: Stack(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buildSheetHeader(colors, isThai),
-                    Divider(height: 1, color: colors.borderSoft),
-                    Flexible(
-                      child: SingleChildScrollView(
+                _buildSheetHeader(colors, isThai),
+                Divider(height: 1, color: colors.borderSoft),
+                Flexible(
+                  child: Stack(
+                    children: [
+                      SingleChildScrollView(
                         padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             _buildControlsPanel(colors, isThai),
+                            if (slides.length > 1) ...[
+                              const SizedBox(height: 10),
+                              _buildMultiSlideBanner(
+                                colors,
+                                isThai,
+                                slides.length,
+                              ),
+                            ],
                             const SizedBox(height: 14),
-                            Center(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: RepaintBoundary(
-                                  key: _cardKey,
+                            LayoutBuilder(
+                              builder: (ctx, box) {
+                                final previewScale = math.min(
+                                  1.0,
+                                  box.maxWidth / _cardWidth,
+                                );
+                                final previewHeight =
+                                    _cardHeight * previewScale;
+
+                                if (slides.length <= 1) {
+                                  return Center(
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.topCenter,
+                                      child: RepaintBoundary(
+                                        key: _cardKey,
+                                        child: MediaQuery(
+                                          data: MediaQuery.of(context).copyWith(
+                                            textScaler: TextScaler.noScaling,
+                                          ),
+                                          child: SizedBox(
+                                            width: _cardWidth,
+                                            height: _cardHeight,
+                                            child: _buildShareCard(
+                                              slide: slides.first,
+                                              metrics: metrics,
+                                              palette: palette,
+                                              isThai: isThai,
+                                              cardKey: const ValueKey(
+                                                'verse_share_card',
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }
+
+                                return SizedBox(
+                                  height: previewHeight,
+                                  child: PageView.builder(
+                                    controller: _pageController,
+                                    itemCount: slides.length,
+                                    onPageChanged: (idx) {
+                                      if (idx != _activeSlideIndex) {
+                                        setState(() => _activeSlideIndex = idx);
+                                      }
+                                    },
+                                    itemBuilder: (_, idx) {
+                                      final isCurrent = idx == safeSlideIndex;
+                                      return Center(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.topCenter,
+                                          child: RepaintBoundary(
+                                            key: isCurrent ? _cardKey : null,
+                                            child: MediaQuery(
+                                              data: MediaQuery.of(
+                                                context,
+                                              ).copyWith(
+                                                textScaler:
+                                                    TextScaler.noScaling,
+                                              ),
+                                              child: SizedBox(
+                                                width: _cardWidth,
+                                                height: _cardHeight,
+                                                child: _buildShareCard(
+                                                  slide: slides[idx],
+                                                  metrics: metrics,
+                                                  palette: palette,
+                                                  isThai: isThai,
+                                                  cardKey: isCurrent
+                                                      ? const ValueKey(
+                                                          'verse_share_card',
+                                                        )
+                                                      : ValueKey(
+                                                          'verse_share_card_$idx',
+                                                        ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                );
+                              },
+                            ),
+                            if (slides.length > 1) ...[
+                              const SizedBox(height: 10),
+                              _buildCarouselNavRow(
+                                colors: colors,
+                                isThai: isThai,
+                                activeIndex: safeSlideIndex,
+                                totalSlides: slides.length,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (_exportSlide != null)
+                        Positioned(
+                          left: -10000,
+                          top: 0,
+                          child: ExcludeSemantics(
+                            child: IgnorePointer(
+                              child: RepaintBoundary(
+                                key: _exportCardKey,
+                                child: MediaQuery(
+                                  data: MediaQuery.of(context).copyWith(
+                                    textScaler: TextScaler.noScaling,
+                                  ),
                                   child: SizedBox(
                                     width: _cardWidth,
-                                    height: _cardMinHeight,
+                                    height: _cardHeight,
                                     child: _buildShareCard(
+                                      slide: _exportSlide!,
+                                      metrics: metrics,
                                       palette: palette,
                                       isThai: isThai,
+                                      cardKey: const ValueKey(
+                                        'verse_share_export_card',
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    _buildStickyBottomBar(colors, isThai),
-                  ],
-                ),
-                if (_toastMessage != null)
-                  Positioned(
-                    left: 24,
-                    right: 24,
-                    bottom: 126,
-                    child: IgnorePointer(
-                      child: Center(
-                        child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.textStrong,
-                          borderRadius: BorderRadius.circular(
-                            AppTheme.radiusSm,
                           ),
                         ),
-                        child: Text(
-                          _toastMessage!,
-                          style: GoogleFonts.notoSansThai(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: colors.textInverse,
+                      if (_toastMessage != null)
+                        Positioned(
+                          left: 24,
+                          right: 24,
+                          bottom: 12,
+                          child: IgnorePointer(
+                            child: Center(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colors.textStrong,
+                                  borderRadius: BorderRadius.circular(
+                                    AppTheme.radiusSm,
+                                  ),
+                                ),
+                                child: Text(
+                                  _toastMessage!,
+                                  style: GoogleFonts.notoSansThai(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.textInverse,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                    ),
+                    ],
                   ),
+                ),
+                _buildStickyBottomBar(colors, isThai, slides),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildMultiSlideBanner(
+    AppThemeColors colors,
+    bool isThai,
+    int totalSlides,
+  ) {
+    return Container(
+      key: const ValueKey('share_multi_slide_banner'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: colors.mushafGoldSoft,
+        borderRadius: BorderRadius.circular(AppTheme.radius),
+        border: Border.all(color: colors.mushafGoldBorder),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.auto_awesome_motion_outlined,
+            size: 16,
+            color: colors.mushafGold,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              isThai
+                  ? 'แบ่งเป็น $totalSlides สไลด์อัตโนมัติตามสัดส่วนที่เลือก · ปรับขนาดตัวอักษรเพื่อเปลี่ยนจำนวนสไลด์'
+                  : 'Auto-split into $totalSlides slides to keep exact ratio · Adjust font size to change slide count',
+              style: GoogleFonts.notoSansThai(
+                fontSize: 11.5,
+                height: 1.45,
+                fontWeight: FontWeight.w500,
+                color: colors.textStrong,
+              ),
+            ),
+          ),
+          if (totalSlides >= 4) ...[
+            const SizedBox(width: 8),
+            InkWell(
+              onTap: _handleCopyText,
+              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                  border: Border.all(color: colors.mushafGoldBorder),
+                ),
+                child: Text(
+                  isThai ? 'คัดลอกข้อความ' : 'Copy Text',
+                  style: GoogleFonts.notoSansThai(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: colors.mushafGold,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCarouselNavRow({
+    required AppThemeColors colors,
+    required bool isThai,
+    required int activeIndex,
+    required int totalSlides,
+  }) {
+    final canPrev = activeIndex > 0;
+    final canNext = activeIndex < totalSlides - 1;
+    final slideLabel = isThai
+        ? 'สไลด์ ${activeIndex + 1} / $totalSlides'
+        : 'Slide ${activeIndex + 1} / $totalSlides';
+
+    return Row(
+      key: const ValueKey('share_carousel_nav'),
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        InkWell(
+          key: const ValueKey('share_slide_prev'),
+          onTap: canPrev ? () => _goToSlide(activeIndex - 1, totalSlides) : null,
+          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+          child: Opacity(
+            opacity: canPrev ? 1.0 : 0.35,
+            child: Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: colors.surfaceMuted,
+                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                border: Border.all(color: colors.borderSoft),
+              ),
+              child: Icon(
+                Icons.chevron_left_rounded,
+                size: 20,
+                color: colors.textStrong,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: colors.surfaceMuted,
+            borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+            border: Border.all(color: colors.borderSoft),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (totalSlides <= 8) ...[
+                for (var i = 0; i < totalSlides; i++)
+                  GestureDetector(
+                    onTap: () => _goToSlide(i, totalSlides),
+                    child: Container(
+                      width: i == activeIndex ? 14 : 6,
+                      height: 6,
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      decoration: BoxDecoration(
+                        color: i == activeIndex
+                            ? colors.primary
+                            : colors.borderSoft,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                  ),
+                const SizedBox(width: 8),
+              ],
+              Text(
+                slideLabel,
+                style: GoogleFonts.notoSansThai(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textStrong,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        InkWell(
+          key: const ValueKey('share_slide_next'),
+          onTap: canNext ? () => _goToSlide(activeIndex + 1, totalSlides) : null,
+          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+          child: Opacity(
+            opacity: canNext ? 1.0 : 0.35,
+            child: Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: colors.surfaceMuted,
+                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                border: Border.all(color: colors.borderSoft),
+              ),
+              child: Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: colors.textStrong,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1233,33 +1788,32 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
                   colors: colors,
                   label: isThai ? 'ข้อคิดตะดับบุร' : 'Reflection',
                   selected: _includeReflection,
-                  onTap: () => setState(
+                  onTap: () => _toggleContentSection(
+                    _includeReflection,
                     () => _includeReflection = !_includeReflection,
+                    isThai,
                   ),
-                ),
-              if (_hasAuthorInput)
-                _buildTogglePill(
-                  colors: colors,
-                  label: isThai ? 'ผู้เขียน' : 'Author',
-                  selected: _includeAuthor,
-                  onTap: () =>
-                      setState(() => _includeAuthor = !_includeAuthor),
                 ),
               if (_arabicText.isNotEmpty)
                 _buildTogglePill(
                   colors: colors,
                   label: isThai ? 'ภาษาอาหรับ' : 'Arabic',
                   selected: _includeArabic,
-                  onTap: () =>
-                      setState(() => _includeArabic = !_includeArabic),
+                  onTap: () => _toggleContentSection(
+                    _includeArabic,
+                    () => _includeArabic = !_includeArabic,
+                    isThai,
+                  ),
                 ),
               if (_translationText.isNotEmpty)
                 _buildTogglePill(
                   colors: colors,
                   label: isThai ? 'คำแปล' : 'Translation',
                   selected: _includeTranslation,
-                  onTap: () => setState(
+                  onTap: () => _toggleContentSection(
+                    _includeTranslation,
                     () => _includeTranslation = !_includeTranslation,
+                    isThai,
                   ),
                 ),
               if (_wbwWords.isNotEmpty)
@@ -1267,15 +1821,22 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
                   colors: colors,
                   label: isThai ? 'คำต่อคำ (WBW)' : 'Word-by-Word',
                   selected: _includeWbw,
-                  onTap: () => setState(() => _includeWbw = !_includeWbw),
+                  onTap: () => _toggleContentSection(
+                    _includeWbw,
+                    () => _includeWbw = !_includeWbw,
+                    isThai,
+                  ),
                 ),
               if (_shortTafsir != null && _shortTafsir!.isNotEmpty)
                 _buildTogglePill(
                   colors: colors,
                   label: isThai ? 'ตัฟซีรสั้น' : 'Short Tafsir',
                   selected: _includeTafsir,
-                  onTap: () =>
-                      setState(() => _includeTafsir = !_includeTafsir),
+                  onTap: () => _toggleContentSection(
+                    _includeTafsir,
+                    () => _includeTafsir = !_includeTafsir,
+                    isThai,
+                  ),
                 ),
               if (_footnotes.isNotEmpty)
                 _buildTogglePill(
@@ -1284,8 +1845,11 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
                       ? 'เชิงอรรถทั้งหมด (${_footnotes.length})'
                       : 'All Footnotes (${_footnotes.length})',
                   selected: _includeFootnotes,
-                  onTap: () =>
-                      setState(() => _includeFootnotes = !_includeFootnotes),
+                  onTap: () => _toggleContentSection(
+                    _includeFootnotes,
+                    () => _includeFootnotes = !_includeFootnotes,
+                    isThai,
+                  ),
                 ),
             ],
           ),
@@ -1654,63 +2218,26 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
   }
 
   Widget _buildShareCard({
+    required ShareSlideData slide,
+    required ShareCardLayoutMetrics metrics,
     required _ShareCardPalette palette,
     required bool isThai,
+    required Key cardKey,
   }) {
-    final compact = _useCompactMode;
-    final translationDisplay = _displayTranslationText;
-    final hasFullVerseStack = _includeArabic &&
-        _arabicText.isNotEmpty &&
-        _hasWbw &&
-        _includeTranslation &&
-        translationDisplay.isNotEmpty;
-
-    final reflectionLen =
-        _hasReflection ? widget.reflectionText!.trim().length : 0;
-    final totalStudyLen = reflectionLen +
-        (_includeTranslation ? translationDisplay.length : 0) +
-        (_includeArabic ? _arabicText.length : 0);
-    final double lengthAutoFit;
-    if (_hasReflection && totalStudyLen > 800) {
-      lengthAutoFit = 0.76;
-    } else if (_hasReflection && totalStudyLen > 520) {
-      lengthAutoFit = 0.83;
-    } else if (_hasReflection && totalStudyLen > 280) {
-      lengthAutoFit = 0.90;
-    } else {
-      lengthAutoFit = 1.0;
-    }
-
-    final scale = _fontScale * lengthAutoFit;
-    final baseArabic = _isMultiContent ? 21.0 : 25.0;
-    final arabicSize = (baseArabic * scale).clamp(14.0, 42.0);
-    final wbwArabicSize = (20.0 * scale).clamp(14.0, 32.0);
-    final wbwMeaningSize = (10.0 * scale).clamp(9.0, 15.0);
-    final baseMeaning = _isMultiContent ? 13.0 : 14.5;
-    final meaningSize = (baseMeaning * scale).clamp(10.5, 24.0);
-    final reflectionSize =
-        ((_isMultiContent ? 13.0 : 14.0) * scale).clamp(10.5, 23.0);
-    final tafsirSize = (11.5 * scale).clamp(10.0, 19.0);
-    final footnoteSize = (10.5 * scale).clamp(9.0, 17.0);
-
-    final arabicWidget = (_includeArabic && _arabicText.isNotEmpty)
+    final arabicWidget = (slide.arabicSegment != null &&
+            slide.arabicSegment!.isNotEmpty)
         ? SizedBox(
             width: double.infinity,
             child: Text(
-              formatArabicAyahText(
-                _arabicText,
-                verseNumber: widget.verseId,
-              ),
+              slide.arabicSegment!,
               textAlign: TextAlign.center,
               textDirection: TextDirection.rtl,
               locale: const Locale('ar'),
               style: TextStyle(
                 fontFamily: 'UthmanicHafs',
                 fontWeight: FontWeight.w400,
-                fontSize: arabicSize,
-                height: hasFullVerseStack
-                    ? (scale > 1.2 ? 1.85 : 1.95)
-                    : (scale > 1.2 ? 2.0 : 2.15),
+                fontSize: metrics.arabicSize,
+                height: metrics.arabicLineHeight,
                 letterSpacing: 0,
                 color: palette.arabicText,
               ),
@@ -1718,47 +2245,62 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
           )
         : null;
 
-    final wbwWidget = _hasWbw
+    final wbwWidget = slide.wbwTokens.isNotEmpty
         ? Directionality(
             textDirection: TextDirection.rtl,
             child: Wrap(
-              spacing: hasFullVerseStack ? 16 : 22,
-              runSpacing: hasFullVerseStack ? 8 : 14,
+              spacing: metrics.hasFullVerseStack ? 16 : 22,
+              runSpacing: metrics.hasFullVerseStack ? 8 : 14,
               alignment: WrapAlignment.center,
               children: [
-                for (final word in _wbwWords)
+                for (final word in slide.wbwTokens)
                   Padding(
                     padding: EdgeInsets.symmetric(
-                      horizontal: hasFullVerseStack ? 4 : 5,
-                      vertical: hasFullVerseStack ? 1 : 3,
+                      horizontal: metrics.hasFullVerseStack ? 4 : 5,
+                      vertical: metrics.hasFullVerseStack ? 1 : 3,
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          _wbwWordArabic(word),
+                          word.arabic,
                           textDirection: TextDirection.rtl,
                           locale: const Locale('ar'),
                           style: TextStyle(
                             fontFamily: 'UthmanicHafs',
                             fontWeight: FontWeight.w400,
-                            fontSize: wbwArabicSize,
+                            fontSize: metrics.wbwArabicSize,
                             height: 1.4,
                             letterSpacing: 0,
                             color: palette.arabicText,
                           ),
                         ),
-                        if (_wbwWordMeaning(word).isNotEmpty) ...[
-                          SizedBox(height: hasFullVerseStack ? 2 : 4),
-                          Text(
-                            _wbwWordMeaning(word),
-                            textDirection: TextDirection.ltr,
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.notoSansThai(
-                              fontSize: wbwMeaningSize,
-                              fontWeight: FontWeight.w500,
-                              color: palette.meaningText,
-                            ),
+                        if (word.meaning.isNotEmpty) ...[
+                          SizedBox(
+                            height: metrics.hasFullVerseStack ? 2 : 4,
+                          ),
+                          Builder(
+                            builder: (ctx) {
+                              return Text(
+                                ThaiTextProtectionProvider.protectSafe(
+                                  ctx,
+                                  word.meaning,
+                                ),
+                                textDirection: TextDirection.ltr,
+                                textAlign: TextAlign.center,
+                                locale:
+                                    ThaiTextProtectionProvider.localeForText(
+                                  word.meaning,
+                                  forceThai: isThai,
+                                ),
+                                style: GoogleFonts.notoSansThai(
+                                  fontSize: metrics.wbwMeaningSize,
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.35,
+                                  color: palette.meaningText,
+                                ),
+                              );
+                            },
                           ),
                         ],
                       ],
@@ -1769,39 +2311,58 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
           )
         : null;
 
-    final translationWidget =
-        (_includeTranslation && translationDisplay.isNotEmpty)
-            ? Text(
-                ThaiTextProtectionProvider.protectSafe(
-                  context,
-                  translationDisplay,
-                ),
-                textAlign: TextAlign.center,
-                locale: ThaiTextProtectionProvider.localeForText(
-                  translationDisplay,
-                  forceThai: isThai,
-                ),
-                style: GoogleFonts.notoSansThai(
-                  fontSize: meaningSize,
-                  fontWeight: FontWeight.w500,
-                  height: 1.6,
-                  color: palette.meaningText,
-                ),
-              )
-            : null;
-
-    final reflectionWidget = _hasReflection
-        ? _buildReflectionCardBox(palette, isThai, reflectionSize)
+    final translationWidget = (slide.translationSegment != null &&
+            slide.translationSegment!.isNotEmpty)
+        ? Text(
+            ThaiTextProtectionProvider.protectSafe(
+              context,
+              slide.translationSegment!,
+            ),
+            textDirection: TextDirection.ltr,
+            textAlign: TextAlign.center,
+            locale: ThaiTextProtectionProvider.localeForText(
+              slide.translationSegment!,
+              forceThai: isThai,
+            ),
+            style: GoogleFonts.notoSansThai(
+              fontSize: metrics.meaningSize,
+              fontWeight: FontWeight.w500,
+              height: 1.6,
+              color: palette.meaningText,
+            ),
+          )
         : null;
 
-    final tafsirWidget = _hasTafsir
+    final isLongReflection =
+        normalizeShareParagraphs(widget.reflectionText ?? '').length > 240;
+    final reflectionWidget = (slide.reflectionSegment != null &&
+            slide.reflectionSegment!.isNotEmpty)
+        ? _buildReflectionCardBox(
+            palette,
+            isThai,
+            metrics.reflectionSize,
+            text: slide.reflectionSegment!,
+            isContinuation: slide.reflectionIsContinuation,
+            isLongReflection: isLongReflection,
+            labelSize: metrics.reflectionLabelSize,
+            authorSize: metrics.reflectionAuthorSize,
+          )
+        : null;
+
+    final tafsirTitle = slide.tafsirIsContinuation
+        ? (isThai ? 'ตัฟซีรสั้น (ต่อ)' : 'Short Tafsir (cont.)')
+        : (isThai
+            ? 'ตัฟซีรฉบับย่อ ($_shortTafsirSource)'
+            : 'Short Tafsir ($_shortTafsirSource)');
+    final tafsirWidget = (slide.tafsirSegment != null &&
+            slide.tafsirSegment!.isNotEmpty)
         ? Container(
             key: const ValueKey('share_card_tafsir'),
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
             decoration: BoxDecoration(
               color: palette.innerCardBg,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(AppTheme.radius),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.center,
@@ -1818,13 +2379,20 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
                     const SizedBox(width: 5),
                     Flexible(
                       child: Text(
-                        isThai
-                            ? 'ตัฟซีรฉบับย่อ ($_shortTafsirSource)'
-                            : 'Short Tafsir ($_shortTafsirSource)',
+                        ThaiTextProtectionProvider.protectSafe(
+                          context,
+                          tafsirTitle,
+                        ),
+                        textDirection: TextDirection.ltr,
                         textAlign: TextAlign.center,
+                        locale: ThaiTextProtectionProvider.localeForText(
+                          tafsirTitle,
+                          forceThai: isThai,
+                        ),
                         style: GoogleFonts.notoSansThai(
-                          fontSize: 11,
+                          fontSize: metrics.tafsirLabelSize,
                           fontWeight: FontWeight.w700,
+                          height: 1.35,
                           color: palette.headerText,
                         ),
                       ),
@@ -1835,15 +2403,16 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
                 Text(
                   ThaiTextProtectionProvider.protectSafe(
                     context,
-                    _shortTafsir!,
+                    slide.tafsirSegment!,
                   ),
+                  textDirection: TextDirection.ltr,
                   textAlign: TextAlign.center,
                   locale: ThaiTextProtectionProvider.localeForText(
-                    _shortTafsir!,
+                    slide.tafsirSegment!,
                     forceThai: isThai,
                   ),
                   style: GoogleFonts.notoSansThai(
-                    fontSize: tafsirSize,
+                    fontSize: metrics.tafsirSize,
                     height: 1.55,
                     color: palette.meaningText,
                   ),
@@ -1853,7 +2422,10 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
           )
         : null;
 
-    final footnotesWidget = _hasFootnotes
+    final footnotesTitle = slide.footnotesIsContinuation
+        ? (isThai ? 'เชิงอรรถ (ต่อ)' : 'Footnotes (cont.)')
+        : (isThai ? 'เชิงอรรถทั้งหมด' : 'Footnotes');
+    final footnotesWidget = slide.footnoteEntries.isNotEmpty
         ? Container(
             width: double.infinity,
             padding: const EdgeInsets.only(top: 12),
@@ -1876,32 +2448,45 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      isThai ? 'เชิงอรรถทั้งหมด' : 'Footnotes',
+                      footnotesTitle,
+                      textDirection: TextDirection.ltr,
                       textAlign: TextAlign.center,
+                      locale: isThai ? const Locale('th', 'TH') : null,
                       style: GoogleFonts.notoSansThai(
-                        fontSize: 10.5,
+                        fontSize: metrics.footnoteLabelSize,
                         fontWeight: FontWeight.w700,
+                        height: 1.35,
                         color: palette.headerText,
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 5),
-                for (var i = 0; i < _footnotes.length; i++)
+                for (final fn in slide.footnoteEntries)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 3),
-                    child: Text(
-                      formatShareFootnoteLine(
-                        id: _footnotes[i].id,
-                        text: _footnotes[i].text,
-                        index: i,
-                      ),
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.notoSansThai(
-                        fontSize: footnoteSize,
-                        height: 1.5,
-                        color: palette.meaningText,
-                      ),
+                    child: Builder(
+                      builder: (ctx) {
+                        final fnLine = formatShareFootnoteLine(
+                          id: fn.id,
+                          text: fn.text,
+                          index: fn.index,
+                        );
+                        return Text(
+                          ThaiTextProtectionProvider.protectSafe(ctx, fnLine),
+                          textDirection: TextDirection.ltr,
+                          textAlign: TextAlign.center,
+                          locale: ThaiTextProtectionProvider.localeForText(
+                            fnLine,
+                            forceThai: isThai,
+                          ),
+                          style: GoogleFonts.notoSansThai(
+                            fontSize: metrics.footnoteSize,
+                            height: 1.5,
+                            color: palette.meaningText,
+                          ),
+                        );
+                      },
                     ),
                   ),
               ],
@@ -1909,133 +2494,85 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
           )
         : null;
 
-    final hasVerseContent = arabicWidget != null ||
-        wbwWidget != null ||
-        translationWidget != null ||
-        tafsirWidget != null;
-    final useLandscapeSplit = _isWidescreen &&
-        reflectionWidget != null &&
-        hasVerseContent &&
-        wbwWidget == null &&
-        footnotesWidget == null;
-
-    final Widget bodyContent;
-    if (useLandscapeSplit) {
-      bodyContent = Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              flex: 5,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  if (arabicWidget != null) ...[
-                    arabicWidget,
-                    if (translationWidget != null) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        width: 64,
-                        height: 1,
-                        color: palette.accentLine.withValues(alpha: 0.22),
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-                  ],
-                  if (translationWidget != null)
-                    SizedBox(width: double.infinity, child: translationWidget),
-                  if (tafsirWidget != null) ...[
-                    const SizedBox(height: 10),
-                    tafsirWidget,
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 20),
-            Expanded(
-              flex: 6,
-              child: reflectionWidget,
-            ),
-          ],
-        ),
-      );
-    } else {
-      bodyContent = Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: _isWidescreen
-              ? (hasFullVerseStack ? 28 : 34)
-              : (hasFullVerseStack ? 20 : (compact ? 22 : 26)),
-          vertical: hasFullVerseStack
-              ? 8
-              : (_isWidescreen ? 12 : (compact ? 12 : 16)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                if (arabicWidget != null) ...[
-                  arabicWidget,
-                  if (wbwWidget != null || translationWidget != null) ...[
-                    SizedBox(
-                      height: hasFullVerseStack ? 9 : (compact ? 12 : 16),
-                    ),
-                    Container(
-                      width: 80,
-                      height: 1,
-                      color: palette.accentLine.withValues(alpha: 0.20),
-                    ),
-                    SizedBox(
-                      height: hasFullVerseStack ? 9 : (compact ? 12 : 16),
-                    ),
-                  ] else
-                    SizedBox(height: compact ? 12 : 16),
-                ],
-                if (wbwWidget != null) ...[
-                  wbwWidget,
-                  if (translationWidget != null) ...[
-                    SizedBox(
-                      height: hasFullVerseStack ? 8 : (compact ? 12 : 16),
-                    ),
-                    Container(
-                      width: 56,
-                      height: 1,
-                      color: palette.accentLine.withValues(alpha: 0.14),
-                    ),
-                    SizedBox(
-                      height: hasFullVerseStack ? 8 : (compact ? 12 : 16),
-                    ),
-                  ] else
-                    SizedBox(height: compact ? 12 : 16),
-                ],
-                if (translationWidget != null)
-                  SizedBox(width: double.infinity, child: translationWidget),
-                if (reflectionWidget != null) ...[
-                  if (arabicWidget != null ||
-                      wbwWidget != null ||
-                      translationWidget != null)
-                    SizedBox(height: compact ? 12 : 16),
-                  reflectionWidget,
-                ],
-                if (tafsirWidget != null) ...[
-                  SizedBox(height: compact ? 12 : 16),
-                  tafsirWidget,
-                ],
+    final bodyContent = Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: metrics.bodyPadH,
+        vertical: metrics.bodyPadV,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (arabicWidget != null) ...[
+                arabicWidget,
+                if (wbwWidget != null || translationWidget != null) ...[
+                  SizedBox(height: metrics.sectionGap),
+                  Container(
+                    width: 80,
+                    height: 1,
+                    color: palette.accentLine.withValues(alpha: 0.20),
+                  ),
+                  SizedBox(height: metrics.sectionGap),
+                ] else if (reflectionWidget != null ||
+                    tafsirWidget != null ||
+                    footnotesWidget != null)
+                  SizedBox(height: metrics.sectionGap),
               ],
-            ),
-            if (footnotesWidget != null) ...[
-              SizedBox(height: compact ? 12 : 16),
-              footnotesWidget,
+              if (wbwWidget != null) ...[
+                wbwWidget,
+                if (translationWidget != null) ...[
+                  SizedBox(height: metrics.wbwGap),
+                  Container(
+                    width: 56,
+                    height: 1,
+                    color: palette.accentLine.withValues(alpha: 0.14),
+                  ),
+                  SizedBox(height: metrics.wbwGap),
+                ] else if (reflectionWidget != null ||
+                    tafsirWidget != null ||
+                    footnotesWidget != null)
+                  SizedBox(height: metrics.sectionGap),
+              ],
+              if (translationWidget != null)
+                SizedBox(width: double.infinity, child: translationWidget),
+              if (reflectionWidget != null) ...[
+                if (arabicWidget != null ||
+                    wbwWidget != null ||
+                    translationWidget != null)
+                  SizedBox(height: metrics.sectionGap),
+                reflectionWidget,
+              ],
+              if (tafsirWidget != null) ...[
+                if (arabicWidget != null ||
+                    wbwWidget != null ||
+                    translationWidget != null ||
+                    reflectionWidget != null)
+                  SizedBox(height: metrics.sectionGap),
+                tafsirWidget,
+              ],
             ],
+          ),
+          if (footnotesWidget != null) ...[
+            if (arabicWidget != null ||
+                wbwWidget != null ||
+                translationWidget != null ||
+                reflectionWidget != null ||
+                tafsirWidget != null)
+              SizedBox(height: metrics.sectionGap),
+            footnotesWidget,
           ],
-        ),
-      );
-    }
+        ],
+      ),
+    );
+
+    final headerText = '${widget.surahName} · $_verseKey';
+    final footerText = slide.total > 1
+        ? 'quran-th.com  ·  ${slide.index + 1} / ${slide.total}'
+        : 'quran-th.com';
 
     final foregroundColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2043,24 +2580,32 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
         // Minimal Centered Top Reference
         Padding(
           padding: EdgeInsets.fromLTRB(
-            _isWidescreen ? 28 : (hasFullVerseStack ? 24 : 28),
-            hasFullVerseStack ? 14 : (_isWidescreen ? 16 : 20),
-            _isWidescreen ? 28 : (hasFullVerseStack ? 24 : 28),
-            hasFullVerseStack ? 4 : 6,
+            _isWidescreen ? 28 : (metrics.hasFullVerseStack ? 24 : 28),
+            metrics.hasFullVerseStack ? 14 : (_isWidescreen ? 16 : 20),
+            _isWidescreen ? 28 : (metrics.hasFullVerseStack ? 24 : 28),
+            metrics.hasFullVerseStack ? 4 : 6,
           ),
           child: Column(
             children: [
               Text(
-                '${widget.surahName} · $_verseKey',
+                ThaiTextProtectionProvider.protectSafe(context, headerText),
+                textDirection: TextDirection.ltr,
                 textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                locale: ThaiTextProtectionProvider.localeForText(
+                  headerText,
+                  forceThai: isThai,
+                ),
                 style: GoogleFonts.notoSansThai(
-                  fontSize: 12,
+                  fontSize: metrics.headerLabelSize,
                   fontWeight: FontWeight.w600,
+                  height: 1.35,
                   letterSpacing: 0.3,
                   color: palette.headerSubText,
                 ),
               ),
-              SizedBox(height: hasFullVerseStack ? 5 : 7),
+              SizedBox(height: metrics.hasFullVerseStack ? 5 : 7),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -2091,35 +2636,32 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
           ),
         ),
 
-        // Card Body: fills available space inside strict aspect ratio and scales
-        // down proportionally if long Tadabbur or study stack exceeds bounds.
+        // Strict Fixed-Ratio Body: centered inside exact aspect ratio with
+        // zero inner FittedBox squeezing.
         Expanded(
           child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.center,
-              child: SizedBox(
-                width: _cardWidth - 2,
-                child: bodyContent,
-              ),
-            ),
+            child: bodyContent,
           ),
         ),
 
-        // Quiet Centered Bottom Watermark
+        // Quiet Centered Bottom Watermark + Slide Counter
         Padding(
           padding: EdgeInsets.fromLTRB(
-            _isWidescreen ? 28 : (hasFullVerseStack ? 24 : 28),
-            hasFullVerseStack ? 2 : 4,
-            _isWidescreen ? 28 : (hasFullVerseStack ? 24 : 28),
-            hasFullVerseStack ? 12 : (_isWidescreen ? 14 : 18),
+            _isWidescreen ? 28 : (metrics.hasFullVerseStack ? 24 : 28),
+            metrics.hasFullVerseStack ? 2 : 4,
+            _isWidescreen ? 28 : (metrics.hasFullVerseStack ? 24 : 28),
+            metrics.hasFullVerseStack ? 12 : (_isWidescreen ? 14 : 18),
           ),
           child: Text(
-            'quran-th.com',
+            footerText,
+            textDirection: TextDirection.ltr,
             textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: GoogleFonts.notoSans(
-              fontSize: 11,
+              fontSize: metrics.footerLabelSize,
               fontWeight: FontWeight.w500,
+              height: 1.35,
               letterSpacing: 0.6,
               color: palette.footerText.withValues(alpha: 0.78),
             ),
@@ -2129,7 +2671,7 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
     );
 
     return Container(
-      key: const ValueKey('verse_share_card'),
+      key: cardKey,
       clipBehavior: Clip.hardEdge,
       decoration: BoxDecoration(
         color: palette.containerBg,
@@ -2160,6 +2702,12 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
                                 const Color(0xFF0A2A44).withValues(alpha: 0.30),
                                 const Color(0xFF09243C).withValues(alpha: 0.46),
                               ]
+                            : _theme == ShareCardTheme.night
+                            ? [
+                                const Color(0xFF0A162E).withValues(alpha: 0.22),
+                                const Color(0xFF0A162E).withValues(alpha: 0.28),
+                                const Color(0xFF081022).withValues(alpha: 0.44),
+                              ]
                             : [
                                 const Color(0xFF0A0E12).withValues(alpha: 0.60),
                                 const Color(0xFF0A0E12).withValues(alpha: 0.48),
@@ -2179,10 +2727,20 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
   Widget _buildReflectionCardBox(
     _ShareCardPalette palette,
     bool isThai,
-    double reflectionFontSize,
-  ) {
-    final trimmed = widget.reflectionText!.trim();
-    final isLongReflection = trimmed.length > 240;
+    double reflectionFontSize, {
+    required String text,
+    required bool isContinuation,
+    required bool isLongReflection,
+    required double labelSize,
+    required double authorSize,
+  }) {
+    final authorName = _resolvedReflectionAuthor(isThai);
+    final authorLabel = '— $authorName';
+    final headerTitle = isContinuation
+        ? (isThai
+            ? 'ข้อคิดตะดับบุร (ต่อ) — $authorName'
+            : 'Tadabbur Reflection (cont.) — $authorName')
+        : (isThai ? 'ข้อคิดตะดับบุร • Tadabbur' : 'Reflection • Tadabbur');
 
     return Container(
       width: double.infinity,
@@ -2192,7 +2750,7 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
       ),
       decoration: BoxDecoration(
         color: palette.reflectionBg,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppTheme.radius),
       ),
       child: Column(
         crossAxisAlignment: isLongReflection
@@ -2200,11 +2758,17 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
             : CrossAxisAlignment.center,
         children: [
           Text(
-            isThai ? 'ข้อคิดตะดับบุร • Tadabbur' : 'Reflection • Tadabbur',
+            ThaiTextProtectionProvider.protectSafe(context, headerTitle),
+            textDirection: TextDirection.ltr,
             textAlign: isLongReflection ? TextAlign.start : TextAlign.center,
+            locale: ThaiTextProtectionProvider.localeForText(
+              headerTitle,
+              forceThai: isThai,
+            ),
             style: GoogleFonts.notoSansThai(
-              fontSize: 10.5,
+              fontSize: labelSize,
               fontWeight: FontWeight.w700,
+              height: 1.35,
               color: palette.watermark,
             ),
           ),
@@ -2212,11 +2776,12 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
           Text(
             ThaiTextProtectionProvider.protectSafe(
               context,
-              trimmed,
+              text,
             ),
+            textDirection: TextDirection.ltr,
             textAlign: isLongReflection ? TextAlign.start : TextAlign.center,
             locale: ThaiTextProtectionProvider.localeForText(
-              trimmed,
+              text,
               forceThai: isThai,
             ),
             style: GoogleFonts.notoSansThai(
@@ -2226,14 +2791,23 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
               color: palette.meaningText,
             ),
           ),
-          if (_includeAuthor && _hasAuthorInput) ...[
+          if (!isContinuation) ...[
             const SizedBox(height: 6),
             Text(
-              '— ${widget.reflectionAuthor!.trim()}',
+              ThaiTextProtectionProvider.protectSafe(
+                context,
+                authorLabel,
+              ),
+              textDirection: TextDirection.ltr,
               textAlign: isLongReflection ? TextAlign.start : TextAlign.center,
+              locale: ThaiTextProtectionProvider.localeForText(
+                authorLabel,
+                forceThai: isThai,
+              ),
               style: GoogleFonts.notoSansThai(
-                fontSize: 11.5,
+                fontSize: authorSize,
                 fontWeight: FontWeight.w600,
+                height: 1.35,
                 color: palette.headerSubText,
               ),
             ),
@@ -2249,45 +2823,74 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
     required String label,
     required VoidCallback? onPressed,
     bool isLoading = false,
+    bool compact = false,
   }) {
     return Expanded(
-      child: OutlinedButton.icon(
+      child: OutlinedButton(
         onPressed: onPressed,
         style: OutlinedButton.styleFrom(
           backgroundColor: colors.surfaceMuted,
           foregroundColor: colors.textStrong,
           side: BorderSide(color: colors.borderSoft),
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+          padding: EdgeInsets.symmetric(
+            vertical: 10,
+            horizontal: compact ? 6 : 8,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppTheme.radiusSm),
           ),
         ),
-        icon: isLoading
-            ? SizedBox(
-                width: 15,
-                height: 15,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isLoading)
+              SizedBox(
+                width: compact ? 14 : 15,
+                height: compact ? 14 : 15,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
                   color: colors.primary,
                 ),
               )
-            : Icon(icon, size: 16, color: colors.textMuted),
-        label: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: GoogleFonts.notoSansThai(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: colors.textStrong,
-          ),
+            else
+              Icon(
+                icon,
+                size: compact ? 15 : 16,
+                color: colors.textMuted,
+              ),
+            SizedBox(width: compact ? 4 : 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.notoSansThai(
+                  fontSize: compact ? 12 : 13,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textStrong,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildStickyBottomBar(AppThemeColors colors, bool isThai) {
+  Widget _buildStickyBottomBar(
+    AppThemeColors colors,
+    bool isThai,
+    List<ShareSlideData> slides,
+  ) {
     final anyBusy = _isGenerating || _isCopyingImage || _isSavingImage;
+    final shareLabel = _isGenerating
+        ? (isThai ? 'กำลังสร้าง...' : 'Sharing...')
+        : (slides.length > 1
+            ? (isThai
+                ? 'แชร์ทั้งหมด (${slides.length} สไลด์)'
+                : 'Share All (${slides.length} Slides)')
+            : (isThai ? 'แชร์' : 'Share'));
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
       decoration: BoxDecoration(
@@ -2308,10 +2911,9 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
               const SizedBox(width: 8),
               _buildSecondaryActionButton(
                 colors: colors,
-                icon: Icons.image_outlined,
-                label: isThai ? 'คัดลอกรูป' : 'Copy Image',
-                isLoading: _isCopyingImage,
-                onPressed: anyBusy ? null : _handleCopyImage,
+                icon: Icons.link_rounded,
+                label: isThai ? 'คัดลอกลิงก์' : 'Copy Link',
+                onPressed: _handleCopyLink,
               ),
             ],
           ),
@@ -2320,49 +2922,71 @@ class _VerseShareSheetState extends State<VerseShareSheet> {
             children: [
               _buildSecondaryActionButton(
                 colors: colors,
+                icon: Icons.image_outlined,
+                label: isThai ? 'คัดลอกรูป' : 'Copy Image',
+                isLoading: _isCopyingImage,
+                compact: true,
+                onPressed: anyBusy ? null : () => _handleCopyImage(slides),
+              ),
+              const SizedBox(width: 6),
+              _buildSecondaryActionButton(
+                colors: colors,
                 icon: Icons.download_rounded,
                 label: isThai ? 'บันทึกภาพ' : 'Save Image',
                 isLoading: _isSavingImage,
-                onPressed: anyBusy ? null : _handleSaveImage,
+                compact: true,
+                onPressed: anyBusy ? null : () => _handleSaveImage(slides),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Expanded(
-                child: ElevatedButton.icon(
+                child: ElevatedButton(
                   key: _shareButtonKey,
-                  onPressed: anyBusy ? null : _handleShareImage,
+                  onPressed: anyBusy ? null : () => _handleShareImage(slides),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0E5A4A),
+                    backgroundColor: colors.primary,
                     foregroundColor: Colors.white,
                     elevation: 0,
                     padding: const EdgeInsets.symmetric(
                       vertical: 10,
-                      horizontal: 10,
+                      horizontal: 8,
                     ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                     ),
                   ),
-                  icon: _isGenerating
-                      ? const SizedBox(
-                          width: 15,
-                          height: 15,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_isGenerating)
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
                             color: Colors.white,
                           ),
                         )
-                      : const Icon(Icons.share_outlined, size: 16),
-                  label: Text(
-                    _isGenerating
-                        ? (isThai ? 'กำลังสร้างภาพ...' : 'Sharing...')
-                        : (isThai ? 'แชร์' : 'Share'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.notoSansThai(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                    ),
+                      else
+                        const Icon(
+                          Icons.share_outlined,
+                          size: 15,
+                          color: Colors.white,
+                        ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          shareLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.notoSansThai(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),

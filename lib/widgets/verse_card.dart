@@ -685,39 +685,55 @@ class _VerseCardState extends State<VerseCard> {
   }
 
   void _copyVerseText() {
-    final text = StringBuffer();
-    if (widget.verse.arabic.trim().isNotEmpty) {
-      text.writeln(
-        formatArabicAyahText(
-          widget.verse.arabic,
-          verseNumber: widget.verse.id,
-        ),
-      );
-      text.writeln();
-    }
-    if (widget.verse.thaiV3.trim().isNotEmpty) {
-      text.writeln(widget.verse.thaiV3.trim());
-    } else if (widget.verse.thaiV2.trim().isNotEmpty) {
-      text.writeln(widget.verse.thaiV2.trim());
-    } else if (widget.verse.english.trim().isNotEmpty) {
-      text.writeln(widget.verse.english.trim());
-    }
+    final settings = Provider.of<SettingsProvider>(context, listen: false);
+    final transManager = Provider.of<TranslationManagerProvider>(
+      context,
+      listen: false,
+    );
+    final isThai = settings.languageCode == 'th';
+    final verseKey = '${widget.verse.surahId}:${widget.verse.id}';
+    final surahName = surahDisplayName(
+      widget.verse.surahId,
+      isThai: isThai,
+    );
+    final resolvedTranslation = resolveVerseTranslationText(
+      context: context,
+      verseKey: verseKey,
+      verse: widget.verse,
+      settings: settings,
+      transManager: transManager,
+      repository: widget.repository,
+    );
     final currentTafsir = _getTafsir();
-    if (_showTafsirBox && currentTafsir?.trim().isNotEmpty == true) {
-      text
-        ..writeln()
-        ..writeln('Short tafsir')
-        ..writeln(currentTafsir!.trim());
-    }
-    text
-      ..writeln()
-      ..write('${widget.verse.surahId}:${widget.verse.id}');
+    final formatted = formatVerseShareText(
+      SharePayload(
+        surahId: widget.verse.surahId,
+        verseId: widget.verse.id,
+        verseKey: verseKey,
+        surahName: surahName,
+        arabic: widget.verse.arabic.trim().isNotEmpty
+            ? formatArabicAyahText(
+                widget.verse.arabic,
+                verseNumber: widget.verse.id,
+              )
+            : null,
+        translation: resolvedTranslation,
+        translationVersion: settings.primaryTranslationId,
+        url: 'https://quran-th.com/surah/${widget.verse.surahId}#v-${widget.verse.id}',
+      ),
+      'arabic_and_translation',
+      language: isThai ? 'th' : 'en',
+      shortTafsir: _showTafsirBox ? currentTafsir : null,
+      shortTafsirLabel: _showTafsirBox ? _getTafsirSource() : null,
+    );
 
-    Clipboard.setData(ClipboardData(text: text.toString()));
+    Clipboard.setData(ClipboardData(text: formatted));
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Copied verse text'),
-        duration: Duration(seconds: 1),
+      SnackBar(
+        content: Text(
+          isThai ? 'คัดลอกข้อความอายะฮฺแล้ว' : 'Copied verse text',
+        ),
+        duration: const Duration(seconds: 1),
       ),
     );
   }
@@ -726,24 +742,10 @@ class _VerseCardState extends State<VerseCard> {
     SettingsProvider settings,
     TranslationManagerProvider transManager,
   ) {
-    final canonical = TranslationConstants.resolveTranslationId(
+    return resolveTranslationShareLabel(
       settings.primaryTranslationId,
+      transManager: transManager,
     );
-    if (canonical == 'thai_v3') return 'ไทย - King Fahd';
-    final known = TranslationConstants.getKnownOption(canonical);
-    if (known != null) return known.name.replaceAll('(Offline)', '').trim();
-    final apiId = TranslationConstants.resolveApiId(
-      settings.primaryTranslationId,
-    );
-    if (apiId != null) {
-      for (final t in transManager.downloadedTranslations) {
-        if (t['id'] == apiId &&
-            (t['name']?.toString().trim().isNotEmpty ?? false)) {
-          return t['name'].toString().trim();
-        }
-      }
-    }
-    return null;
   }
 
   Future<void> _shareVerseImage() async {

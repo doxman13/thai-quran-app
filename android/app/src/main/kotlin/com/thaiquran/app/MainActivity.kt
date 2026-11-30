@@ -12,10 +12,12 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.view.KeyEvent
+import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 
 class MainActivity : AudioServiceFragmentActivity() {
@@ -85,14 +87,20 @@ class MainActivity : AudioServiceFragmentActivity() {
                 }
                 "copyImage" -> {
                     val bytes = call.argument<ByteArray>("bytes")
-                    val fileName = call.argument<String>("fileName") ?: "quran_share.png"
                     if (bytes == null || bytes.isEmpty()) {
                         result.error("invalid_args", "Missing image bytes", null)
                         return@setMethodCallHandler
                     }
                     Thread {
                         try {
-                            val uri = insertImageToMediaStore(bytes, fileName, "image/png")
+                            val dir = File(cacheDir, "clipboard_share").apply { mkdirs() }
+                            val file = File(dir, "quran_share_clipboard.png")
+                            file.writeBytes(bytes)
+                            val uri = FileProvider.getUriForFile(
+                                this,
+                                "${applicationContext.packageName}.fileprovider",
+                                file
+                            )
                             runOnUiThread {
                                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 if (clipboard == null) {

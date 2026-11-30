@@ -96,19 +96,29 @@ func OrtGetApiBase() -> UnsafeRawPointer?
   private func handleEncodeJpeg(call: FlutterMethodCall, result: @escaping FlutterResult) {
     guard
       let args = call.arguments as? [String: Any],
-      let typedData = args["bytes"] as? FlutterStandardTypedData,
-      let image = UIImage(data: typedData.data)
+      let typedData = args["bytes"] as? FlutterStandardTypedData
     else {
       result(FlutterError(code: "invalid_args", message: "Missing or invalid image bytes", details: nil))
       return
     }
+    let rawData = typedData.data
     let qualityArg = args["quality"] as? Int ?? 95
     let quality = max(0.1, min(1.0, CGFloat(qualityArg) / 100.0))
-    guard let jpeg = image.jpegData(compressionQuality: quality) else {
-      result(FlutterError(code: "encode_failed", message: "Failed to encode JPEG", details: nil))
-      return
+
+    DispatchQueue.global(qos: .userInitiated).async {
+      guard
+        let image = UIImage(data: rawData),
+        let jpeg = image.jpegData(compressionQuality: quality)
+      else {
+        DispatchQueue.main.async {
+          result(FlutterError(code: "encode_failed", message: "Failed to encode JPEG", details: nil))
+        }
+        return
+      }
+      DispatchQueue.main.async {
+        result(FlutterStandardTypedData(bytes: jpeg))
+      }
     }
-    result(FlutterStandardTypedData(bytes: jpeg))
   }
 
   private func handleCopyImage(call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -194,12 +204,20 @@ func OrtGetApiBase() -> UnsafeRawPointer?
   }
 
   private func handleShareImage(call: FlutterMethodCall, result: @escaping FlutterResult) {
-    guard
-      let args = call.arguments as? [String: Any],
-      let filePath = args["filePath"] as? String,
-      !filePath.isEmpty
-    else {
-      result(FlutterError(code: "invalid_args", message: "Missing filePath", details: nil))
+    guard let args = call.arguments as? [String: Any] else {
+      result(FlutterError(code: "invalid_args", message: "Missing arguments", details: nil))
+      return
+    }
+
+    var resolvedPaths: [String] = []
+    if let paths = args["filePaths"] as? [String] {
+      resolvedPaths = paths.filter { !$0.isEmpty }
+    } else if let filePath = args["filePath"] as? String, !filePath.isEmpty {
+      resolvedPaths = [filePath]
+    }
+
+    guard !resolvedPaths.isEmpty else {
+      result(FlutterError(code: "invalid_args", message: "Missing filePath or filePaths", details: nil))
       return
     }
 
@@ -209,8 +227,7 @@ func OrtGetApiBase() -> UnsafeRawPointer?
     let originWidth = args["originWidth"] as? Double
     let originHeight = args["originHeight"] as? Double
 
-    let fileURL = URL(fileURLWithPath: filePath)
-    var items: [Any] = [fileURL]
+    var items: [Any] = resolvedPaths.map { URL(fileURLWithPath: $0) }
     if let text = text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       items.append(SmartShareTextItemSource(text: text))
     }

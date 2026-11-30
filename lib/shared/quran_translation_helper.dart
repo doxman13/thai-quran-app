@@ -308,3 +308,26 @@ TextStyle getTranslationTextStyle(
     color: effectiveColor,
   );
 }
+
+/// Resolves a clean human-readable label for a translation ID (for Share Cards).
+String resolveTranslationShareLabel(
+  String translationId, {
+  TranslationManagerProvider? transManager,
+}) {
+  final canonical = TranslationConstants.resolveTranslationId(translationId);
+  if (canonical == 'thai_v3') return 'ไทย - King Fahd';
+  final known = TranslationConstants.getKnownOption(canonical);
+  if (known != null) return known.name.replaceAll('(Offline)', '').trim();
+  if (transManager != null) {
+    final apiId = TranslationConstants.resolveApiId(translationId);
+    if (apiId != null) {
+      for (final t in transManager.downloadedTranslations) {
+        if (t['id'] == apiId &&
+            (t['name']?.toString().trim().isNotEmpty ?? false)) {
+          return t['name'].toString().trim();
+        }
+      }
+    }
+  }
+  return 'ไทย - King Fahd';
+}

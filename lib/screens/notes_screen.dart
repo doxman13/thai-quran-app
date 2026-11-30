@@ -74,6 +74,8 @@ class NotesScreen extends StatelessWidget {
                   surahId: surahId,
                   verseId: verseId,
                   noteContent: noteContent,
+                  noteId: entry.value.id,
+                  isPublic: entry.value.isPublic,
                   onTap: () {
                     Navigator.push(
                       context,
@@ -196,6 +198,8 @@ class _NoteCard extends StatefulWidget {
   final String surahId;
   final String verseId;
   final String noteContent;
+  final String noteId;
+  final bool isPublic;
   final VoidCallback onTap;
   final VoidCallback onDelete;
 
@@ -207,6 +211,8 @@ class _NoteCard extends StatefulWidget {
     required this.surahId,
     required this.verseId,
     required this.noteContent,
+    required this.noteId,
+    required this.isPublic,
     required this.onTap,
     required this.onDelete,
   });
@@ -318,6 +324,15 @@ class _NoteCardState extends State<_NoteCard> {
                         reflectionText: widget.noteContent.trim().isNotEmpty
                             ? widget.noteContent
                             : null,
+                        reflectionAuthor: resolveShareReflectionAuthor(
+                          isThai: isThai,
+                        ),
+                        shareUrlOverride: buildTadabburShareUrl(
+                          surahId: widget.surahId,
+                          verseId: widget.verseId,
+                          isPublic: widget.isPublic,
+                          noteId: widget.noteId,
+                        ),
                         repository: widget.repository,
                         isThai: isThai,
                       );

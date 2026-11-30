@@ -1804,9 +1804,15 @@ class _NoteCardState extends State<_NoteCard> {
                       reflectionText: note.noteText.trim().isNotEmpty
                           ? note.noteText
                           : null,
-                      shareUrlOverride: note.isPublic
-                          ? 'https://quran-th.com/tadabbur/community?surah=${note.surahId}&ayah=${note.verseId}'
-                          : 'https://quran-th.com/surah/${note.surahId}#v-${note.verseId}',
+                      reflectionAuthor: resolveShareReflectionAuthor(
+                        isThai: isThai,
+                      ),
+                      shareUrlOverride: buildTadabburShareUrl(
+                        surahId: note.surahId,
+                        verseId: note.verseId,
+                        isPublic: note.isPublic,
+                        noteId: note.id,
+                      ),
                       repository: widget.repository,
                       isThai: isThai,
                     );
