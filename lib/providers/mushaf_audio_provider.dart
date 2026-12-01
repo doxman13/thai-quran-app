@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:audio_service/audio_service.dart';
@@ -28,6 +29,9 @@ class MushafAudioProvider extends ChangeNotifier {
 
   final Map<int, Map<String, dynamic>> _chapterDataCache = {};
   int _reciterId = 7;
+  bool _needsReloadOnPlay = false;
+  bool _reciterSyncedFromSettings = false;
+  bool _disposed = false;
 
   int get reciterId => _reciterId;
 
@@ -38,12 +42,68 @@ class MushafAudioProvider extends ChangeNotifier {
     );
   }
 
-  void setReciterId(int id) {
-    if (_reciterId != id) {
-      _reciterId = id;
-      _chapterDataCache.clear();
+  Future<bool> pauseForPreview() async {
+    if (!_isPlaying) return false;
+    await _audioPlayer.pause();
+    return true;
+  }
+
+  Future<void> setReciterId(
+    int id, {
+    bool reloadIfActive = true,
+    bool forceReload = false,
+    bool deferNotify = false,
+  }) async {
+    _reciterSyncedFromSettings = true;
+    if (_reciterId == id) {
+      if (forceReload &&
+          !_isPlaying &&
+          _playlist.isNotEmpty &&
+          _playlistIndex >= 0) {
+        await _audioPlayer.play();
+      }
+      return;
+    }
+    _reciterId = id;
+    _chapterDataCache.clear();
+    final wasActive = _isPlaying || _isLoading;
+    final hasLoadedPlaylist = _playlist.isNotEmpty && _playlistIndex >= 0;
+
+    if (deferNotify) {
+      scheduleMicrotask(() {
+        if (!_disposed) notifyListeners();
+      });
+    } else {
       notifyListeners();
     }
+
+    if ((forceReload || (reloadIfActive && wasActive)) && hasLoadedPlaylist) {
+      final targetIndex = _playlistIndex;
+      _currentIndexSubscription?.cancel();
+      _currentIndexSubscription = null;
+      await _audioPlayer.stop();
+      await _loadAndPlayPlaylist(targetIndex);
+    } else if (hasLoadedPlaylist && _currentVerseKey != null) {
+      _needsReloadOnPlay = true;
+      _currentIndexSubscription?.cancel();
+      _currentIndexSubscription = null;
+      await _audioPlayer.stop();
+    }
+  }
+
+  void syncReciterFromSettings(int id) {
+    _reciterSyncedFromSettings = true;
+    if (_reciterId == id) return;
+    final inBuild =
+        WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks;
+    unawaited(
+      setReciterId(
+        id,
+        reloadIfActive: false,
+        deferNotify: inBuild,
+      ),
+    );
   }
 
   MushafAudioProvider() {
@@ -55,7 +115,13 @@ class MushafAudioProvider extends ChangeNotifier {
   Future<void> _loadReciterPreference() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      _reciterId = prefs.getInt('selected_reciter_id') ?? 7;
+      if (_reciterSyncedFromSettings) return;
+      final savedId = prefs.getInt('selected_reciter_id') ?? 7;
+      if (_reciterId != savedId) {
+        _reciterId = savedId;
+        _chapterDataCache.clear();
+        if (!_disposed) notifyListeners();
+      }
     } catch (_) {}
   }
 
@@ -245,6 +311,11 @@ class MushafAudioProvider extends ChangeNotifier {
   Future<void> togglePlayPause() async {
     if (_isPlaying) {
       await _audioPlayer.pause();
+    } else if (_needsReloadOnPlay &&
+        _playlist.isNotEmpty &&
+        _playlistIndex >= 0) {
+      _needsReloadOnPlay = false;
+      await _loadAndPlayPlaylist(_playlistIndex);
     } else {
       if (_currentVerseKey != null) {
         await _audioPlayer.play();
@@ -253,6 +324,7 @@ class MushafAudioProvider extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    _needsReloadOnPlay = false;
     _currentIndexSubscription?.cancel();
     _currentIndexSubscription = null;
     await _audioPlayer.stop();
@@ -282,6 +354,7 @@ class MushafAudioProvider extends ChangeNotifier {
   }
 
   Future<void> _loadAndPlayPlaylist(int startVerseIndex) async {
+    _needsReloadOnPlay = false;
     _isLoading = true;
     notifyListeners();
 
@@ -505,6 +578,7 @@ class MushafAudioProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _playerStateSubscription?.cancel();
     _currentIndexSubscription?.cancel();
     _audioPlayer.dispose();

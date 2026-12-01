@@ -8,7 +8,6 @@ import '../data/quran_foundation_repository.dart';
 import '../data/quran_repository.dart';
 import '../database/hifz_repository.dart';
 import '../providers/local_reading_provider.dart';
-import '../providers/mushaf_audio_provider.dart';
 import '../providers/mushaf_reading_provider.dart';
 import '../providers/notes_provider.dart';
 import '../providers/settings_provider.dart';
@@ -22,6 +21,7 @@ import '../widgets/support_dialog.dart';
 import '../widgets/tajweed_color_guide_sheet.dart';
 import '../widgets/translation_download_dialog.dart';
 import '../widgets/auth_bottom_sheet.dart';
+import '../widgets/reciter_picker_sheet.dart';
 import 'bookmarks_screen.dart';
 import 'goals_screen.dart';
 import 'hifz_settings_screen.dart' show HifzControlsSheet;
@@ -826,10 +826,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   _RevealListTile(
                     icon: Icons.graphic_eq_rounded,
-                    iconBg: const Color(0xFFFCE7F3),
-                    iconColor: const Color(0xFFDB2777),
+                    iconBg: colors.primaryLight,
+                    iconColor: colors.primary,
                     title: isThai ? 'เสียงผู้อ่านกุรอาน' : 'Recitation Voice',
-                    subtitle: settings.reciterName,
+                    subtitle: settings.reciterDisplayName,
                     onTap: () => _showReciterSheet(
                       context,
                       settings,
@@ -2009,99 +2009,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     AppThemeColors colors,
     bool isThai,
   ) {
-    final mushafAudio = Provider.of<MushafAudioProvider>(context, listen: false);
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: colors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: colors.borderSoft,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                Text(
-                  isThai ? 'เสียงผู้อ่านอัลกุรอาน' : 'Quran Reciter',
-                  style: GoogleFonts.notoSansThai(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                    color: colors.textStrong,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ...kSupportedReciters.map((reciter) {
-                  final isSelected = settings.reciterId == reciter.id;
-                  return ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    leading: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? colors.primary.withValues(alpha: 0.12)
-                            : const Color(0xFFFCE7F3),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Icon(
-                        Icons.graphic_eq_rounded,
-                        color: isSelected
-                            ? colors.primary
-                            : const Color(0xFFDB2777),
-                      ),
-                    ),
-                    title: Text(
-                      reciter.displayName(settings.languageCode),
-                      style: GoogleFonts.notoSansThai(
-                        fontSize: 14,
-                        fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                        color: isSelected ? colors.primary : colors.textStrong,
-                      ),
-                    ),
-                    subtitle: Text(
-                      reciter.style,
-                      style: GoogleFonts.notoSansThai(
-                        fontSize: 12,
-                        color: colors.textMuted,
-                      ),
-                    ),
-                    trailing: isSelected
-                        ? Icon(
-                            Icons.check_circle_rounded,
-                            color: colors.primary,
-                          )
-                        : null,
-                    onTap: () {
-                      settings.setReciterId(reciter.id);
-                      mushafAudio.setReciterId(reciter.id);
-                      Navigator.pop(ctx);
-                    },
-                  );
-                }),
-              ],
-            ),
-          ),
-        );
-      },
-    );
+    ReciterPickerSheet.show(context);
   }
 
   // ── Bottom Sheet: Hifz & Bluetooth Devices ─────────────────────────────────

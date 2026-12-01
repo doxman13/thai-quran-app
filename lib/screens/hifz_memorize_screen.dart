@@ -42,6 +42,7 @@ import '../utils/html_parser.dart';
 import '../providers/recitation_tracker_provider.dart';
 import '../models/recitation_event.dart';
 import '../widgets/voice_recitation_banner.dart';
+import '../widgets/reciter_picker_sheet.dart';
 import '../models/hifz_verse_chunk.dart';
 import '../services/waqf_chunker_service.dart';
 import '../widgets/mushaf_page_skeleton.dart';
@@ -135,6 +136,19 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
   RecitationTrackerProvider? _trackerProvider;
   BleRemoteProvider? _bleProvider;
   String? _lastObservedAudioVerseKey;
+  bool _hifzAudioStartedInSession = false;
+  final Map<String, Future<MushafPage>> _pageFutureCache = {};
+
+  Future<MushafPage> _getMushafPageFuture(int mushafId, int pageNumber) {
+    final key = '$mushafId:$pageNumber';
+    return _pageFutureCache.putIfAbsent(
+      key,
+      () => widget.foundationRepository.fetchPage(
+        mushafId: mushafId,
+        pageNumber: pageNumber,
+      ),
+    );
+  }
 
   GlobalKey _keyForVerse(int surah, int verse) {
     return _verseItemKeys.putIfAbsent('$surah:$verse', GlobalKey.new);
@@ -285,16 +299,20 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     }
   }
 
-  void _handleRoundRestartOrStepChange(int surah, int startAyah) {
+  void _handleRoundRestartOrStepChange(
+    int surah,
+    int startAyah, {
+    bool animate = true,
+  }) {
     final targetPage = getMedinaMushafPageNumber(surah, startAyah);
     if (_isMushafView) {
-      _animateToMushafPage(targetPage, animate: true);
+      _animateToMushafPage(targetPage, animate: animate);
     } else {
-      _scrollToVerse(surah, startAyah, animate: true);
+      _scrollToVerse(surah, startAyah, animate: animate);
     }
   }
 
-  void _syncToCurrentTaskOrStepStart() {
+  void _syncToCurrentTaskOrStepStart({bool animate = true}) {
     int surahNumber = _hifzProvider.currentSurahNumber;
     final int startAyah;
     if (_hifzProvider.sessionType == HifzSessionType.newVerses) {
@@ -316,12 +334,18 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
         startAyah = step?.verseStart ?? 1;
       }
     }
-    _handleRoundRestartOrStepChange(surahNumber, startAyah);
+    _handleRoundRestartOrStepChange(surahNumber, startAyah, animate: animate);
   }
 
   void _onAudioStateChanged() {
     final audio = _audioProvider;
-    if (audio == null || !audio.isPlaying) return;
+    if (audio == null) return;
+    if (!audio.isPlaying && !audio.isLoading && audio.currentVerseKey == null) {
+      _hifzAudioStartedInSession = false;
+      _lastObservedAudioVerseKey = null;
+      return;
+    }
+    if (!_hifzAudioStartedInSession || !audio.isPlaying) return;
 
     // Audio Guide Feedback Protection: pause voice tracking during model recitation
     final tracker = Provider.of<RecitationTrackerProvider>(context, listen: false);
@@ -556,8 +580,8 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
         _selectedStartVerse = snap.nvStartVerse ?? widget.startVerse;
         _selectedEndVerse = snap.nvEndVerse ?? widget.endVerse;
         final targetSurah = snap.nvSurahNumber ?? widget.surahNumber;
-        final resumeVerse = restored.currentTask?.verseNumbers.first ??
-            snap.currentVerse ??
+        final resumeVerse = snap.currentVerse ??
+            restored.currentTask?.verseNumbers.first ??
             _selectedStartVerse;
         _currentPage = getMedinaMushafPageNumber(targetSurah, resumeVerse);
         _selectedPage = _currentPage;
@@ -635,8 +659,14 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       );
     }
 
-    _newVersesPageController = PageController(initialPage: (_currentPage - 1).clamp(0, 603));
-    _reviewPageController = PageController(initialPage: (_currentPage - 1).clamp(0, 603));
+    _newVersesPageController = PageController(
+      initialPage: (_currentPage - 1).clamp(0, 603),
+      keepPage: false,
+    );
+    _reviewPageController = PageController(
+      initialPage: (_currentPage - 1).clamp(0, 603),
+      keepPage: false,
+    );
 
     if (_hifzProvider.sessionType == HifzSessionType.newVerses) {
       _loadVerseChunks(syncAfterHydration: widget.resumeSessionSnapshot != null);
@@ -656,7 +686,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       if (regenerate) {
         _hifzProvider.setVerseChunks({}, enable: false);
         if (syncAfterHydration) {
-          _syncToCurrentTaskOrStepStart();
+          _syncToCurrentTaskOrStepStart(animate: false);
         }
       }
       return;
@@ -678,7 +708,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       if (regenerate) {
         _hifzProvider.setVerseChunks(chunksMap, enable: true);
         if (syncAfterHydration) {
-          _syncToCurrentTaskOrStepStart();
+          _syncToCurrentTaskOrStepStart(animate: false);
         }
       }
     } catch (e) {
@@ -1340,6 +1370,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     if (_audioProvider != audio) {
       _audioProvider?.removeListener(_onAudioStateChanged);
       _audioProvider = audio;
+      _lastObservedAudioVerseKey = audio.currentVerseKey;
       _audioProvider?.addListener(_onAudioStateChanged);
     }
   }
@@ -1575,8 +1606,8 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
         _selectedRepeatStart = snap.nvRepeatStart ?? _selectedRepeatStart;
         _selectedStartVerse = snap.nvStartVerse ?? _selectedStartVerse;
         _selectedEndVerse = snap.nvEndVerse ?? _selectedEndVerse;
-        final targetVerse = restored.currentTask?.verseNumbers.first ??
-            snap.currentVerse ??
+        final targetVerse = snap.currentVerse ??
+            restored.currentTask?.verseNumbers.first ??
             _selectedStartVerse;
         targetPage =
             getMedinaMushafPageNumber(restored.surahNumber, targetVerse);
@@ -1600,11 +1631,17 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
         _selectedPage = targetPage;
         if (!_newVersesPageController.hasClients) {
           _newVersesPageController.dispose();
-          _newVersesPageController = PageController(initialPage: targetIndex);
+          _newVersesPageController = PageController(
+            initialPage: targetIndex,
+            keepPage: false,
+          );
         }
         if (!_reviewPageController.hasClients) {
           _reviewPageController.dispose();
-          _reviewPageController = PageController(initialPage: targetIndex);
+          _reviewPageController = PageController(
+            initialPage: targetIndex,
+            keepPage: false,
+          );
         }
       });
 
@@ -1717,7 +1754,10 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
         final targetIndex = (_currentPage - 1).clamp(0, 603);
         if (!_reviewPageController.hasClients) {
           _reviewPageController.dispose();
-          _reviewPageController = PageController(initialPage: targetIndex);
+          _reviewPageController = PageController(
+            initialPage: targetIndex,
+            keepPage: false,
+          );
         }
       });
       if (_reviewPageController.hasClients) {
@@ -1811,7 +1851,8 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       BuildContext context, HifzSessionProvider provider) async {
     final audio = Provider.of<MushafAudioProvider>(context, listen: false);
 
-    if (audio.isPlaying) {
+    if (_hifzAudioStartedInSession && audio.isPlaying) {
+      _hifzAudioStartedInSession = false;
       audio.stop();
       return;
     }
@@ -1948,6 +1989,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                     tileColor: colorScheme.surfaceContainerLow,
                     onTap: () {
                       Navigator.pop(ctx);
+                      _hifzAudioStartedInSession = true;
                       audio.playRange(
                         surahStr,
                         currentTaskVerses,
@@ -1973,6 +2015,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                     tileColor: colorScheme.surfaceContainerLow,
                     onTap: () {
                       Navigator.pop(ctx);
+                      _hifzAudioStartedInSession = true;
                       audio.playRange(
                         surahStr,
                         fullRangeVerses,
@@ -2031,7 +2074,8 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       BuildContext context, HifzSessionProvider provider) async {
     final audio = Provider.of<MushafAudioProvider>(context, listen: false);
 
-    if (audio.isPlaying) {
+    if (_hifzAudioStartedInSession && audio.isPlaying) {
+      _hifzAudioStartedInSession = false;
       audio.stop();
       return;
     }
@@ -2160,6 +2204,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                             step.verseEnd ?? qcf.getVerseCount(surahNum);
                         final verseList =
                             List.generate(vEnd - vStart + 1, (i) => vStart + i);
+                        _hifzAudioStartedInSession = true;
                         audio.playRange(
                           surahNum.toString(),
                           verseList,
@@ -2256,6 +2301,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     final int start = firstItem['start']!;
     final int end = pageItems.last['end']!;
     final verseList = List.generate(end - start + 1, (i) => start + i);
+    _hifzAudioStartedInSession = true;
     audio.playRange(
       surah.toString(),
       verseList,
@@ -2615,21 +2661,25 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     HifzSessionProvider provider,
   ) async {
     final isReview = provider.sessionType == HifzSessionType.review;
+    final initialColors =
+        Provider.of<SettingsProvider>(hostContext, listen: false).getAppColors();
 
     await showModalBottomSheet<void>(
       context: hostContext,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: Theme.of(hostContext).colorScheme.surface,
+      backgroundColor: initialColors.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppTheme.radius),
+        ),
       ),
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (sheetCtx, setSheetState) {
             final settings = Provider.of<SettingsProvider>(sheetCtx);
             final bleProvider = Provider.of<BleRemoteProvider>(sheetCtx);
-            final colorScheme = Theme.of(sheetCtx).colorScheme;
+            final colors = settings.getAppColors();
             final isThai = settings.languageCode == 'th';
             final maxHeight = MediaQuery.sizeOf(sheetCtx).height * 0.85;
 
@@ -2641,7 +2691,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.4,
-                      color: colorScheme.onSurfaceVariant,
+                      color: colors.textMuted,
                     ),
                   ),
                 );
@@ -2654,14 +2704,15 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
             }) {
               return SwitchListTile.adaptive(
                 dense: true,
+                activeThumbColor: colors.primary,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                secondary: Icon(icon, size: 20, color: colorScheme.primary),
+                secondary: Icon(icon, size: 20, color: colors.primary),
                 title: Text(
                   title,
                   style: GoogleFonts.notoSansThai(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface,
+                    color: colors.textStrong,
                   ),
                 ),
                 value: value,
@@ -2676,12 +2727,10 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
               Color? iconColor,
             }) {
               return Material(
-                color: colorScheme.surfaceContainerLow,
+                color: colors.surfaceMuted,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(
-                    color: colorScheme.outlineVariant.withValues(alpha: 0.35),
-                  ),
+                  borderRadius: BorderRadius.circular(AppTheme.radius),
+                  side: BorderSide(color: colors.borderSoft),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
@@ -2696,7 +2745,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                         Icon(
                           icon,
                           size: 19,
-                          color: iconColor ?? colorScheme.primary,
+                          color: iconColor ?? colors.primary,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -2707,7 +2756,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                             style: GoogleFonts.notoSansThai(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: colorScheme.onSurface,
+                              color: colors.textStrong,
                             ),
                           ),
                         ),
@@ -2726,8 +2775,8 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
             }) {
               return Expanded(
                 child: Material(
-                  color: selected ? colorScheme.primary : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
+                  color: selected ? colors.primary : Colors.transparent,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: onTap,
@@ -2740,8 +2789,8 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                             icon,
                             size: 17,
                             color: selected
-                                ? colorScheme.onPrimary
-                                : colorScheme.onSurfaceVariant,
+                                ? colors.textInverse
+                                : colors.textMuted,
                           ),
                           const SizedBox(width: 6),
                           Flexible(
@@ -2751,10 +2800,10 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                               overflow: TextOverflow.ellipsis,
                               style: GoogleFonts.notoSansThai(
                                 fontSize: 13,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w600,
                                 color: selected
-                                    ? colorScheme.onPrimary
-                                    : colorScheme.onSurfaceVariant,
+                                    ? colors.textInverse
+                                    : colors.textMuted,
                               ),
                             ),
                           ),
@@ -2775,14 +2824,14 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
               return Expanded(
                 child: Material(
                   color: selected
-                      ? colorScheme.primaryContainer
-                      : colorScheme.surfaceContainerLow,
+                      ? colors.primaryLight
+                      : colors.surfaceMuted,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(AppTheme.radius),
                     side: BorderSide(
                       color: selected
-                          ? colorScheme.primary
-                          : colorScheme.outlineVariant.withValues(alpha: 0.35),
+                          ? colors.primary
+                          : colors.borderSoft,
                       width: selected ? 1.5 : 1,
                     ),
                   ),
@@ -2808,8 +2857,8 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                             icon,
                             size: 18,
                             color: selected
-                                ? colorScheme.primary
-                                : colorScheme.onSurfaceVariant,
+                                ? colors.primary
+                                : colors.textMuted,
                           ),
                           const SizedBox(height: 4),
                           Text(
@@ -2822,8 +2871,8 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                               fontWeight:
                                   selected ? FontWeight.w700 : FontWeight.w600,
                               color: selected
-                                  ? colorScheme.primary
-                                  : colorScheme.onSurface,
+                                  ? colors.primary
+                                  : colors.textStrong,
                             ),
                           ),
                         ],
@@ -2837,272 +2886,310 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
             final bleConnected =
                 bleProvider.connectionState == BleConnectionState.connected;
 
-            return ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxHeight),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        margin: const EdgeInsets.only(bottom: 10),
-                        decoration: BoxDecoration(
-                          color: colorScheme.outlineVariant
-                              .withValues(alpha: 0.6),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.tune_rounded,
-                          size: 20,
-                          color: colorScheme.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            isThai ? 'ตั้งค่าด่วน' : 'Quick Settings',
-                            style: GoogleFonts.notoSansThai(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              color: colorScheme.onSurface,
-                            ),
+            return Container(
+              color: colors.surface,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxHeight),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          margin: const EdgeInsets.only(bottom: 10),
+                          decoration: BoxDecoration(
+                            color: colors.borderSoft,
+                            borderRadius: BorderRadius.circular(2),
                           ),
                         ),
-                        IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 20),
-                          onPressed: () => Navigator.pop(sheetCtx),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Flexible(
-                      child: SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // ── View Mode Switcher ──
-                            Container(
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: colorScheme.surfaceContainerLow,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: colorScheme.outlineVariant
-                                      .withValues(alpha: 0.35),
-                                ),
-                              ),
-                              child: Row(
-                                children: [
-                                  viewSegment(
-                                    icon: Icons.menu_book_rounded,
-                                    label: isThai ? 'มุศหัฟ' : 'Mushaf',
-                                    selected: _isMushafView,
-                                    onTap: () {
-                                      if (!_isMushafView) {
-                                        _toggleMushafListView();
-                                        setSheetState(() {});
-                                      }
-                                    },
-                                  ),
-                                  viewSegment(
-                                    icon: Icons.view_list_rounded,
-                                    label: isThai ? 'รายการ' : 'List',
-                                    selected: !_isMushafView,
-                                    onTap: () {
-                                      if (_isMushafView) {
-                                        _toggleMushafListView();
-                                        setSheetState(() {});
-                                      }
-                                    },
-                                  ),
-                                ],
+                      ),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.tune_rounded,
+                            size: 20,
+                            color: colors.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              isThai ? 'ตั้งค่าด่วน' : 'Quick Settings',
+                              style: GoogleFonts.notoSansThai(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: colors.textStrong,
                               ),
                             ),
-                            const SizedBox(height: 16),
-
-                            // ── Display Toggles ──
-                            sectionLabel(
-                              isThai ? 'การแสดงผล' : 'DISPLAY & READING',
+                          ),
+                          IconButton(
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 20,
+                              color: colors.textMuted,
                             ),
-                            Material(
-                              color: colorScheme.surfaceContainerLow,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                                side: BorderSide(
-                                  color: colorScheme.outlineVariant
-                                      .withValues(alpha: 0.35),
+                            onPressed: () => Navigator.pop(sheetCtx),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // ── 1. View Mode Switcher ──
+                              Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: BoxDecoration(
+                                  color: colors.surfaceMuted,
+                                  borderRadius:
+                                      BorderRadius.circular(AppTheme.radius),
+                                  border: Border.all(color: colors.borderSoft),
                                 ),
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: Column(
-                                children: [
-                                  toggleRow(
-                                    icon: Icons.dark_mode_rounded,
-                                    title: isThai ? 'โหมดมืด' : 'Dark Mode',
-                                    value: settings.isDarkMode,
-                                    onChanged: (val) =>
-                                        settings.toggleDarkMode(val),
-                                  ),
-                                  Divider(
-                                    height: 1,
-                                    color: colorScheme.outlineVariant
-                                        .withValues(alpha: 0.2),
-                                  ),
-                                  toggleRow(
-                                    icon: Icons.color_lens_outlined,
-                                    title: isThai
-                                        ? 'มุศหัฟตัจญ์วีด'
-                                        : 'Tajweed Mushaf',
-                                    value: _isTajweedMushaf,
-                                    onChanged: (val) {
-                                      setState(() => _isTajweedMushaf = val);
-                                      setSheetState(() {});
-                                    },
-                                  ),
-                                  Divider(
-                                    height: 1,
-                                    color: colorScheme.outlineVariant
-                                        .withValues(alpha: 0.2),
-                                  ),
-                                  toggleRow(
-                                    icon: Icons.translate_rounded,
-                                    title: isThai
-                                        ? 'แสดงคำแปล'
-                                        : 'Show Translation',
-                                    value: settings.showTranslationText,
-                                    onChanged: (val) {
-                                      settings
-                                          .toggleAlwaysShowTranslation(val);
-                                      setState(() {});
-                                    },
-                                  ),
-                                  Divider(
-                                    height: 1,
-                                    color: colorScheme.outlineVariant
-                                        .withValues(alpha: 0.2),
-                                  ),
-                                  toggleRow(
-                                    icon: Icons.spellcheck_rounded,
-                                    title: isThai
-                                        ? 'คำแปลทีละคำ (WBW)'
-                                        : 'Word by Word (WBW)',
-                                    value: _showWbw,
-                                    onChanged: (val) {
-                                      setState(() => _showWbw = val);
-                                      settings.toggleShowWordByWord(val);
-                                      setSheetState(() {});
-                                    },
-                                  ),
-                                  if (!isReview) ...[
-                                    Divider(
-                                      height: 1,
-                                      color: colorScheme.outlineVariant
-                                          .withValues(alpha: 0.2),
+                                child: Row(
+                                  children: [
+                                    viewSegment(
+                                      icon: Icons.menu_book_rounded,
+                                      label: isThai ? 'มุศหัฟ' : 'Mushaf',
+                                      selected: _isMushafView,
+                                      onTap: () {
+                                        if (!_isMushafView) {
+                                          _toggleMushafListView();
+                                          setSheetState(() {});
+                                        }
+                                      },
                                     ),
-                                    toggleRow(
-                                      icon: Icons.auto_stories_rounded,
-                                      title: isThai
-                                          ? 'แบ่งย่อยอายะฮฺยาว'
-                                          : 'Chunk Long Verses',
-                                      value: _chunkLongVerses,
-                                      onChanged: (val) async {
-                                        setState(() => _chunkLongVerses = val);
-                                        setSheetState(() {});
-                                        final prefs = await SharedPreferences
-                                            .getInstance();
-                                        await prefs.setBool(
-                                          'hifz_chunk_long_verses',
-                                          val,
-                                        );
-                                        await _loadVerseChunks(
-                                          regenerate: true,
-                                        );
+                                    viewSegment(
+                                      icon: Icons.view_agenda_outlined,
+                                      label: isThai
+                                          ? 'ทีละอายะฮฺ'
+                                          : 'Ayah by Ayah',
+                                      selected: !_isMushafView,
+                                      onTap: () {
+                                        if (_isMushafView) {
+                                          _toggleMushafListView();
+                                          setSheetState(() {});
+                                        }
                                       },
                                     ),
                                   ],
-                                  Divider(
-                                    height: 1,
-                                    color: colorScheme.outlineVariant
-                                        .withValues(alpha: 0.2),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+
+                              // ── 2. Contextual View-Specific Section ──
+                              sectionLabel(
+                                _isMushafView
+                                    ? (isThai
+                                        ? 'ตั้งค่ามุมมองมุศหัฟ'
+                                        : 'MUSHAF VIEW')
+                                    : (isThai
+                                        ? 'ตั้งค่ามุมมองทีละอายะฮฺ'
+                                        : 'AYAH-BY-AYAH VIEW'),
+                              ),
+                              Material(
+                                color: colors.surfaceMuted,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius:
+                                      BorderRadius.circular(AppTheme.radius),
+                                  side: BorderSide(color: colors.borderSoft),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: _isMushafView
+                                    ? Column(
+                                        children: [
+                                          toggleRow(
+                                            icon: Icons.color_lens_outlined,
+                                            title: isThai
+                                                ? 'มุศหัฟตัจญ์วีด'
+                                                : 'Tajweed Mushaf',
+                                            value: _isTajweedMushaf,
+                                            onChanged: (val) {
+                                              setState(
+                                                () => _isTajweedMushaf = val,
+                                              );
+                                              setSheetState(() {});
+                                            },
+                                          ),
+                                        ],
+                                      )
+                                    : Column(
+                                        children: [
+                                          toggleRow(
+                                            icon: Icons.translate_rounded,
+                                            title: isThai
+                                                ? 'แสดงคำแปล'
+                                                : 'Show Translation',
+                                            value: settings.showTranslationText,
+                                            onChanged: (val) {
+                                              settings
+                                                  .toggleAlwaysShowTranslation(
+                                                val,
+                                              );
+                                              setState(() {});
+                                              setSheetState(() {});
+                                            },
+                                          ),
+                                          Divider(
+                                            height: 1,
+                                            color: colors.borderSoft,
+                                          ),
+                                          toggleRow(
+                                            icon: Icons.spellcheck_rounded,
+                                            title: isThai
+                                                ? 'คำแปลทีละคำ (WBW)'
+                                                : 'Word by Word (WBW)',
+                                            value: _showWbw,
+                                            onChanged: (val) {
+                                              setState(() => _showWbw = val);
+                                              settings
+                                                  .toggleShowWordByWord(val);
+                                              setSheetState(() {});
+                                            },
+                                          ),
+                                        ],
+                                      ),
+                              ),
+                              const SizedBox(height: 16),
+
+                              // ── 3. Reciter / Audio Section ──
+                              sectionLabel(
+                                isThai ? 'เสียงผู้อ่าน' : 'RECITATION VOICE',
+                              ),
+                              const ReciterSelectorTile(),
+                              const SizedBox(height: 16),
+
+                              // ── 4. General & Session Section ──
+                              sectionLabel(
+                                isThai ? 'ทั่วไป' : 'GENERAL',
+                              ),
+                              Material(
+                                color: colors.surfaceMuted,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius:
+                                      BorderRadius.circular(AppTheme.radius),
+                                  side: BorderSide(color: colors.borderSoft),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: Column(
+                                  children: [
+                                    toggleRow(
+                                      icon: Icons.dark_mode_rounded,
+                                      title: isThai ? 'โหมดมืด' : 'Dark Mode',
+                                      value: settings.isDarkMode,
+                                      onChanged: (val) =>
+                                          settings.toggleDarkMode(val),
+                                    ),
+                                    Divider(
+                                      height: 1,
+                                      color: colors.borderSoft,
+                                    ),
+                                    toggleRow(
+                                      icon: Icons.brightness_high_rounded,
+                                      title: isThai
+                                          ? 'เปิดหน้าจอค้างไว้'
+                                          : 'Keep Screen Awake',
+                                      value: settings.keepAwake,
+                                      onChanged: (val) {
+                                        settings.toggleKeepAwake(val);
+                                        _updateWakelockState();
+                                        setSheetState(() {});
+                                      },
+                                    ),
+                                    if (!isReview) ...[
+                                      Divider(
+                                        height: 1,
+                                        color: colors.borderSoft,
+                                      ),
+                                      toggleRow(
+                                        icon: Icons.auto_stories_rounded,
+                                        title: isThai
+                                            ? 'แบ่งย่อยอายะฮฺยาว'
+                                            : 'Chunk Long Verses',
+                                        value: _chunkLongVerses,
+                                        onChanged: (val) async {
+                                          setState(
+                                            () => _chunkLongVerses = val,
+                                          );
+                                          setSheetState(() {});
+                                          final prefs =
+                                              await SharedPreferences
+                                                  .getInstance();
+                                          await prefs.setBool(
+                                            'hifz_chunk_long_verses',
+                                            val,
+                                          );
+                                          await _loadVerseChunks(
+                                            regenerate: true,
+                                          );
+                                        },
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+
+                              // ── 5. Input Mode & Bluetooth Remote ──
+                              sectionLabel(
+                                isThai
+                                    ? 'วิธีนับรอบ & รีโมทบลูทูธ'
+                                    : 'INPUT & BLUETOOTH REMOTE',
+                              ),
+                              Row(
+                                children: [
+                                  inputSegment(
+                                    mode: HifzInputMode.inAppTally,
+                                    icon: Icons.touch_app_rounded,
+                                    label: isThai ? 'ปุ่มบนจอ' : 'On-Screen',
                                   ),
-                                  toggleRow(
-                                    icon: Icons.brightness_high_rounded,
-                                    title: isThai
-                                        ? 'เปิดหน้าจอค้างไว้'
-                                        : 'Keep Screen Awake',
-                                    value: settings.keepAwake,
-                                    onChanged: (val) {
-                                      settings.toggleKeepAwake(val);
-                                      _updateWakelockState();
-                                      setSheetState(() {});
-                                    },
+                                  const SizedBox(width: 8),
+                                  inputSegment(
+                                    mode: HifzInputMode.bluetoothShutter,
+                                    icon: Icons.bluetooth_searching_rounded,
+                                    label:
+                                        isThai ? 'รีโมทชัตเตอร์' : 'BT Remote',
+                                  ),
+                                  const SizedBox(width: 8),
+                                  inputSegment(
+                                    mode: HifzInputMode.bleSmartRing,
+                                    icon: Icons.watch_rounded,
+                                    label: 'Smart Ring',
                                   ),
                                 ],
                               ),
-                            ),
-                            const SizedBox(height: 16),
-
-                            // ── Input Mode & Remote Control ──
-                            sectionLabel(
-                              isThai
-                                  ? 'วิธีนับรอบ & รีโมทบลูทูธ'
-                                  : 'INPUT & BLUETOOTH REMOTE',
-                            ),
-                            Row(
-                              children: [
-                                inputSegment(
-                                  mode: HifzInputMode.inAppTally,
-                                  icon: Icons.touch_app_rounded,
-                                  label: isThai ? 'ปุ่มบนจอ' : 'On-Screen',
-                                ),
-                                const SizedBox(width: 8),
-                                inputSegment(
-                                  mode: HifzInputMode.bluetoothShutter,
-                                  icon: Icons.bluetooth_searching_rounded,
-                                  label: isThai ? 'รีโมทชัตเตอร์' : 'BT Remote',
-                                ),
-                                const SizedBox(width: 8),
-                                inputSegment(
-                                  mode: HifzInputMode.bleSmartRing,
-                                  icon: Icons.watch_rounded,
-                                  label: 'Smart Ring',
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            actionChipTile(
-                              icon: bleConnected
-                                  ? Icons.bluetooth_connected_rounded
-                                  : Icons.devices_rounded,
-                              label: bleConnected
-                                  ? (isThai
-                                      ? 'เชื่อมต่อ Smart Ring แล้ว • จัดการอุปกรณ์'
-                                      : 'Smart Ring Connected • Manage Devices')
-                                  : (isThai
-                                      ? 'สแกนและตั้งค่าอุปกรณ์บลูทูธ'
-                                      : 'Scan & Configure Bluetooth Devices'),
-                              onTap: () async {
-                                Navigator.pop(sheetCtx);
-                                await HifzControlsSheet.show(hostContext);
-                                if (mounted) {
-                                  _applyInputModeSettings();
-                                  setState(() {});
-                                }
-                              },
-                            ),
-                            const SizedBox(height: 8),
-                          ],
+                              const SizedBox(height: 8),
+                              actionChipTile(
+                                icon: bleConnected
+                                    ? Icons.bluetooth_connected_rounded
+                                    : Icons.devices_rounded,
+                                label: bleConnected
+                                    ? (isThai
+                                        ? 'เชื่อมต่อ Smart Ring แล้ว • จัดการอุปกรณ์'
+                                        : 'Smart Ring Connected • Manage Devices')
+                                    : (isThai
+                                        ? 'สแกนและตั้งค่าอุปกรณ์บลูทูธ'
+                                        : 'Scan & Configure Bluetooth Devices'),
+                                onTap: () async {
+                                  Navigator.pop(sheetCtx);
+                                  await HifzControlsSheet.show(hostContext);
+                                  if (mounted) {
+                                    _applyInputModeSettings();
+                                    setState(() {});
+                                  }
+                                },
+                              ),
+                              const SizedBox(height: 8),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             );
@@ -3618,20 +3705,20 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                   railButton(
                     icon: Icon(
                       _isMushafView
-                          ? Icons.view_list_rounded
+                          ? Icons.view_agenda_outlined
                           : Icons.menu_book_rounded,
                       size: 16,
                       color: colorScheme.primary,
                     ),
                     label: isThai
-                        ? (_isMushafView ? 'รายการ' : 'มุศหัฟ')
-                        : (_isMushafView ? 'List' : 'Mushaf'),
+                        ? (_isMushafView ? 'ทีละอายะฮฺ' : 'มุศหัฟ')
+                        : (_isMushafView ? 'Ayahs' : 'Mushaf'),
                     tooltip: isThai
                         ? (_isMushafView
-                            ? 'สลับเป็นมุมมองรายการ'
+                            ? 'สลับเป็นมุมมองทีละอายะฮฺ'
                             : 'สลับเป็นมุมมองมุศหัฟ')
                         : (_isMushafView
-                            ? 'Switch to List View'
+                            ? 'Switch to Ayah-by-Ayah View'
                             : 'Switch to Mushaf View'),
                     compact: useCompactRail,
                     onPressed: _toggleMushafListView,
@@ -4167,8 +4254,10 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                         onSelected: (val) async {
                           if (val == 'play') {
                             if (isCurrentPlaying || isCurrentLoading) {
+                              _hifzAudioStartedInSession = false;
                               audio.stop();
                             } else {
+                              _hifzAudioStartedInSession = true;
                               audio.playRange(
                                 surahNum.toString(),
                                 [verseNum],
@@ -4318,8 +4407,10 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                           icon: playIcon,
                           onPressed: () {
                             if (isCurrentPlaying || isCurrentLoading) {
+                              _hifzAudioStartedInSession = false;
                               audio.stop();
                             } else {
+                              _hifzAudioStartedInSession = true;
                               audio.playRange(
                                 surahNum.toString(),
                                 [verseNum],
@@ -4499,7 +4590,8 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                   : constraints.maxWidth;
               final pageHeight =
                   isLandscape ? pageWidth * 1.5 : constraints.maxHeight;
-              final page = Padding(
+              final actualMushafId = _isTajweedMushaf ? 11 : 2;
+            final page = Padding(
                 padding: const EdgeInsets.symmetric(vertical: 16.0),
                 child: SizedBox(
                   width: pageWidth,
@@ -4508,14 +4600,13 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                     minScale: 1.0,
                     maxScale: 4.0,
             child: FutureBuilder<MushafPage>(
-              future: widget.foundationRepository.fetchPage(
-                  mushafId: _isTajweedMushaf ? 11 : 2, pageNumber: pageToShow),
+              future: _getMushafPageFuture(actualMushafId, pageToShow),
               builder: (context, snapshot) {
-                if (!snapshot.hasData) {
+                if (!snapshot.hasData ||
+                    snapshot.data!.pageNumber != pageToShow) {
                   return const MushafPageSkeleton();
                 }
                 final mushafPage = snapshot.data!;
-                final actualMushafId = _isTajweedMushaf ? 11 : 2;
                 final layout = MushafLayoutProfile.forMushaf(actualMushafId);
                 final fontFamily = widget.foundationRepository.getFontFamily(actualMushafId, pageToShow);
 
@@ -4931,7 +5022,8 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     final colors = context.appColors;
     return Consumer<MushafAudioProvider>(
       builder: (context, audio, _) {
-        final showAudioPlayer = audio.isPlaying || audio.isLoading || audio.currentVerseKey != null;
+        final showAudioPlayer = _hifzAudioStartedInSession &&
+            (audio.isPlaying || audio.isLoading || audio.currentVerseKey != null);
         final isCompleted = isReview
             ? provider.isReviewSessionCompleted
             : provider.isSessionCompleted;
@@ -5201,7 +5293,10 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
               IconButton(
                 visualDensity: VisualDensity.compact,
                 icon: Icon(Icons.stop_rounded, color: colorScheme.error, size: 22),
-                onPressed: () => audio.stop(),
+                onPressed: () {
+                  _hifzAudioStartedInSession = false;
+                  audio.stop();
+                },
               ),
             ],
           ),
@@ -6113,7 +6208,10 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       _hintedVerseKey = null;
       if (!_reviewPageController.hasClients) {
         _reviewPageController.dispose();
-        _reviewPageController = PageController(initialPage: targetIndex);
+        _reviewPageController = PageController(
+          initialPage: targetIndex,
+          keepPage: false,
+        );
       }
     });
 
@@ -6356,6 +6454,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
               : (isTablet ? availWidth.clamp(300.0, 600.0) : availWidth);
           final pageHeight =
               isLandscape ? paddedWidth * 1.5 : constraints.maxHeight;
+          final actualMushafId = _isTajweedMushaf ? 11 : 2;
           final page = Center(
                 child: SizedBox(
                   width: paddedWidth,
@@ -6366,14 +6465,13 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                       minScale: 1.0,
                     maxScale: 3.5,
                     child: FutureBuilder<MushafPage>(
-                      future: widget.foundationRepository.fetchPage(
-                          mushafId: _isTajweedMushaf ? 11 : 2, pageNumber: pageNumber),
+                      future: _getMushafPageFuture(actualMushafId, pageNumber),
                       builder: (context, snapshot) {
-                        if (!snapshot.hasData) {
+                        if (!snapshot.hasData ||
+                            snapshot.data!.pageNumber != pageNumber) {
                           return const MushafPageSkeleton();
                         }
                         final mushafPage = snapshot.data!;
-                        final actualMushafId = _isTajweedMushaf ? 11 : 2;
                         final layout = MushafLayoutProfile.forMushaf(actualMushafId);
                         final fontFamily = widget.foundationRepository.getFontFamily(actualMushafId, pageNumber);
 
@@ -6906,8 +7004,10 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                         onSelected: (val) async {
                           if (val == 'play') {
                             if (isCurrentPlaying || isCurrentLoading) {
+                              _hifzAudioStartedInSession = false;
                               audio.stop();
                             } else {
+                              _hifzAudioStartedInSession = true;
                               audio.playRange(
                                 provider.surahNumber.toString(),
                                 [verseNum],
@@ -7050,8 +7150,10 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                           icon: playIcon,
                           onPressed: () {
                             if (isCurrentPlaying || isCurrentLoading) {
+                              _hifzAudioStartedInSession = false;
                               audio.stop();
                             } else {
+                              _hifzAudioStartedInSession = true;
                               audio.playRange(
                                 provider.surahNumber.toString(),
                                 [verseNum],

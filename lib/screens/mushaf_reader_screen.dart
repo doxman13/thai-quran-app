@@ -33,6 +33,7 @@ import '../widgets/verse_share_sheet.dart';
 import '../providers/supabase_provider.dart';
 import 'reading_screen.dart';
 import 'settings_screen.dart';
+import '../widgets/reciter_picker_sheet.dart';
 import '../widgets/word_by_word_strip.dart';
 
 class MushafReaderScreen extends StatefulWidget {
@@ -98,6 +99,7 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
     _activeSurahContext = widget.initialSurahContext;
     _pageController = PageController(
       initialPage: _pageToIndex(profile, _pageNumber),
+      keepPage: false,
     );
     _highlightedVerseKey = widget.initialHighlightVerseKey;
 
@@ -1426,17 +1428,18 @@ class _MushafReaderSettingsSheetState
     final colors = settings.getAppColors();
     final type = mushafTypeById(_mushafId);
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        8,
-        20,
-        MediaQuery.of(context).viewInsets.bottom + 28,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          8,
+          20,
+          MediaQuery.of(context).viewInsets.bottom + 28,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -1561,6 +1564,10 @@ class _MushafReaderSettingsSheetState
           ),
           const SizedBox(height: 16),
 
+          // Reciter Quick Selector
+          const ReciterSelectorTile(),
+          const SizedBox(height: 16),
+
           // Display Mushaf Selection Label
           Text(
             context.tr('mushaf_font_layout'),
@@ -1660,6 +1667,7 @@ class _MushafReaderSettingsSheetState
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -3996,7 +4004,8 @@ class _FloatingAudioControlBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isThai = context.watch<SettingsProvider>().isThai;
+    final settings = context.watch<SettingsProvider>();
+    final isThai = settings.isThai;
     final currentKey = audioProvider.currentVerseKey ?? '';
     final parts = currentKey.split(':');
     final surahName = parts.isNotEmpty
@@ -4010,14 +4019,14 @@ class _FloatingAudioControlBar extends StatelessWidget {
       color: Colors.transparent,
       elevation: 8,
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppTheme.radiusLg),
         child: BackdropFilter(
           filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: colors.surface.withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(16),
+              color: colors.surface.withValues(alpha: 0.90),
+              borderRadius: BorderRadius.circular(AppTheme.radiusLg),
               border: Border.all(color: colors.borderSoft, width: 1),
             ),
             child: Row(
@@ -4032,17 +4041,75 @@ class _FloatingAudioControlBar extends StatelessWidget {
                         style: GoogleFonts.notoSansThai(
                           color: colors.textStrong,
                           fontSize: 14,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w700,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        verseText,
-                        style: GoogleFonts.notoSansThai(
-                          color: colors.foreground.withValues(alpha: 0.7),
-                          fontSize: 12,
+                      if (verseText.isNotEmpty) ...[
+                        const SizedBox(height: 1),
+                        Text(
+                          verseText,
+                          style: GoogleFonts.notoSansThai(
+                            color: colors.textMuted,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                      const SizedBox(height: 4),
+                      Material(
+                        color: colors.primaryLight,
+                        borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                          onTap: () => ReciterPickerSheet.show(context),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(
+                                AppTheme.radiusSm,
+                              ),
+                              border: Border.all(
+                                color: colors.primaryLightBorder,
+                                width: 1,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.graphic_eq_rounded,
+                                  size: 13,
+                                  color: colors.primary,
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    settings.reciterDisplayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.notoSansThai(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: colors.primary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 14,
+                                  color: colors.primary,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ],

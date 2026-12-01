@@ -21,6 +21,7 @@ import '../data/offline_surah_names.dart';
 import '../services/tajweed_service.dart';
 import '../theme/app_theme.dart';
 import '../shared/shared.dart';
+import '../widgets/reciter_picker_sheet.dart';
 import '../widgets/translation_download_dialog.dart';
 
 /// Returns `-1` to jump to the previous Surah or `1` to advance to the next
@@ -1257,6 +1258,10 @@ class _ReadingScreenState extends State<ReadingScreen> {
                             ],
                           ),
                         ),
+                        const SizedBox(height: 14),
+
+                        // ── Reciter Quick Selector ──
+                        const ReciterSelectorTile(),
                         const SizedBox(height: 14),
 
                         // ── 2. Translations Group ──
@@ -3002,33 +3007,46 @@ class _ReadingScreenState extends State<ReadingScreen> {
     final isPlaying = _verseCardController.isAudioPlaying;
     final isLoading = _verseCardController.isAudioLoading;
 
-    return IconButton(
-      tooltip: isPlaying
-          ? (isThaiLang ? 'หยุดเล่นเสียงอายะฮฺ' : 'Stop Audio')
-          : (isThaiLang ? 'เล่นเสียงอายะฮฺ' : 'Play Ayah'),
-      iconSize: compact ? 24 : 28,
-      constraints: BoxConstraints(
-        minWidth: compact ? 38 : 44,
-        minHeight: compact ? 38 : 44,
-      ),
-      padding: EdgeInsets.zero,
-      icon: isLoading
-          ? SizedBox(
-              width: 22,
-              height: 22,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.2,
+    return GestureDetector(
+      onLongPress: () {
+        HapticFeedback.selectionClick();
+        _cancelAutoHideTimer();
+        ReciterPickerSheet.show(context).then((_) {
+          if (mounted && _isMenuVisible) {
+            _startAutoHideTimer();
+          }
+        });
+      },
+      child: IconButton(
+        tooltip: isPlaying
+            ? (isThaiLang ? 'หยุดเล่นเสียงอายะฮฺ' : 'Stop Audio')
+            : (isThaiLang
+                  ? 'เล่นเสียงอายะฮฺ (กดค้างเปลี่ยนผู้อ่าน)'
+                  : 'Play Ayah (long-press to change reciter)'),
+        iconSize: compact ? 24 : 28,
+        constraints: BoxConstraints(
+          minWidth: compact ? 38 : 44,
+          minHeight: compact ? 38 : 44,
+        ),
+        padding: EdgeInsets.zero,
+        icon: isLoading
+            ? SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  color: colorScheme.primary,
+                ),
+              )
+            : Icon(
+                isPlaying
+                    ? Icons.pause_circle_filled_rounded
+                    : Icons.play_circle_fill_rounded,
+                size: compact ? 28 : 32,
                 color: colorScheme.primary,
               ),
-            )
-          : Icon(
-              isPlaying
-                  ? Icons.pause_circle_filled_rounded
-                  : Icons.play_circle_fill_rounded,
-              size: compact ? 28 : 32,
-              color: colorScheme.primary,
-            ),
-      onPressed: _verseCardController.playAudio,
+        onPressed: _verseCardController.playAudio,
+      ),
     );
   }
 
@@ -3068,6 +3086,38 @@ class _ReadingScreenState extends State<ReadingScreen> {
                     color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.5),
                     borderRadius: BorderRadius.circular(2),
                   ),
+                ),
+                ListTile(
+                  leading: Icon(Icons.graphic_eq_rounded, color: colors.primary),
+                  title: Text(
+                    isThaiLang ? 'เปลี่ยนผู้อ่าน (Qari)' : 'Change Reciter',
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: colors.textStrong,
+                    ),
+                  ),
+                  subtitle: Text(
+                    Provider.of<SettingsProvider>(
+                      sheetContext,
+                      listen: false,
+                    ).reciterDisplayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 12,
+                      color: colors.textMuted,
+                    ),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _cancelAutoHideTimer();
+                    ReciterPickerSheet.show(context).then((_) {
+                      if (mounted && _isMenuVisible) {
+                        _startAutoHideTimer();
+                      }
+                    });
+                  },
                 ),
                 ListTile(
                   leading: Icon(Icons.edit_note_rounded, color: colors.primary),

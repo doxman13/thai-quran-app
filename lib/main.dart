@@ -106,7 +106,12 @@ class ThaiQuranBootstrap extends StatelessWidget {
             ChangeNotifierProvider(create: (_) => NotesProvider()),
             ChangeNotifierProvider(create: (_) => StatsProvider()),
             ChangeNotifierProvider(create: (_) => ThaiTextProtectionProvider()),
-            ChangeNotifierProvider(create: (_) => MushafAudioProvider()),
+            ChangeNotifierProxyProvider<SettingsProvider, MushafAudioProvider>(
+              create: (_) => MushafAudioProvider(),
+              update: (_, settings, audio) =>
+                  (audio ?? MushafAudioProvider())
+                    ..syncReciterFromSettings(settings.reciterId),
+            ),
             ChangeNotifierProvider(create: (_) => RecitationTrackerProvider()),
           ],
           child: ThaiQuranApp(repository: repository),

@@ -30,6 +30,8 @@ class ReciterOption {
   final String style;
   final String everyAyahFolder;
 
+  static const String previewVerseKey = '1:2';
+
   const ReciterOption({
     required this.id,
     required this.name,
@@ -37,6 +39,9 @@ class ReciterOption {
     required this.style,
     required this.everyAyahFolder,
   });
+
+  String get previewAudioUrl =>
+      'https://everyayah.com/data/$everyAyahFolder/001002.mp3';
 
   String displayName(String languageCode) => languageCode == 'th' ? nameTh : name;
 }
@@ -50,11 +55,32 @@ const List<ReciterOption> kSupportedReciters = [
     everyAyahFolder: 'Alafasy_128kbps',
   ),
   ReciterOption(
-    id: 1,
-    name: 'Abdul Basit Abdul Samad',
-    nameTh: 'อับดุลบาซิต อับดุศศอมัด',
+    id: 13,
+    name: 'Saad al-Ghamdi',
+    nameTh: 'สะอัด อัลฆอมิดี',
+    style: 'Murattal',
+    everyAyahFolder: 'Ghamadi_40kbps',
+  ),
+  ReciterOption(
+    id: 3,
+    name: 'Abdur-Rahman as-Sudais',
+    nameTh: 'อับดุรเราะฮ์มาน อัส-สุดัยส์',
+    style: 'Murattal (192 kbps)',
+    everyAyahFolder: 'Abdurrahmaan_As-Sudais_192kbps',
+  ),
+  ReciterOption(
+    id: 2,
+    name: 'AbdulBaset AbdulSamad (Murattal)',
+    nameTh: 'อับดุลบาซิต อับดุศศอมัด (มุร็อตตัล)',
     style: 'Murattal (192 kbps)',
     everyAyahFolder: 'Abdul_Basit_Murattal_192kbps',
+  ),
+  ReciterOption(
+    id: 1,
+    name: 'AbdulBaset AbdulSamad (Mujawwad)',
+    nameTh: 'อับดุลบาซิต อับดุศศอมัด (มุญั๊ววัด)',
+    style: 'Mujawwad (128 kbps)',
+    everyAyahFolder: 'Abdul_Basit_Mujawwad_128kbps',
   ),
   ReciterOption(
     id: 6,
@@ -185,13 +211,12 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
   static const String _reciterIdKey = 'selected_reciter_id';
   int _reciterId = 7;
   int get reciterId => _reciterId;
-  String get reciterName {
-    final match = kSupportedReciters.firstWhere(
-      (r) => r.id == _reciterId,
-      orElse: () => kSupportedReciters.first,
-    );
-    return match.name;
-  }
+  ReciterOption get currentReciter => kSupportedReciters.firstWhere(
+    (r) => r.id == _reciterId,
+    orElse: () => kSupportedReciters.first,
+  );
+  String get reciterName => currentReciter.name;
+  String get reciterDisplayName => currentReciter.displayName(_languageCode);
 
   Future<void> setReciterId(int id) async {
     if (_reciterId == id) return;
@@ -200,6 +225,8 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(_reciterIdKey, id);
+      await _markSettingsChanged(prefs);
+      await _syncToSupabase();
     } catch (e) {
       debugPrint('Error saving reciterId: $e');
     }
@@ -459,6 +486,7 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
       } else {
         _hifzInputMode = HifzInputMode.inAppTally;
       }
+      notifyListeners();
     } catch (e) {
       debugPrint('Error loading/applying user settings: $e');
     }
