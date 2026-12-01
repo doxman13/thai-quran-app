@@ -2712,6 +2712,7 @@ class MushafLine extends StatelessWidget {
   final bool Function(String verseKey, int wordPosition)? isWordMistake;
   final bool Function(String verseKey, int wordPosition)? isWordHinted;
   final bool Function(String verseKey, int wordPosition)? isWordDimmed;
+  final Color? Function(String verseKey, int wordPosition)? hiddenWordBackgroundColor;
   final bool isPeekActive;
 
   /// When true, a short tap on a word selects its verse. Used by the visual
@@ -2744,6 +2745,7 @@ class MushafLine extends StatelessWidget {
     this.isWordMistake,
     this.isWordHinted,
     this.isWordDimmed,
+    this.hiddenWordBackgroundColor,
     this.isPeekActive = false,
     this.enableVerseTap = false,
   });
@@ -2818,13 +2820,15 @@ class MushafLine extends StatelessWidget {
           !isWordHiddenBool;
       final isDimmed = (isWordDimmed != null && isWordDimmed!(word.verseKey, word.position)) && !isWordHiddenBool;
       final isDarkMode = Theme.of(context).brightness == Brightness.dark;
-      final highlightColor = (isMistakeWord || isWeak)
-          ? Theme.of(context).colorScheme.error.withValues(alpha: isDarkMode ? 0.34 : 0.20)
-          : (isHinted
-              ? context.appColors.mushafGoldSoft
-              : (isHighlighted
-                  ? Theme.of(context).colorScheme.primary.withValues(alpha: isDarkMode ? 0.24 : 0.14)
-                  : null));
+      final highlightColor = isWordHiddenBool
+          ? hiddenWordBackgroundColor?.call(word.verseKey, word.position)
+          : ((isMistakeWord || isWeak)
+              ? Theme.of(context).colorScheme.error.withValues(alpha: isDarkMode ? 0.34 : 0.20)
+              : (isHinted
+                  ? context.appColors.mushafGoldSoft
+                  : (isHighlighted
+                      ? Theme.of(context).colorScheme.primary.withValues(alpha: isDarkMode ? 0.24 : 0.14)
+                      : null)));
 
       final wordColor = isWordHiddenBool
           ? Colors.transparent

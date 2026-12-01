@@ -42,6 +42,9 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
   final Map<String, int> _tilawaTotalWordsByVerse = {};
   int? _activeTrackingSurah;
 
+  @visibleForTesting
+  int? get activeTrackingSurahForTest => _activeTrackingSurah;
+
   RecitationStatus get status => _status;
   double get audioLevel => _audioLevel;
   int get currentExpectedAyah => _currentExpectedAyah;
@@ -139,6 +142,18 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
     notifyListeners();
   }
 
+  void clearWordHighlightsForKeys(Iterable<String> verseKeys) {
+    bool changed = false;
+    for (final key in verseKeys) {
+      if (_matchedWordsByVerse.remove(key) != null) changed = true;
+      if (_flaggedWordsByVerse.remove(key) != null) changed = true;
+      if (_hintedWordsByVerse.remove(key) != null) changed = true;
+    }
+    if (changed) {
+      notifyListeners();
+    }
+  }
+
   void flagVerseWords(
     int surah,
     int ayah,
@@ -214,6 +229,7 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
     int? initialExpectedAyah,
     RecitationSensitivity? sensitivity,
     bool? adaptiveNoise,
+    bool preserveHighlights = false,
     void Function(int ayah)? onVerseMatched,
     void Function(int expectedAyah, int jumpedToAyah)? onVerseSkipped,
     void Function(RecitationWordProgressEvent event)? onWordProgress,
@@ -232,7 +248,7 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
         _activeTrackingSurah == surah &&
         initialExpectedAyah != null &&
         initialExpectedAyah > startAyah;
-    if (!isResumingSameSurah) {
+    if (!isResumingSameSurah && !preserveHighlights) {
       _matchedWordsByVerse.clear();
       _flaggedWordsByVerse.clear();
       _hintedWordsByVerse.clear();
@@ -313,6 +329,9 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
   /// Updates active range for progressive tracking.
   void updateActiveRange({int? surah, required int startAyah, required int endAyah, int? initialExpectedAyah}) {
     final effectiveExpected = initialExpectedAyah ?? startAyah;
+    if (surah != null) {
+      _activeTrackingSurah = surah;
+    }
     _currentExpectedAyah = effectiveExpected;
     _engine.updateRange(surah: surah, startAyah: startAyah, endAyah: endAyah, initialExpectedAyah: effectiveExpected);
     if (isListening) _startInactivityTimer();

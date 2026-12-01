@@ -1,9 +1,25 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:thai_quran_app/database/hifz_repository.dart';
+import 'package:thai_quran_app/data/medina_mushaf_pages.dart';
+import 'package:thai_quran_app/data/quran_foundation_repository.dart';
+import 'package:thai_quran_app/data/quran_repository.dart';
 import 'package:thai_quran_app/models/hifz_session_config.dart';
+import 'package:thai_quran_app/models/mushaf_models.dart';
 import 'package:thai_quran_app/models/recitation_event.dart';
+import 'package:thai_quran_app/providers/ble_remote_provider.dart';
 import 'package:thai_quran_app/providers/hifz_session_provider.dart';
+import 'package:thai_quran_app/providers/mushaf_audio_provider.dart';
+import 'package:thai_quran_app/providers/mushaf_reading_provider.dart';
+import 'package:thai_quran_app/providers/notes_provider.dart';
 import 'package:thai_quran_app/providers/recitation_tracker_provider.dart';
+import 'package:thai_quran_app/providers/settings_provider.dart';
+import 'package:thai_quran_app/providers/translation_manager_provider.dart';
+import 'package:thai_quran_app/screens/hifz_memorize_screen.dart';
+import 'package:thai_quran_app/screens/mushaf_reader_screen.dart';
 import 'package:thai_quran_app/services/ctc_matcher.dart';
 import 'package:thai_quran_app/services/recitation_engine.dart';
 
@@ -48,6 +64,111 @@ class _MemoryHifzRepository implements HifzRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FakeQuranFoundationRepository extends QuranFoundationRepository {
+  @override
+  Future<MushafPage> fetchPage({
+    required int mushafId,
+    required int pageNumber,
+  }) async {
+    final segments = getMedinaMushafPageData(pageNumber);
+    final verses = <MushafVerse>[];
+    final lines = <List<MushafWord>>[];
+    int lineNo = 1;
+    for (final seg in segments) {
+      final surah = seg['surah']!;
+      final start = seg['start']!;
+      final end = seg['end']!;
+      for (int v = start; v <= end; v++) {
+        final key = '$surah:$v';
+        final currentLine = lineNo;
+        lineNo++;
+        final words = <MushafWord>[
+          MushafWord(
+            text: 'كلمة',
+            verseKey: key,
+            lineNumber: currentLine,
+            position: 1,
+          ),
+          MushafWord(
+            text: 'آية',
+            verseKey: key,
+            lineNumber: currentLine,
+            position: 2,
+          ),
+          MushafWord(
+            text: '﴿$v﴾',
+            verseKey: key,
+            lineNumber: currentLine,
+            position: 3,
+          ),
+        ];
+        verses.add(
+          MushafVerse(
+            verseKey: key,
+            surahId: surah.toString(),
+            verseId: v.toString(),
+            words: words,
+          ),
+        );
+        lines.add(words);
+      }
+    }
+    return MushafPage(
+      mushafId: mushafId,
+      pageNumber: pageNumber,
+      verses: verses,
+      lines: lines,
+    );
+  }
+}
+
+MushafLine? _findMushafLineForVerse(WidgetTester tester, String verseKey) {
+  for (final widget in tester.widgetList<MushafLine>(find.byType(MushafLine))) {
+    if (widget.line.any((w) => w.verseKey == verseKey)) {
+      return widget;
+    }
+  }
+  return null;
+}
+
+Future<void> _pumpReviewScreen(
+  WidgetTester tester, {
+  required ReviewGranularity granularity,
+  required ReviewTargetParams targetParams,
+  required RecitationTrackerProvider tracker,
+  required SettingsProvider settings,
+  required BleRemoteProvider ble,
+}) async {
+  await tester.pumpWidget(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<BleRemoteProvider>.value(value: ble),
+        ChangeNotifierProvider<SettingsProvider>.value(value: settings),
+        ChangeNotifierProvider(create: (_) => MushafAudioProvider()),
+        ChangeNotifierProvider(create: (_) => MushafReadingProvider()),
+        ChangeNotifierProvider(create: (_) => NotesProvider()),
+        ChangeNotifierProvider<RecitationTrackerProvider>.value(value: tracker),
+        ChangeNotifierProvider(create: (_) => TranslationManagerProvider()),
+      ],
+      child: MaterialApp(
+        home: HifzMemorizeScreen(
+          quranRepository: QuranRepository(),
+          foundationRepository: _FakeQuranFoundationRepository(),
+          initialSessionType: HifzSessionType.review,
+          reviewGranularity: granularity,
+          reviewTargetParams: targetParams,
+          surahNumber: targetParams.startSurah ?? targetParams.surahNumber ?? 112,
+          startVerse: 1,
+          endVerse: 4,
+          chunkLongVerses: false,
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 100));
+}
+
 List<int> _tokensForWords(CtcMatcher matcher, int surah, int ayah, List<int> wordIndices0) {
   final data = matcher.ayahsByKey['$surah:$ayah']!;
   final tokens = <int>[];
@@ -65,6 +186,7 @@ List<int> _tokensForWords(CtcMatcher matcher, int surah, int ayah, List<int> wor
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  GoogleFonts.config.allowRuntimeFetching = false;
 
   group('Light Review Word Masking & Alignment Utils', () {
     test('mapTilawaIndexToDisplayWordIndex maps 1:1 and scales 1-word splits cleanly', () {
@@ -1197,5 +1319,342 @@ void main() {
       expect(engine.currentExpectedAyah, 3);
       expect(engine.activeAyahMatchedWords0ForTest, isEmpty);
     });
+  });
+
+  group('Multi-Surah Review & Light Review State/Page Transition Fixes', () {
+    test('RecitationTrackerProvider preserves highlights with preserveHighlights: true and tracks surah on updateActiveRange', () async {
+      final tracker = RecitationTrackerProvider();
+
+      tracker.handleEngineEventForTest(
+        const RecitationMatchedEvent(
+          surah: 112,
+          ayah: 1,
+          confidence: 0.95,
+          matchedWordIndices0: [0, 1, 2, 3],
+          totalWords: 4,
+        ),
+      );
+      tracker.flagVerseWords(112, 2, [1], totalWords: 2);
+
+      // updateActiveRange updates _activeTrackingSurah without clearing prior surah highlights
+      tracker.updateActiveRange(
+        surah: 113,
+        startAyah: 1,
+        endAyah: 5,
+        initialExpectedAyah: 1,
+      );
+      expect(tracker.activeTrackingSurahForTest, 113);
+      expect(tracker.currentExpectedAyah, 1);
+      expect(tracker.getMatchedWordsForVerse(112, 1), equals({0, 1, 2, 3}));
+      expect(tracker.getFlaggedWordsForVerse(112, 2), equals({1}));
+
+      // startTracking with preserveHighlights: true keeps 112 highlights even when switching to 114
+      try {
+        await tracker.startTracking(
+          surah: 114,
+          startAyah: 1,
+          endAyah: 6,
+          initialExpectedAyah: 1,
+          preserveHighlights: true,
+        );
+      } catch (_) {
+        // Native audio/ONNX channel unavailable in unit tests; highlight handling runs before startListening.
+      }
+      expect(tracker.activeTrackingSurahForTest, 114);
+      expect(tracker.getMatchedWordsForVerse(112, 1), equals({0, 1, 2, 3}));
+      expect(tracker.getFlaggedWordsForVerse(112, 2), equals({1}));
+
+      // startTracking with preserveHighlights: false on a new surah clears prior highlights
+      try {
+        await tracker.startTracking(
+          surah: 113,
+          startAyah: 1,
+          endAyah: 5,
+          initialExpectedAyah: 1,
+          preserveHighlights: false,
+        );
+      } catch (_) {}
+      expect(tracker.activeTrackingSurahForTest, 113);
+      expect(tracker.hasAnyWordHighlights, isFalse);
+
+      tracker.dispose();
+    });
+
+    testWidgets(
+      'Multi-surah Light Review crossing multi-page surah (Surah 100 p.599->600 to Surah 101 p.600) stays on page 600',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'languageCode': 'en',
+          'voice_recitation_enabled': false,
+        });
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final settings = SettingsProvider();
+        final tracker = RecitationTrackerProvider();
+        final ble = BleRemoteProvider(autoConnect: false);
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await settings.setVoiceRecitationEnabled(false);
+        });
+        addTearDown(() {
+          settings.dispose();
+          ble.dispose();
+        });
+
+        await _pumpReviewScreen(
+          tester,
+          granularity: ReviewGranularity.bySurah,
+          targetParams: ReviewTargetParams.bySurah(
+            startSurah: 100,
+            endSurah: 103,
+            reviewStyle: ReviewStyle.light,
+            wordMaskMode: WordMaskMode.hidden,
+          ),
+          tracker: tracker,
+          settings: settings,
+          ble: ble,
+        );
+
+        // Starts on Surah 100 at Medina Mushaf page 599 (index 598)
+        final pagerFinder = find.byKey(const ValueKey('hifz_review_mushaf_pager'));
+        expect(pagerFinder, findsOneWidget);
+        final pager = tester.widget<PageView>(pagerFinder);
+        expect(pager.controller!.page?.round(), 598);
+        expect(find.byKey(const ValueKey('review_page_599')), findsOneWidget);
+
+        // User reads Surah 100 across pages 599 -> 600
+        pager.controller!.jumpToPage(599);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(pager.controller!.page?.round(), 599);
+        expect(find.byKey(const ValueKey('review_page_600')), findsOneWidget);
+
+        // Finish Surah 100 via tally -> advances to Surah 101 (starts on page 600)
+        await tester.tap(find.textContaining('0/1'));
+        await tester.pump();
+        // Transition banner announces next surah
+        expect(find.textContaining('101'), findsWidgets);
+        await tester.pump(const Duration(milliseconds: 1700));
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // Must stay on page 600 (Surah 101), NEVER jump ahead to page 601 (Surah 103)!
+        expect(pager.controller!.page?.round(), 599);
+        expect(find.byKey(const ValueKey('review_page_600')), findsOneWidget);
+        expect(find.byKey(const ValueKey('review_page_601')), findsNothing);
+        expect(find.textContaining('101'), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      'Multi-surah Light Review on shared page 604 preserves Surah 112 revealed state and highlights when advancing to Surah 113 and on Undo',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'languageCode': 'en',
+          'voice_recitation_enabled': false,
+        });
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final settings = SettingsProvider();
+        final tracker = RecitationTrackerProvider();
+        final ble = BleRemoteProvider(autoConnect: false);
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await settings.setVoiceRecitationEnabled(false);
+        });
+        addTearDown(() {
+          settings.dispose();
+          ble.dispose();
+        });
+
+        await _pumpReviewScreen(
+          tester,
+          granularity: ReviewGranularity.bySurah,
+          targetParams: ReviewTargetParams.bySurah(
+            startSurah: 112,
+            endSurah: 114,
+            reviewStyle: ReviewStyle.light,
+            wordMaskMode: WordMaskMode.hidden,
+          ),
+          tracker: tracker,
+          settings: settings,
+          ble: ble,
+        );
+
+        expect(find.byKey(const ValueKey('review_page_604')), findsOneWidget);
+
+        // Initially Surah 112 is active (emerald-tinted mask), Surah 113 & 114 are upcoming (neutral muted mask)
+        final line112Before = _findMushafLineForVerse(tester, '112:1')!;
+        final line113Before = _findMushafLineForVerse(tester, '113:1')!;
+        expect(line112Before.isWordHidden!('112:1', 1), isTrue);
+        expect(line113Before.isWordHidden!('113:1', 1), isTrue);
+        final activeMaskColor = line112Before.hiddenWordBackgroundColor!('112:1', 1);
+        final upcomingMaskColor = line113Before.hiddenWordBackgroundColor!('113:1', 1);
+        expect(activeMaskColor, isNotNull);
+        expect(upcomingMaskColor, isNotNull);
+        expect(activeMaskColor, isNot(equals(upcomingMaskColor)));
+
+        // Simulate word-level match + mistake on Surah 112 while reciting
+        tracker.handleEngineEventForTest(
+          const RecitationMatchedEvent(
+            surah: 112,
+            ayah: 1,
+            confidence: 0.95,
+            matchedWordIndices0: [0, 1],
+            totalWords: 2,
+          ),
+        );
+        tracker.handleEngineEventForTest(
+          const RecitationMatchedEvent(
+            surah: 112,
+            ayah: 2,
+            confidence: 0.90,
+            matchedWordIndices0: [1],
+            flaggedWordIndices0: [0],
+            totalWords: 2,
+          ),
+        );
+        await tester.pump();
+
+        // Complete Surah 112 via tally -> transitions to Surah 113
+        await tester.tap(find.textContaining('0/1'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 1700));
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // Now Surah 113 is active; Surah 112 MUST stay revealed with its green/red highlights!
+        final line112After = _findMushafLineForVerse(tester, '112:1')!;
+        final line112v2After = _findMushafLineForVerse(tester, '112:2')!;
+        final line112v4After = _findMushafLineForVerse(tester, '112:4')!;
+        final line113After = _findMushafLineForVerse(tester, '113:1')!;
+        final line114After = _findMushafLineForVerse(tester, '114:1')!;
+
+        expect(line112After.isWordHidden!('112:1', 1), isFalse);
+        expect(line112After.isWordHighlighted!('112:1', 1), isTrue);
+        expect(line112v2After.isWordMistake!('112:2', 1), isTrue);
+        expect(line112v4After.isWordHidden!('112:4', 1), isFalse);
+        expect(line112v4After.isWordHighlighted!('112:4', 1), isTrue);
+
+        // Surah 113 is now the active masked surah; Surah 114 remains upcoming neutral masked
+        expect(line113After.isWordHidden!('113:1', 1), isTrue);
+        expect(line114After.isWordHidden!('114:1', 1), isTrue);
+        expect(
+          line113After.hiddenWordBackgroundColor!('113:1', 1),
+          equals(activeMaskColor),
+        );
+        expect(
+          line114After.hiddenWordBackgroundColor!('114:1', 1),
+          equals(upcomingMaskColor),
+        );
+
+        // Complete Surah 113 via step-by-step Ayah reveal (exercises _completeRevealedRound + 950ms/1600ms transition guard)
+        for (int ayah = 1; ayah <= 5; ayah++) {
+          await tester.tap(find.text('Ayah $ayah'));
+          await tester.pump();
+        }
+        // At 1000ms (> 950ms _completeRevealedRound delay, < 1600ms step transition), transition banner must still hold
+        // and Surah 112 & 113 must remain revealed (950ms timer must not wipe highlights early!)
+        await tester.pump(const Duration(milliseconds: 1000));
+        expect(find.textContaining('114'), findsWidgets);
+        expect(_findMushafLineForVerse(tester, '112:1')!.isWordHidden!('112:1', 1), isFalse);
+        expect(_findMushafLineForVerse(tester, '113:1')!.isWordHidden!('113:1', 1), isFalse);
+
+        // Complete the remaining 700ms so step transitions cleanly to Surah 114
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(_findMushafLineForVerse(tester, '112:1')!.isWordHidden!('112:1', 1), isFalse);
+        expect(_findMushafLineForVerse(tester, '113:1')!.isWordHidden!('113:1', 1), isFalse);
+        expect(_findMushafLineForVerse(tester, '114:1')!.isWordHidden!('114:1', 1), isTrue);
+
+        // Undo from Surah 114 -> goes back to Surah 113 (clears 113) while keeping Surah 112 revealed!
+        await tester.tap(find.byTooltip('Undo last tally'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final line112AfterUndo = _findMushafLineForVerse(tester, '112:1')!;
+        final line113AfterUndo = _findMushafLineForVerse(tester, '113:1')!;
+        expect(line112AfterUndo.isWordHidden!('112:1', 1), isFalse);
+        expect(line112AfterUndo.isWordHighlighted!('112:1', 1), isTrue);
+        expect(line113AfterUndo.isWordHidden!('113:1', 1), isTrue);
+        expect(tracker.getMatchedWordsForVerse(112, 1), equals({0, 1}));
+
+        // Unmount screen and dispose tracker before testWidgets verifies pending timers
+        await tester.pumpWidget(const SizedBox.shrink());
+        tracker.dispose();
+      },
+    );
+
+    testWidgets(
+      'Standard Review on shared page 604 does NOT hide completed Surah 112 during Surah 113 hidden phase',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          'languageCode': 'en',
+          'voice_recitation_enabled': false,
+        });
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final settings = SettingsProvider();
+        final tracker = RecitationTrackerProvider();
+        final ble = BleRemoteProvider(autoConnect: false);
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await settings.setVoiceRecitationEnabled(false);
+        });
+        addTearDown(() {
+          settings.dispose();
+          ble.dispose();
+        });
+
+        await _pumpReviewScreen(
+          tester,
+          granularity: ReviewGranularity.bySurah,
+          targetParams: ReviewTargetParams.bySurah(
+            startSurah: 112,
+            endSurah: 114,
+            reviewStyle: ReviewStyle.standard,
+          ),
+          tracker: tracker,
+          settings: settings,
+          ble: ble,
+        );
+
+        Future<void> completeStandardPhase() async {
+          await tester.tap(find.textContaining('Tally  0/2'));
+          await tester.pump();
+          await tester.tap(find.textContaining('Tally  1/2'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 1700));
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+
+        // Complete Surah 112 visible -> hidden -> advance to Surah 113 visible -> hidden
+        await completeStandardPhase();
+        await completeStandardPhase();
+        await completeStandardPhase();
+
+        expect(find.text('Hidden'), findsOneWidget);
+        final line112 = _findMushafLineForVerse(tester, '112:1')!;
+        final line113 = _findMushafLineForVerse(tester, '113:1')!;
+        final line114 = _findMushafLineForVerse(tester, '114:1')!;
+
+        expect(line113.isWordHidden!('113:1', 1), isTrue);
+        expect(line112.isWordHidden!('112:1', 1), isFalse);
+        expect(line114.isWordHidden!('114:1', 1), isFalse);
+      },
+    );
   });
 }
