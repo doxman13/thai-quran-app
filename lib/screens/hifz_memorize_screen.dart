@@ -3247,12 +3247,15 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                     ),
                   ),
 
-                  // Main content
+                  // Main content (Portrait: top/bottom bars; Landscape >= 600w: left/right side rails)
                   Positioned.fill(
-                    child: Column(
-                      children: [
-                        // Collapsible top chrome
-                        SizeTransition(
+                    child: LayoutBuilder(
+                      builder: (context, rootConstraints) {
+                        final useLandscapeSideRails =
+                            rootConstraints.maxWidth > rootConstraints.maxHeight &&
+                                rootConstraints.maxWidth >= 600;
+
+                        final topChrome = SizeTransition(
                           sizeFactor: _chromeAnim,
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -3262,7 +3265,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                               Consumer<RecitationTrackerProvider>(
                                 builder: (context, tracker, _) {
                                   // Normal listening feedback lives in the
-                                  // compact mic droplet menu now. Keep the
+                                  // compact mic droplet / side rail. Keep the
                                   // banner only for actionable alerts/errors.
                                   final showSkipAlert = !provider.isLightReview &&
                                       tracker.skippedFromAyah != null;
@@ -3289,14 +3292,16 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                               ),
                             ],
                           ),
-                        ),
+                        );
 
-                        // Reading area - takes all remaining space
-                        Expanded(
+                        final readingArea = Expanded(
                           child: AnimatedBuilder(
                             animation: _chromeAnimController,
                             builder: (context, child) {
-                              final topPadding = (MediaQuery.of(context).padding.top + 16.0) * (1.0 - _chromeAnim.value);
+                              final topPadding = useLandscapeSideRails
+                                  ? 0.0
+                                  : (MediaQuery.of(context).padding.top + 16.0) *
+                                      (1.0 - _chromeAnim.value);
                               return Padding(
                                 padding: EdgeInsets.only(top: topPadding),
                                 child: child,
@@ -3310,17 +3315,58 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                               behavior: HitTestBehavior.translucent,
                               child: isReview
                                   ? _buildReviewBody(
-                                    context, provider, colorScheme, textTheme)
-                                : _buildNewVersesBody(
-                                    context, provider, colorScheme, textTheme),
+                                      context, provider, colorScheme, textTheme)
+                                  : _buildNewVersesBody(
+                                      context, provider, colorScheme, textTheme),
+                            ),
                           ),
-                        ),
-                      ),
+                        );
 
-                        // Bottom chrome - stays visible so user can see count and tap tally
-                        _buildBottomBar(
-                            context, provider, colorScheme, textTheme, isReview),
-                      ],
+                        if (useLandscapeSideRails) {
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              _buildLandscapeLeftRail(
+                                context,
+                                provider,
+                                colorScheme,
+                                isReview,
+                              ),
+                              Expanded(
+                                child: Column(
+                                  children: [
+                                    topChrome,
+                                    readingArea,
+                                    _buildLandscapeCenterBottomOverlay(
+                                      context,
+                                      provider,
+                                      colorScheme,
+                                      textTheme,
+                                      isReview,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              _buildLandscapeRightRail(
+                                context,
+                                provider,
+                                colorScheme,
+                                isReview,
+                              ),
+                            ],
+                          );
+                        }
+
+                        return Column(
+                          children: [
+                            topChrome,
+                            readingArea,
+                            // Bottom chrome - stays visible so user can see count and tap tally
+                            _buildBottomBar(
+                                context, provider, colorScheme, textTheme, isReview),
+                          ],
+                        );
+                      },
                     ),
                   ),
 
@@ -3372,7 +3418,10 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                       ),
                     ),
 
-                  // Floating pull-down handle ("ติ่ง") when top chrome is collapsed
+                  // Floating pull-down handle ("ติ่ง") when top chrome is collapsed (portrait only; landscape uses Left Rail)
+                  if (!(MediaQuery.sizeOf(context).width >
+                          MediaQuery.sizeOf(context).height &&
+                      MediaQuery.sizeOf(context).width >= 600))
                   Positioned(
                     top: 0,
                     left: 0,
@@ -4152,13 +4201,15 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                         : colors.surfaceMuted),
                 borderRadius: BorderRadius.circular(AppTheme.radius),
                 border: Border.all(
-                  color: isCurrentPlaying || isListeningCurrent
-                      ? colors.primary
-                      : (isWeak
-                          ? colors.danger.withValues(alpha: 0.55)
-                          : (isHinted
-                              ? colors.mushafGold
-                              : colors.borderSoft)),
+                  color: isWeak
+                      ? colors.danger.withValues(alpha: 0.55)
+                      : (isHinted
+                          ? colors.mushafGold
+                          : (isCurrentPlaying
+                              ? colors.primary
+                              : (isListeningCurrent
+                                  ? colors.foreground.withValues(alpha: 0.40)
+                                  : colors.borderSoft))),
                   width: (isCurrentPlaying ||
                           isListeningCurrent ||
                           isWeak ||
@@ -4586,7 +4637,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
               final isLandscape =
                   constraints.maxWidth > constraints.maxHeight;
               final pageWidth = isLandscape
-                  ? constraints.maxWidth * 0.8
+                  ? (constraints.maxWidth * 0.94).clamp(260.0, 560.0)
                   : constraints.maxWidth;
               final pageHeight =
                   isLandscape ? pageWidth * 1.5 : constraints.maxHeight;
@@ -4757,17 +4808,23 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                                           activeSurah != null &&
                                           sid == activeSurah.toString())
                                       ? BoxDecoration(
-                                          color: colorScheme.primary.withValues(
+                                          color: colorScheme.onSurface
+                                              .withValues(
                                             alpha: Theme.of(ctx).brightness ==
                                                     Brightness.dark
-                                                ? 0.16
-                                                : 0.08,
+                                                ? 0.10
+                                                : 0.06,
                                           ),
                                           borderRadius:
                                               BorderRadius.circular(8),
                                           border: Border.all(
-                                            color: colorScheme.primary
-                                                .withValues(alpha: 0.45),
+                                            color: colorScheme.onSurface
+                                                .withValues(
+                                              alpha: Theme.of(ctx).brightness ==
+                                                      Brightness.dark
+                                                  ? 0.24
+                                                  : 0.16,
+                                            ),
                                             width: 1,
                                           ),
                                         )
@@ -4886,14 +4943,14 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                                       highlightedVerseKeys.contains(verseKey);
                                   if (provider.isLightReview) {
                                     return isActiveTarget
-                                        ? colorScheme.primary.withValues(
-                                            alpha: isDark ? 0.24 : 0.14)
+                                        ? colorScheme.onSurface.withValues(
+                                            alpha: isDark ? 0.22 : 0.14)
                                         : colorScheme.onSurface.withValues(
-                                            alpha: isDark ? 0.12 : 0.07);
+                                            alpha: isDark ? 0.10 : 0.05);
                                   }
                                   if (isHiddenPhase && isActiveTarget) {
-                                    return colorScheme.primary.withValues(
-                                        alpha: isDark ? 0.20 : 0.10);
+                                    return colorScheme.onSurface.withValues(
+                                        alpha: isDark ? 0.20 : 0.12);
                                   }
                                   return null;
                                 },
@@ -4901,29 +4958,28 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                                   final wordState = resolveReviewWordState(
                                       verseKey, wordPosition);
                                   if (wordState != null) {
-                                    if (wordState.highlight ==
-                                        WordVisualHighlight.correct) {
-                                      return true;
-                                    }
+                                    return wordState.highlight ==
+                                        WordVisualHighlight.correct;
+                                  }
+                                  return false;
+                                },
+                                isWordActiveTarget: (verseKey, wordPosition) {
+                                  if (!highlightedVerseKeys
+                                      .contains(verseKey)) {
+                                    return false;
+                                  }
+                                  final wordState = resolveReviewWordState(
+                                      verseKey, wordPosition);
+                                  if (wordState != null) {
                                     final isEndWord = wordPosition >
                                         (displayWordCountsByVerse[verseKey] ??
                                             0);
-                                    if (provider.isLightReview &&
-                                        (isEndWord || !wordState.isMasked) &&
+                                    return (isEndWord || !wordState.isMasked) &&
                                         wordState.highlight ==
-                                            WordVisualHighlight.none &&
-                                        highlightedVerseKeys
-                                            .contains(verseKey)) {
-                                      return true;
-                                    }
-                                    return false;
+                                            WordVisualHighlight.none;
                                   }
-                                  if (!provider.isLightReview &&
-                                      !isHiddenPhase) {
-                                    return highlightedVerseKeys
-                                        .contains(verseKey);
-                                  }
-                                  return false;
+                                  return !provider.isLightReview &&
+                                      !isHiddenPhase;
                                 },
                                 isWordHinted: (verseKey, wordPosition) =>
                                     resolveReviewWordState(
@@ -5012,6 +5068,715 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
             },
           )
         : _buildListView(context, provider, currentTask, colorScheme, textTheme);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Landscape side rails (Left: nav & visibility tools, Right: mic & tally)
+  // ---------------------------------------------------------------------------
+  Widget _buildLandscapeCenterBottomOverlay(
+    BuildContext context,
+    HifzSessionProvider provider,
+    ColorScheme colorScheme,
+    TextTheme textTheme,
+    bool isReview,
+  ) {
+    final colors = context.appColors;
+    return Consumer<MushafAudioProvider>(
+      builder: (context, audio, _) {
+        final showAudioPlayer = _hifzAudioStartedInSession &&
+            (audio.isPlaying || audio.isLoading || audio.currentVerseKey != null);
+        final isCompleted = isReview
+            ? provider.isReviewSessionCompleted
+            : provider.isSessionCompleted;
+        if (!showAudioPlayer && !isCompleted) {
+          return const SizedBox.shrink();
+        }
+        return Container(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            border: Border(
+              top: BorderSide(color: colors.borderSoft, width: 1.0),
+            ),
+          ),
+          child: SafeArea(
+            top: false,
+            left: false,
+            right: false,
+            child: showAudioPlayer
+                ? _buildLiveAudioPlayerBar(context, audio, colorScheme, textTheme)
+                : _buildCompletedBottomBar(
+                    context, provider, colorScheme, textTheme, isReview),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildLandscapeLeftRail(
+    BuildContext context,
+    HifzSessionProvider provider,
+    ColorScheme colorScheme,
+    bool isReview,
+  ) {
+    final colors = context.appColors;
+    final isThai =
+        Provider.of<SettingsProvider>(context, listen: false).languageCode ==
+            'th';
+
+    Widget railActionButton({
+      required IconData icon,
+      required String label,
+      required bool active,
+      required VoidCallback onTap,
+      Color? activeColor,
+      bool filled = false,
+    }) {
+      final resolved = activeColor ?? colorScheme.primary;
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+            decoration: BoxDecoration(
+              color: active
+                  ? (filled ? resolved : resolved.withValues(alpha: 0.14))
+                  : colors.surfaceMuted,
+              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+              border: Border.all(
+                color: active ? resolved : colors.borderSoft,
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 14,
+                  color: active
+                      ? (filled ? colorScheme.onPrimary : resolved)
+                      : colors.textMuted,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: active
+                          ? (filled ? colorScheme.onPrimary : resolved)
+                          : colors.foreground,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(
+          right: BorderSide(color: colors.borderSoft, width: 1.0),
+        ),
+      ),
+      child: SafeArea(
+        right: false,
+        child: SizedBox(
+          width: 112,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Top quick nav: Back + Toggle Top Bar Menu
+                Row(
+                  children: [
+                    Expanded(
+                      child: Tooltip(
+                        message: isThai ? 'กลับ' : 'Back',
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: () => _confirmExit(context),
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusSm),
+                            child: Container(
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: colors.surfaceMuted,
+                                borderRadius:
+                                    BorderRadius.circular(AppTheme.radiusSm),
+                                border: Border.all(color: colors.borderSoft),
+                              ),
+                              child: Icon(
+                                Icons.arrow_back_ios_new_rounded,
+                                size: 15,
+                                color: colors.foreground,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Tooltip(
+                        message: context.tr('menu'),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: _toggleChrome,
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusSm),
+                            child: Container(
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: _chromeVisible
+                                    ? colorScheme.primary
+                                        .withValues(alpha: 0.14)
+                                    : colors.surfaceMuted,
+                                borderRadius:
+                                    BorderRadius.circular(AppTheme.radiusSm),
+                                border: Border.all(
+                                  color: _chromeVisible
+                                      ? colorScheme.primary
+                                      : colors.borderSoft,
+                                ),
+                              ),
+                              child: Icon(
+                                _chromeVisible
+                                    ? Icons.keyboard_arrow_up_rounded
+                                    : Icons.tune_rounded,
+                                size: 17,
+                                color: _chromeVisible
+                                    ? colorScheme.primary
+                                    : colors.foreground,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Divider(height: 1, color: colors.borderSoft),
+                const SizedBox(height: 8),
+
+                // Visibility & Mask tools
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: isReview && provider.isLightReview
+                        ? Consumer<RecitationTrackerProvider>(
+                            builder: (context, tracker, _) {
+                              final showPeek =
+                                  provider.wordMaskMode != WordMaskMode.visible;
+                              final showReset = tracker.hasAnyWordHighlights ||
+                                  _voiceRevealedVerses.isNotEmpty ||
+                                  _voiceRevealedVerseKeys.isNotEmpty ||
+                                  _voiceSkippedVerseKeys.isNotEmpty ||
+                                  _weakOrAssistedVerses.isNotEmpty ||
+                                  _weakOrAssistedVerseKeys.isNotEmpty;
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  railActionButton(
+                                    icon: Icons.visibility_rounded,
+                                    label: isThai ? 'เปิดอ่าน' : 'Visible',
+                                    active: provider.wordMaskMode ==
+                                        WordMaskMode.visible,
+                                    filled: true,
+                                    onTap: () => provider
+                                        .setWordMaskMode(WordMaskMode.visible),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  railActionButton(
+                                    icon: Icons.contrast_rounded,
+                                    label: isThai ? 'บางคำ' : 'Partial',
+                                    active: provider.wordMaskMode ==
+                                        WordMaskMode.partial,
+                                    filled: true,
+                                    onTap: () => provider
+                                        .setWordMaskMode(WordMaskMode.partial),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  railActionButton(
+                                    icon: Icons.visibility_off_rounded,
+                                    label: isThai ? 'ซ่อนหมด' : 'Hidden',
+                                    active: provider.wordMaskMode ==
+                                        WordMaskMode.hidden,
+                                    filled: true,
+                                    onTap: () => provider
+                                        .setWordMaskMode(WordMaskMode.hidden),
+                                  ),
+                                  if (showPeek) ...[
+                                    const SizedBox(height: 8),
+                                    railActionButton(
+                                      icon: provider.isPeekActive
+                                          ? Icons.visibility_rounded
+                                          : Icons.remove_red_eye_outlined,
+                                      label: isThai ? 'แอบดู' : 'Peek',
+                                      active: provider.isPeekActive,
+                                      activeColor: colorScheme.secondary,
+                                      onTap: () =>
+                                          provider.toggleVisibilityOverride(),
+                                    ),
+                                  ],
+                                  if (showReset) ...[
+                                    const SizedBox(height: 6),
+                                    railActionButton(
+                                      icon: Icons.cleaning_services_outlined,
+                                      label: isThai ? 'ล้างสี' : 'Reset',
+                                      active: false,
+                                      onTap: () {
+                                        tracker.clearWordHighlights();
+                                        setState(() {
+                                          _voiceRevealedVerses.clear();
+                                          _voiceRevealedVerseKeys.clear();
+                                          _voiceSkippedVerseKeys.clear();
+                                          _weakOrAssistedVerses.clear();
+                                          _weakOrAssistedVerseKeys.clear();
+                                          _hintedVerse = null;
+                                          _hintedVerseKey = null;
+                                          _lastSkippedVerse = null;
+                                        });
+                                        final bounds =
+                                            _resolveActiveTrackingBounds(
+                                                provider);
+                                        if (tracker.isListening &&
+                                            bounds != null) {
+                                          tracker.updateActiveRange(
+                                            surah: bounds.surahNumber,
+                                            startAyah: bounds.startAyah,
+                                            endAyah: bounds.endAyah,
+                                            initialExpectedAyah:
+                                                bounds.startAyah,
+                                          );
+                                        }
+                                      },
+                                    ),
+                                  ],
+                                ],
+                              );
+                            },
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (provider.isCurrentStepDefaultHidden ||
+                                  provider.isPeekActive)
+                                railActionButton(
+                                  icon: provider.isPeekActive
+                                      ? Icons.visibility_rounded
+                                      : Icons.visibility_off_rounded,
+                                  label: provider.isPeekActive
+                                      ? (isThai ? 'ซ่อนกลับ' : 'Hide')
+                                      : (isThai ? 'แอบดู' : 'Peek'),
+                                  active: provider.isPeekActive,
+                                  activeColor: colorScheme.secondary,
+                                  onTap: () =>
+                                      provider.toggleVisibilityOverride(),
+                                ),
+                            ],
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLandscapeRightRail(
+    BuildContext context,
+    HifzSessionProvider provider,
+    ColorScheme colorScheme,
+    bool isReview,
+  ) {
+    final colors = context.appColors;
+    final isThai =
+        Provider.of<SettingsProvider>(context, listen: false).languageCode ==
+            'th';
+    final isCompleted = isReview
+        ? provider.isReviewSessionCompleted
+        : provider.isSessionCompleted;
+
+    // Resolve tally button metadata (same logic as portrait bottom bar)
+    Color accentColor = colorScheme.primary;
+    String taskLabel = '';
+    String value = '';
+    if (isReview) {
+      final tally = provider.reviewTally;
+      final target = provider.reviewTargetTally;
+      value = '$tally/$target';
+      if (provider.isLightReview) {
+        switch (provider.wordMaskMode) {
+          case WordMaskMode.visible:
+            accentColor = colorScheme.primary;
+            break;
+          case WordMaskMode.partial:
+            accentColor = colorScheme.secondary;
+            break;
+          case WordMaskMode.hidden:
+            accentColor = colorScheme.error;
+            break;
+        }
+        taskLabel = provider.reviewSteps.length > 1
+            ? '${provider.reviewStepIndex + 1}/${provider.reviewSteps.length}'
+            : (isThai ? '1 รอบ' : '1x');
+      } else {
+        accentColor = provider.reviewPhase == ReviewPhase.hidden
+            ? colorScheme.error
+            : colorScheme.primary;
+        taskLabel = isThai
+            ? 'ขั้น ${provider.reviewStepIndex + 1}/${provider.reviewSteps.length}'
+            : 'Step ${provider.reviewStepIndex + 1}/${provider.reviewSteps.length}';
+      }
+    } else {
+      final currentTask = provider.currentTask;
+      if (currentTask != null) {
+        accentColor = currentTask.mode == TextVisibilityMode.hidden
+            ? colorScheme.error
+            : colorScheme.primary;
+        value = '${currentTask.currentProgress}/${currentTask.targetRepetitions}';
+        taskLabel = currentTask.type == TaskType.singleVerse
+            ? 'V${currentTask.verseNumbers.join('·')}'
+            : 'V${currentTask.verseNumbers.first}–${currentTask.verseNumbers.last}';
+      }
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(
+          left: BorderSide(color: colors.borderSoft, width: 1.0),
+        ),
+      ),
+      child: SafeArea(
+        left: false,
+        child: SizedBox(
+          width: 118,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Top: Mic + Live Listening Tools (Hint / Reveal)
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (provider.isVoiceTrackingEligible)
+                          Consumer<RecitationTrackerProvider>(
+                            builder: (context, tracker, _) {
+                              final isListening = tracker.isListening;
+                              final isInitializing = tracker.isInitializing ||
+                                  tracker.isStartingMic;
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      onTap: () =>
+                                          _toggleVoiceRecitationMic(tracker),
+                                      borderRadius: BorderRadius.circular(
+                                          AppTheme.radius),
+                                      child: AnimatedContainer(
+                                        duration:
+                                            const Duration(milliseconds: 180),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 10),
+                                        decoration: BoxDecoration(
+                                          color: isListening
+                                              ? colorScheme.primary
+                                                  .withValues(alpha: 0.14)
+                                              : colors.surfaceMuted,
+                                          borderRadius: BorderRadius.circular(
+                                              AppTheme.radius),
+                                          border: Border.all(
+                                            color: isListening
+                                                ? colorScheme.primary
+                                                : colors.borderSoft,
+                                            width: isListening ? 1.4 : 1.0,
+                                          ),
+                                        ),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                if (isInitializing)
+                                                  SizedBox(
+                                                    width: 16,
+                                                    height: 16,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color:
+                                                          colorScheme.primary,
+                                                    ),
+                                                  )
+                                                else
+                                                  Icon(
+                                                    isListening
+                                                        ? Icons.mic_rounded
+                                                        : Icons.mic_off_rounded,
+                                                    size: 18,
+                                                    color: isListening
+                                                        ? colorScheme.primary
+                                                        : colors.textMuted,
+                                                  ),
+                                                const SizedBox(width: 5),
+                                                Flexible(
+                                                  child: Text(
+                                                    isListening
+                                                        ? (isThai
+                                                            ? 'กำลังฟัง'
+                                                            : 'Mic On')
+                                                        : (isThai
+                                                            ? 'เปิดไมค์'
+                                                            : 'Mic Off'),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: GoogleFonts
+                                                        .notoSansThai(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: isListening
+                                                          ? colorScheme.primary
+                                                          : colors.foreground,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            if (isListening) ...[
+                                              const SizedBox(height: 6),
+                                              Row(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  _BreathingDot(
+                                                    color: colors.primary,
+                                                    size: 6,
+                                                  ),
+                                                  const SizedBox(width: 5),
+                                                  _buildMicLevelBars(
+                                                    tracker.audioLevel,
+                                                    colors.primary,
+                                                    compact: true,
+                                                  ),
+                                                  const SizedBox(width: 5),
+                                                  Text(
+                                                    isThai
+                                                        ? 'อายะฮฺ ${tracker.currentExpectedAyah}'
+                                                        : 'A.${tracker.currentExpectedAyah}',
+                                                    style: GoogleFonts
+                                                        .notoSansThai(
+                                                      fontSize: 10.5,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: colors.textStrong,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (isListening) ...[
+                                    const SizedBox(height: 8),
+                                    Material(
+                                      color: Colors.transparent,
+                                      child: InkWell(
+                                        onTap: () =>
+                                            _handleHintCurrentVerse(tracker),
+                                        borderRadius: BorderRadius.circular(
+                                            AppTheme.radiusSm),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 7),
+                                          decoration: BoxDecoration(
+                                            color: colors.surface,
+                                            borderRadius: BorderRadius.circular(
+                                                AppTheme.radiusSm),
+                                            border: Border.all(
+                                              color: colors.mushafGoldBorder,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Icon(
+                                                Icons.lightbulb_outline_rounded,
+                                                size: 14,
+                                                color: colors.mushafGold,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Flexible(
+                                                child: Text(
+                                                  isThai ? 'ใบ้คำ' : 'Hint',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style:
+                                                      GoogleFonts.notoSansThai(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: colors.mushafGold,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Material(
+                                      color: Colors.transparent,
+                                      child: InkWell(
+                                        onTap: () =>
+                                            _handleSkipCurrentVerse(tracker),
+                                        borderRadius: BorderRadius.circular(
+                                            AppTheme.radiusSm),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 7),
+                                          decoration: BoxDecoration(
+                                            color: colors.dangerSoft,
+                                            borderRadius: BorderRadius.circular(
+                                                AppTheme.radiusSm),
+                                            border: Border.all(
+                                              color: colors.danger
+                                                  .withValues(alpha: 0.45),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Icon(
+                                                Icons.visibility_outlined,
+                                                size: 14,
+                                                color: colors.danger,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Flexible(
+                                                child: Text(
+                                                  isThai ? 'เฉลย' : 'Reveal',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style:
+                                                      GoogleFonts.notoSansThai(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: colors.danger,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Bottom-right pinned Tally "+" button (right under right thumb!)
+                if (!isCompleted && value.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Consumer<MushafAudioProvider>(
+                    builder: (context, audio, _) {
+                      return FilledButton(
+                        onPressed: (audio.isPlaying || _isTransitioningStep)
+                            ? null
+                            : () => _handleIncrementOrAdvance(),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: accentColor,
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor:
+                              accentColor.withValues(alpha: 0.35),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radius),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 10, horizontal: 8),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (taskLabel.isNotEmpty)
+                              Text(
+                                taskLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.notoSansThai(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.white.withValues(alpha: 0.88),
+                                ),
+                              ),
+                            const SizedBox(height: 2),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  '${isThai ? 'นับ' : 'Tally'} $value',
+                                  style: GoogleFonts.notoSansThai(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                const Icon(Icons.add_rounded, size: 16),
+                              ],
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -6450,7 +7215,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
           final isLandscape = constraints.maxWidth > constraints.maxHeight;
           final isTablet = constraints.maxWidth > 600 || constraints.maxHeight > 900;
           final double paddedWidth = isLandscape
-              ? constraints.maxWidth * 0.8
+              ? (constraints.maxWidth * 0.94).clamp(260.0, 560.0)
               : (isTablet ? availWidth.clamp(300.0, 600.0) : availWidth);
           final pageHeight =
               isLandscape ? paddedWidth * 1.5 : constraints.maxHeight;
@@ -6679,16 +7444,31 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                                         return wordState.highlight ==
                                             WordVisualHighlight.correct;
                                       }
-                                      final parts = verseKey.split(':');
-                                      if (parts.length == 2 &&
-                                          parts[0] ==
-                                              provider.surahNumber.toString()) {
-                                        final vNum = int.tryParse(parts[1]);
-                                        if (vNum != null) {
-                                          return _isWordHighlighted(vNum, wordPosition, currentTask);
-                                        }
-                                      }
                                       return false;
+                                    },
+                                    isWordActiveTarget: (verseKey, wordPosition) {
+                                      if (currentTask == null) return false;
+                                      final parts = verseKey.split(':');
+                                      if (parts.length != 2 ||
+                                          parts[0] !=
+                                              provider.surahNumber.toString()) {
+                                        return false;
+                                      }
+                                      final vNum = int.tryParse(parts[1]);
+                                      if (vNum == null ||
+                                          !_isWordHighlighted(
+                                              vNum, wordPosition, currentTask)) {
+                                        return false;
+                                      }
+                                      final wordState =
+                                          resolveNewVersesWordState(
+                                              verseKey, wordPosition);
+                                      if (wordState != null) {
+                                        return !wordState.isMasked &&
+                                            wordState.highlight ==
+                                                WordVisualHighlight.none;
+                                      }
+                                      return true;
                                     },
                                     isWordDimmed: (verseKey, wordPosition) {
                                       if (currentTask == null) return false;

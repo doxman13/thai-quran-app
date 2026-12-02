@@ -2717,6 +2717,7 @@ class MushafLine extends StatelessWidget {
   final bool Function(String)? isVerseHidden;
   final bool Function(String verseKey, int wordPosition)? isWordHidden;
   final bool Function(String verseKey, int wordPosition)? isWordHighlighted;
+  final bool Function(String verseKey, int wordPosition)? isWordActiveTarget;
   final bool Function(String verseKey, int wordPosition)? isWordMistake;
   final bool Function(String verseKey, int wordPosition)? isWordHinted;
   final bool Function(String verseKey, int wordPosition)? isWordDimmed;
@@ -2750,6 +2751,7 @@ class MushafLine extends StatelessWidget {
     this.isVerseHidden,
     this.isWordHidden,
     this.isWordHighlighted,
+    this.isWordActiveTarget,
     this.isWordMistake,
     this.isWordHinted,
     this.isWordDimmed,
@@ -2826,6 +2828,9 @@ class MushafLine extends StatelessWidget {
               ? isWordHighlighted!(word.verseKey, word.position)
               : ((highlightedVerseKeys?.contains(word.verseKey) ?? false) || highlightedVerseKey == word.verseKey)) &&
           !isWordHiddenBool;
+      final isActiveTarget = (isWordActiveTarget != null &&
+              isWordActiveTarget!(word.verseKey, word.position)) &&
+          !isWordHiddenBool;
       final isDimmed = (isWordDimmed != null && isWordDimmed!(word.verseKey, word.position)) && !isWordHiddenBool;
       final isDarkMode = Theme.of(context).brightness == Brightness.dark;
       final highlightColor = isWordHiddenBool
@@ -2835,8 +2840,10 @@ class MushafLine extends StatelessWidget {
               : (isHinted
                   ? context.appColors.mushafGoldSoft
                   : (isHighlighted
-                      ? Theme.of(context).colorScheme.primary.withValues(alpha: isDarkMode ? 0.24 : 0.14)
-                      : null)));
+                      ? Theme.of(context).colorScheme.primary.withValues(alpha: isDarkMode ? 0.28 : 0.18)
+                      : (isActiveTarget
+                          ? Theme.of(context).colorScheme.onSurface.withValues(alpha: isDarkMode ? 0.16 : 0.09)
+                          : null))));
 
       final wordColor = isWordHiddenBool
           ? Colors.transparent
