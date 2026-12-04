@@ -2,7 +2,7 @@
 // Follows Thai Islamic Terminology Matrix (docs/THAI_ISLAMIC_TERMINOLOGY_STANDARDS.md)
 
 export const STATIC_SURAH_NAMES_THAI: Record<string, string> = {
-  "1": "อัลฟาติหะฮฺ มารดาแห่งคำภีร์",
+  "1": "อัลฟาติฮะฮฺ มารดาแห่งคัมภีร์",
   "2": "อัล-บะเกาะเราะฮฺ",
   "3": "อาละอิมรอน",
   "4": "อัน-นิซาอฺ",
@@ -23,7 +23,7 @@ export const STATIC_SURAH_NAMES_THAI: Record<string, string> = {
   "19": "มัรยัม",
   "20": "ฏอฮา",
   "21": "อัลอัมบิยาอฺ",
-  "22": "อัลฮัจยฺ",
+  "22": "อัลฮัจญ์",
   "23": "อัลมุอฺมินูน",
   "24": "อันนูรฺ",
   "25": "อัลฟุรกอน",
@@ -43,10 +43,10 @@ export const STATIC_SURAH_NAMES_THAI: Record<string, string> = {
   "39": "อัซซุมัร ที่อยู่อาศัย",
   "40": "ฆอฟิร ผู้ศรัทธา",
   "41": "ฟุศศิลัต สุญูดแห่งฮา มีม",
-  "42": "อัซซูรอ ฮา มีม ไอน ซีน กอฟ",
+  "42": "อัชชูรอ ฮา มีม อัยนฺ ซีน กอฟ",
   "43": "อัซซุครุฟ",
   "44": "อัดดุคอน",
-  "45": "อัลญาซียะอฺ เส้นทางที่ชัดเจน",
+  "45": "อัลญาษิยะฮฺ เส้นทางที่ชัดเจน",
   "46": "อัลอะฮฺก็อฟ",
   "47": "มุฮัมมัด การต่อสู้",
   "48": "อัลฟัตฮฺ",
@@ -60,7 +60,7 @@ export const STATIC_SURAH_NAMES_THAI: Record<string, string> = {
   "56": "อัลวากิอะฮฺ",
   "57": "อัลหะดีด",
   "58": "อัลมุญาดะละฮฺ ซิฮาร์",
-  "59": "อัลหัซรฺ บนูนาดีร์",
+  "59": "อัลฮัชร์ บนูนาดีร์",
   "60": "อัลมุมตะฮินะฮฺ การตรวจสอบ",
   "61": "อัศศ็อฟ อัครสาวก",
   "62": "อัลญุมุอะฮฺ",
@@ -83,7 +83,7 @@ export const STATIC_SURAH_NAMES_THAI: Record<string, string> = {
   "79": "อันนาซิอ๊าต กว้างใหญ่",
   "80": "อะบะซะ เสียงแหบ",
   "81": "อัตตักวีร",
-  "82": "อัลอิมฟิฏอร",
+  "82": "อัลอินฟิฏอร",
   "83": "อัลมุฏ็อฟฟิฟีน",
   "84": "อัลอินชิก๊อก ระเบิดออก",
   "85": "อัลบุรู๊จญ์",
@@ -98,22 +98,22 @@ export const STATIC_SURAH_NAMES_THAI: Record<string, string> = {
   "94": "อัลอินซิรอฮฺ การปลอบใจ",
   "95": "อัตตีน",
   "96": "อัลอะลัก จงอ่าน!",
-  "97": "อัลก็อดร",
+  "97": "อัลก็อดรฺ",
   "98": "อัลบัยยินะฮฺ พวกเขาจะไม่",
-  "99": "อัลซัลซะละฮฺ",
+  "99": "อัซซัลซะละฮฺ",
   "100": "อัลอาดิยาต",
   "101": "อัลกอริอะฮฺ",
   "102": "อัตตะกาซุร",
   "103": "อัลอัศรฺ",
   "104": "อัลฮุมะซะฮฺ",
   "105": "อัลฟีล",
-  "106": "อัลกุรอยซฺ",
+  "106": "กุเรช",
   "107": "อัลมาอูน",
   "108": "อัลเกาซัร",
   "109": "อัลกาฟิรูน",
-  "110": "อัลนัศรฺ",
+  "110": "อันนัศรฺ",
   "111": "อัลมะซัด เปลวเพลิง",
-  "112": "อัลอิคลาส ผู้ถูกทิ้ง",
+  "112": "อัลอิคลาศ",
   "113": "อัลฟะลัก",
   "114": "อันนาส"
 };
@@ -129,7 +129,7 @@ export interface SurahMeta {
 
 export const STATIC_SURAH_METADATA: Record<string, { thai: string; english: string; arabic: string; verses: number; type: string }> = {
   "1": {
-    "thai": "อัลฟาติหะฮฺ มารดาแห่งคำภีร์",
+    "thai": "อัลฟาติฮะฮฺ มารดาแห่งคัมภีร์",
     "english": "The Opening Mother of the Book, Mother of the Koran, The Oft-Recited Seven, Praise, The Cure, Chapter of the Prayer, The Foundation",
     "arabic": "الفاتحة أم الكتاب، أم القرآن، السبع المثاني، الحمد، الشفاء، سورة الصلاة، الأساس",
     "verses": 7,
@@ -276,7 +276,7 @@ export const STATIC_SURAH_METADATA: Record<string, { thai: string; english: stri
     "type": "มักกียะฮฺ"
   },
   "22": {
-    "thai": "อัลฮัจยฺ",
+    "thai": "อัลฮัจญ์",
     "english": "The Pilgrimage",
     "arabic": "الحج",
     "verses": 78,
@@ -416,7 +416,7 @@ export const STATIC_SURAH_METADATA: Record<string, { thai: string; english: stri
     "type": "มักกียะฮฺ"
   },
   "42": {
-    "thai": "อัซซูรอ ฮา มีม ไอน ซีน กอฟ",
+    "thai": "อัชชูรอ ฮา มีม อัยนฺ ซีน กอฟ",
     "english": "Counsel Ha Meem 'Ain Seen Coff",
     "arabic": "الشورى حم عسق",
     "verses": 53,
@@ -437,7 +437,7 @@ export const STATIC_SURAH_METADATA: Record<string, { thai: string; english: stri
     "type": "มักกียะฮฺ"
   },
   "45": {
-    "thai": "อัลญาซียะอฺ เส้นทางที่ชัดเจน",
+    "thai": "อัลญาษิยะฮฺ เส้นทางที่ชัดเจน",
     "english": "Kneeling The Clear Path",
     "arabic": "الجاثية الشريعة",
     "verses": 37,
@@ -535,7 +535,7 @@ export const STATIC_SURAH_METADATA: Record<string, { thai: string; english: stri
     "type": "มะดะนียะฮฺ"
   },
   "59": {
-    "thai": "อัลหัซรฺ บนูนาดีร์",
+    "thai": "อัลฮัชร์ บนูนาดีร์",
     "english": "The Gathering Banu Nadir",
     "arabic": "الحشر بنو نضير",
     "verses": 24,
@@ -696,7 +696,7 @@ export const STATIC_SURAH_METADATA: Record<string, { thai: string; english: stri
     "type": "มักกียะฮฺ"
   },
   "82": {
-    "thai": "อัลอิมฟิฏอร",
+    "thai": "อัลอินฟิฏอร",
     "english": "The Splitting",
     "arabic": "الإنفطار",
     "verses": 19,
@@ -801,7 +801,7 @@ export const STATIC_SURAH_METADATA: Record<string, { thai: string; english: stri
     "type": "มักกียะฮฺ"
   },
   "97": {
-    "thai": "อัลก็อดร",
+    "thai": "อัลก็อดรฺ",
     "english": "The Night of Power",
     "arabic": "القدر",
     "verses": 5,
@@ -815,7 +815,7 @@ export const STATIC_SURAH_METADATA: Record<string, { thai: string; english: stri
     "type": "มะดะนียะฮฺ"
   },
   "99": {
-    "thai": "อัลซัลซะละฮฺ",
+    "thai": "อัซซัลซะละฮฺ",
     "english": "The Earthquake",
     "arabic": "الزلزلة",
     "verses": 8,
@@ -864,7 +864,7 @@ export const STATIC_SURAH_METADATA: Record<string, { thai: string; english: stri
     "type": "มักกียะฮฺ"
   },
   "106": {
-    "thai": "อัลกุรอยซฺ",
+    "thai": "กุเรช",
     "english": "Quraysh",
     "arabic": "قريش",
     "verses": 4,
@@ -892,7 +892,7 @@ export const STATIC_SURAH_METADATA: Record<string, { thai: string; english: stri
     "type": "มักกียะฮฺ"
   },
   "110": {
-    "thai": "อัลนัศรฺ",
+    "thai": "อันนัศรฺ",
     "english": "Help",
     "arabic": "النصر",
     "verses": 3,
@@ -906,7 +906,7 @@ export const STATIC_SURAH_METADATA: Record<string, { thai: string; english: stri
     "type": "มักกียะฮฺ"
   },
   "112": {
-    "thai": "อัลอิคลาส ผู้ถูกทิ้ง",
+    "thai": "อัลอิคลาศ",
     "english": "Sincerity Casting Away, Deliverance, Recognition, The Reminder, Light of the Quran",
     "arabic": "الإخلاص المنفرة، النجاة، المعرفة، المذكرة، نور القرآن",
     "verses": 4,
