@@ -72,30 +72,212 @@ const List<_DailyQuranQuote> _dailyQuranQuotes = [
   _DailyQuranQuote(
     surahId: '94',
     verseId: '6',
-    arabicUthmanic: 'إِنَّ مَعَ ٱلۡعُسۡرِ يُسۡرٗا | ٦',
+    arabicUthmanic: 'إِنَّ مَعَ ٱلۡعُسۡرِ يُسۡرًا ٦',
     meaningTh: 'แท้จริงหลังจากความยากลำบาก ก็จะมีความง่าย',
-    meaningEn: 'Indeed, with hardship [will be] ease.',
+    meaningEn: 'Undoubtedly, along with the hardship there is ease.',
+  ),
+  _DailyQuranQuote(
+    surahId: '2',
+    verseId: '152',
+    arabicUthmanic: 'فَٱذۡكُرُونِىٓ أَذۡكُرۡكُمۡ وَٱشۡكُرُواۡ لِى وَلَا تَكۡفُرُونِ ١٥٢',
+    meaningTh: 'ดังนั้นพวกเจ้าจงรำลึกถึงข้าเถิด ข้าก็จะรำลึกถึงพวกเจ้า และจงขอบคุณข้าเถิด และจงอย่าเนรคุณต่อข้าเลย',
+    meaningEn: 'So Remember Me, and I will remember you, and be thankful to Me, and be not ungrateful to Me.',
+  ),
+  _DailyQuranQuote(
+    surahId: '13',
+    verseId: '28',
+    arabicUthmanic: 'ٱلَّذِينَ ءَامَنُواۡ وَتَطۡمَئِنُّ قُلُوبُهُم بِذِكۡرِ ٱللَّهِ‌ۗ أَلَا بِذِكۡرِ ٱللَّهِ تَطۡمَئِنُّ ٱلۡقُلُوبُ ٢٨',
+    meaningTh: 'บรรดาผู้ศรัทธา และจิตใจของพวกเขาสงบด้วยการรำลึกถึงอัลลอฮฺ พึงทราบเถิด ด้วยการรำลึกถึงอัลลอฮฺเท่านั้น ทำให้จิตใจสงบ',
+    meaningEn: 'The ones who believe and their hearts are peaceful with the remembrance of Allah. Listen, the hearts find peace only in the remembrance of Allah.',
   ),
   _DailyQuranQuote(
     surahId: '55',
     verseId: '60',
-    arabicUthmanic: 'هَلۡ جَزَآءُ ٱلۡإِحۡسَٰنِ إِلَّا ٱلۡإِحۡسَٰنُ | ٦٠',
+    arabicUthmanic: 'هَلۡ جَزَآءُ ٱلۡإِحۡسَٰنِ إِلَّا ٱلۡإِحۡسَٰنُ ٦٠',
     meaningTh: 'จะมีการตอบแทนความดีอันใดเล่า นอกจากความดี',
-    meaningEn: 'Is the reward for good [anything] but good?',
+    meaningEn: 'Is there any reward for goodness other than goodness?',
+  ),
+  _DailyQuranQuote(
+    surahId: '2',
+    verseId: '153',
+    arabicUthmanic: 'يَٰٓأَيُّهَا ٱلَّذِينَ ءَامَنُواۡ ٱسۡتَعِينُواۡ بِٱلصَّبۡرِ وَٱلصَّلَوٰةِ‌ۚ إِنَّ ٱللَّهَ مَعَ ٱلصَّٰبِرِينَ ١٥٣',
+    meaningTh: 'บรรดาผู้ศรัทธาทั้งหลาย จงอาศัยความอดทนและการละหมาดเถิด แท้จริงอัลลอฮฺนั้นทรงอยู่ร่วมกับผู้อดทนทั้งหลาย',
+    meaningEn: 'O you who believe, seek help through patience and prayer. Surely, Allah is with those who are patient.',
+  ),
+  _DailyQuranQuote(
+    surahId: '3',
+    verseId: '139',
+    arabicUthmanic: 'وَلَا تَهِنُواۡ وَلَا تَحۡزَنُواۡ وَأَنتُمُ ٱلۡأَعۡلَوۡنَ إِن كُنتُم مُّؤۡمِنِينَ ١٣٩',
+    meaningTh: 'และพวกเจ้าจงอย่าท้อแท้ และจงอย่าเสียใจ และพวกเจ้านั้นคือผู้ที่สูงส่งยิ่ง หากพวกเจ้าเป็นผู้ศรัทธา',
+    meaningEn: 'Do not lose heart and do not grieve, and you are the upper-most if you are believers.',
   ),
   _DailyQuranQuote(
     surahId: '93',
     verseId: '5',
-    arabicUthmanic: 'وَلَسَوۡفَ يُعۡطِيكَ رَبُّكَ فَتَرۡضَىٰ | ٥',
-    meaningTh: 'และแน่นอน พระผู้อภิบาลของเจ้าจะให้แก่เจ้าจนกว่าจะพอใจ',
-    meaningEn: 'And your Lord is going to give you, and you will be satisfied.',
+    arabicUthmanic: 'وَلَسَوۡفَ يُعۡطِيكَ رَبُّكَ فَتَرۡضَىٰٓ ٥',
+    meaningTh: 'และแน่นอน พระเจ้าของเจ้าจะให้แก่เจ้าจนกว่าเจ้าจะพอใจ',
+    meaningEn: 'And of course, your Lord will give you so much that you will be pleased.',
+  ),
+  _DailyQuranQuote(
+    surahId: '16',
+    verseId: '128',
+    arabicUthmanic: 'إِنَّ ٱللَّهَ مَعَ ٱلَّذِينَ ٱتَّقَواۡ وَّٱلَّذِينَ هُم مُّحۡسِنُونَ ١٢٨',
+    meaningTh: 'แท้จริงอัลลอฮฺทรงอยู่ร่วมกับบรรดาผู้ยำเกรง และบรรดาผู้กระทำความดี',
+    meaningEn: 'Surely, Allah is with those who fear Him and those who are good in their deeds.',
   ),
   _DailyQuranQuote(
     surahId: '1',
     verseId: '2',
-    arabicUthmanic: 'ٱلۡحَمۡدُ لِلَّهِ رَبِّ ٱلۡعَٰلَمِينَ | ٢',
-    meaningTh: 'การสรรเสริญทั้งหลายนั้นเป็นสิทธิของอัลลอฮฺ พระผู้อภิบาลแห่งสากลโลก',
-    meaningEn: 'All praise is due to Allah, Lord of the worlds.',
+    arabicUthmanic: 'ٱلۡحَمۡدُ لِلَّهِ رَبِّ ٱلۡعَٰلَمِينَ ٢',
+    meaningTh: 'การสรรเสริญทั้งหลายนั้นเป็นสิทธิของอัลลอฮฺ ผู้เป็นพระเจ้าแห่งสากลโลก',
+    meaningEn: 'Praise belongs to Allah, the Lord of all the worlds.',
+  ),
+  _DailyQuranQuote(
+    surahId: '14',
+    verseId: '7',
+    arabicUthmanic: 'وَإِذۡ تَأَذَّنَ رَبُّكُمۡ لَئِن شَكَرۡتُمۡ لَأَزِيدَنَّكُمۡ‌ۖ وَلَئِن كَفَرۡتُمۡ إِنَّ عَذَابِى لَشَدِيدٌ ٧',
+    meaningTh: 'และจงรำลึกขณะที่พระเจ้าของพวกเจ้าได้ประกาศว่า หากพวกเจ้าขอบคุณ ข้าก็จะเพิ่มพูนให้แก่พวกเจ้า และหากพวกเจ้าเนรคุณ แท้จริงการลงโทษของข้านั้นสาหัสยิ่ง',
+    meaningEn: '(Recall the time) when your Lord declared, “If you express gratitude, I shall certainly give you more, and if you are ungrateful, then My punishment is severe.”',
+  ),
+  _DailyQuranQuote(
+    surahId: '93',
+    verseId: '3',
+    arabicUthmanic: 'مَا وَدَّعَكَ رَبُّكَ وَمَا قَلَىٰ ٣',
+    meaningTh: 'พระเจ้าของเจ้ามิได้ทรงทอดทิ้งเจ้า และมิได้ทรงโกรธเคืองเจ้า',
+    meaningEn: 'Your Lord (O Prophet,) has neither forsaken you, nor has become displeased.',
+  ),
+  _DailyQuranQuote(
+    surahId: '29',
+    verseId: '69',
+    arabicUthmanic: 'وَٱلَّذِينَ جَٰهَدُواۡ فِينَا لَنَهۡدِيَنَّهُمۡ سُبُلَنَا‌ۚ وَإِنَّ ٱللَّهَ لَمَعَ ٱلۡمُحۡسِنِينَ ٦٩',
+    meaningTh: 'และบรรดาผู้ต่อสู้ดิ้นรนในทางของเรา แน่นอนเราจะชี้แนะแนวทางที่ถูกต้องแก่พวกเขาสู่ทางของเรา และแท้จริงอัลลอฮฺทรงอยู่ร่วมกับผู้กระทำความดีทั้งหลาย',
+    meaningEn: 'As for those who strive in Our way, We will certainly take them onto Our paths, and indeed Allah is with those who are good in deeds.',
+  ),
+  _DailyQuranQuote(
+    surahId: '10',
+    verseId: '62',
+    arabicUthmanic: 'أَلَآ إِنَّ أَوۡلِيَآءَ ٱللَّهِ لَا خَوۡفٌ عَلَيۡهِمۡ وَلَا هُمۡ يَحۡزَنُونَ ٦٢',
+    meaningTh: 'พึงทราบเถิด แท้จริงบรรดาคนที่อัลลอฮฺรักนั้น ไม่มีความหวาดกลัวใด ๆ แก่พวกเขา และพวกเขาจะไม่เศร้าโศกเสียใจ',
+    meaningEn: 'Listen, the friends of Allah shall have no fear, nor shall they grieve.',
+  ),
+  _DailyQuranQuote(
+    surahId: '17',
+    verseId: '82',
+    arabicUthmanic: 'وَنُنَزِّلُ مِنَ ٱلۡقُرۡءَانِ مَا هُوَ شِفَآءٌ وَرَحۡمَةٌ لِّلۡمُؤۡمِنِينَ‌ۙ وَلَا يَزِيدُ ٱلظَّٰلِمِينَ إِلَّا خَسَارًا ٨٢',
+    meaningTh: 'และเราได้ให้ส่วนหนึ่งจากอัลกุรอานลงมา ซึ่งเป็นการบำบัดและความเมตตาแก่บรรดาผู้ศรัทธา และมันมิได้เพิ่มอันใดแก่พวกอธรรม นอกจากการขาดทุนเท่านั้น',
+    meaningEn: 'We reveal the Qur’ān, which is cure and mercy for the believers; and it adds nothing to the unjust but loss.',
+  ),
+  _DailyQuranQuote(
+    surahId: '50',
+    verseId: '16',
+    arabicUthmanic: 'وَلَقَدۡ خَلَقۡنَا ٱلۡإِنسَٰنَ وَنَعۡلَمُ مَا تُوَسۡوِسُ بِهِۦ نَفۡسُهُۥ‌ۖ وَنَحۡنُ أَقۡرَبُ إِلَيۡهِ مِنۡ حَبۡلِ ٱلۡوَرِيدِ ١٦',
+    meaningTh: 'และโดยแน่นอน เราได้บังเกิดมนุษย์มา และเรารู้ดียิ่งที่จิตใจของเขากระซิบกระซาบแก่เขา และเรานั้นใกล้ชิดเขายิ่งกว่าเส้นเลือดชีวิตของเขาเสียอีก',
+    meaningEn: 'Indeed We have created man, and We know whatever thoughts his inner self develops, and We are closer to him than (his) jugular vein.',
+  ),
+  _DailyQuranQuote(
+    surahId: '67',
+    verseId: '2',
+    arabicUthmanic: 'ٱلَّذِى خَلَقَ ٱلۡمَوۡتَ وَٱلۡحَيَوٰةَ لِيَبۡلُوَكُمۡ أَيُّكُمۡ أَحۡسَنُ عَمَلاً‌ۚ وَهُوَ ٱلۡعَزِيزُ ٱلۡغَفُورُ ٢',
+    meaningTh: 'พระผู้ทรงให้มีความตายและให้มีความเป็น เพื่อจะทดสอบพวกเจ้าว่าผู้ใดบ้างในหมู่พวกเจ้าที่มีผลงานดียิ่ง และพระองค์เป็นผู้ทรงอำนาจ ผู้ทรงให้อภัยเสมอ',
+    meaningEn: 'The One who created death and life, so that He may test you as to which of you is better in his deeds. And He is the All-Mighty, the Most-Forgiving.',
+  ),
+  _DailyQuranQuote(
+    surahId: '103',
+    verseId: '3',
+    arabicUthmanic: 'إِلَّا ٱلَّذِينَ ءَامَنُواۡ وَعَمِلُواۡ ٱلصَّٰلِحَٰتِ وَتَوَاصَوۡاۡ بِٱلۡحَقِّ وَتَوَاصَوۡاۡ بِٱلصَّبۡرِ ٣',
+    meaningTh: 'นอกจากบรรดาผู้ศรัทธาและกระทำความดีทั้งหลาย และตักเตือนกันและกันในสิ่งที่เป็นสัจธรรม และตักเตือนกันและกันให้มีความอดทน',
+    meaningEn: 'Except those who believed and did righteous deeds, and exhorted each other to follow truth, and exhorted each other to observe patience.',
+  ),
+  _DailyQuranQuote(
+    surahId: '20',
+    verseId: '46',
+    arabicUthmanic: 'قَالَ لَا تَخَافَآ‌ۖ إِنَّنِى مَعَكُمَآ أَسۡمَعُ وَأَرَىٰ ٤٦',
+    meaningTh: 'พระองค์ตรัสว่า เจ้าทั้งสองอย่ากลัว แท้จริงข้าอยู่กับเจ้าทั้งสอง ข้าได้ยินและได้เห็น (ทุกสิ่งทุกอย่าง)',
+    meaningEn: 'He said, “Do not be afraid. I am surely with you both. I hear and I see.”',
+  ),
+  _DailyQuranQuote(
+    surahId: '33',
+    verseId: '41',
+    arabicUthmanic: 'يَٰٓأَيُّهَا ٱلَّذِينَ ءَامَنُواۡ ٱذۡكُرُواۡ ٱللَّهَ ذِكۡرًا كَثِيرًا ٤١',
+    meaningTh: 'โอ้ บรรดาผู้ศรัทธาเอ๋ย จงรำลึกถึงอัลลอฮฺโดยการรำลึกอย่างมากมาย',
+    meaningEn: 'O you who believe, remember Allah abundantly.',
+  ),
+  _DailyQuranQuote(
+    surahId: '23',
+    verseId: '118',
+    arabicUthmanic: 'وَقُل رَّبِّ ٱغۡفِرۡ وَٱرۡحَمۡ وَأَنتَ خَيۡرُ ٱلرّٰحِمِينَ ١١٨',
+    meaningTh: 'และจงกล่าวเถิด (มุฮัมมัด) ข้าแต่พระเจ้าของข้าพระองค์ ขอพระองค์ทรงโปรดอภัยและทรงเมตตา และพระองค์ท่านเท่านั้นทรงเป็นผู้เมตตาที่ดียิ่ง',
+    meaningEn: 'And say (O Prophet), “My Lord, grant pardon and have mercy, for You are the best of all the merciful.”',
+  ),
+  _DailyQuranQuote(
+    surahId: '33',
+    verseId: '70',
+    arabicUthmanic: 'يَٰٓأَيُّهَا ٱلَّذِينَ ءَامَنُواۡ ٱتَّقُواۡ ٱللَّهَ وَقُولُواۡ قَوۡلاً سَدِيدًا ٧٠',
+    meaningTh: 'โอ้บรรดาผู้ศรัทธาเอ๋ย จงยำเกรงอัลลอฮฺ และจงกล่าวถ้อยคำที่เที่ยงธรรมเถิด',
+    meaningEn: 'O you who believe, fear Allah, and speak in straightforward words.',
+  ),
+  _DailyQuranQuote(
+    surahId: '42',
+    verseId: '19',
+    arabicUthmanic: 'ٱللَّهُ لَطِيفُۢ بِعِبَادِهِۦ يَرۡزُقُ مَن يَشَآءُ‌ۖ وَهُوَ ٱلۡقَوِىُّ ٱلۡعَزِيزُ ١٩',
+    meaningTh: 'อัลลอฮฺเป็นผู้ทรงเอ็นดูต่อปวงบ่าวของพระองค์ ทรงประทานปัจจัยยังชีพแก่ผู้ที่พระองค์ทรงประสงค์ และพระองค์เป็นผู้ทรงพลัง ผู้ทรงอำนาจ',
+    meaningEn: 'Allah is kind to His servants. He gives provision to whom He wills, and He is the Strong, the Mighty.',
+  ),
+  _DailyQuranQuote(
+    surahId: '47',
+    verseId: '7',
+    arabicUthmanic: 'يَٰٓأَيُّهَا ٱلَّذِينَ ءَامَنُوٓاۡ إِن تَنصُرُواۡ ٱللَّهَ يَنصُرۡكُمۡ وَيُثَبِّتۡ أَقۡدَامَكُمۡ ٧',
+    meaningTh: 'โอ้บรรดาผู้ศรัทธาเอ๋ย หากพวกเจ้าสนับสนุน (ศาสนาของ) อัลลอฮฺ พระองค์ก็จะทรงสนับสนุนพวกเจ้า และจะทรงตรึงเท้าของพวกเจ้าให้มั่นคง',
+    meaningEn: 'O you who believe, if you will help (the religion prescribed by) Allah, He will help you, and will stabilize your footings.',
+  ),
+  _DailyQuranQuote(
+    surahId: '51',
+    verseId: '55',
+    arabicUthmanic: 'وَذَكِّرۡ فَإِنَّ ٱلذِّكۡرَىٰ تَنفَعُ ٱلۡمُؤۡمِنِينَ ٥٥',
+    meaningTh: 'และจงตักเตือนเถิด เพราะแท้จริงการตักเตือนนั้นจะให้ประโยชน์แก่บรรดาผู้ศรัทธา',
+    meaningEn: 'And keep reminding, because reminding benefits the believers.',
+  ),
+  _DailyQuranQuote(
+    surahId: '53',
+    verseId: '39',
+    arabicUthmanic: 'وَأَن لَّيۡسَ لِلۡإِنسَٰنِ إِلَّا مَا سَعَىٰ ٣٩',
+    meaningTh: 'และมนุษย์จะไม่ได้อะไรเลย นอกจากสิ่งที่เขาได้ขวนขวายเอาไว้',
+    meaningEn: 'And that a man shall not deserve but (the reward of) his own effort.',
+  ),
+  _DailyQuranQuote(
+    surahId: '55',
+    verseId: '27',
+    arabicUthmanic: 'وَيَبۡقَىٰ وَجۡهُ رَبِّكَ ذُو ٱلۡجَلَٰلِ وَٱلۡإِكۡرَامِ ٢٧',
+    meaningTh: 'และพระพักตร์ของพระเจ้าของเจ้าผู้ทรงยิ่งใหญ่ ผู้ทรงโปรดปรานเท่านั้นที่จะยังคงเหลืออยู่',
+    meaningEn: 'And your Lord’s Countenance will remain, full of majesty, full of honour.',
+  ),
+  _DailyQuranQuote(
+    surahId: '64',
+    verseId: '13',
+    arabicUthmanic: 'ٱللَّهُ لَآ إِلَٰهَ إِلَّا هُوَ‌ۚ وَعَلَى ٱللَّهِ فَلۡيَتَوَكَّلِ ٱلۡمُؤۡمِنُونَ ١٣',
+    meaningTh: 'อัลลอฮฺ ไม่มีพระเจ้าอื่นใดที่เที่ยงแท้ นอกจากพระองค์ ดังนั้นบรรดาผู้ศรัทธาทั้งหลายจงมอบหมายไว้วางใจต่ออัลลอฮฺเถิด',
+    meaningEn: 'Allah is such that there is no god but He. And in Allah alone the believers must place their trust.',
+  ),
+  _DailyQuranQuote(
+    surahId: '73',
+    verseId: '8',
+    arabicUthmanic: 'وَٱذۡكُرِ ٱسۡمَ رَبِّكَ وَتَبَتَّلۡ إِلَيۡهِ تَبۡتِيلاً ٨',
+    meaningTh: 'และจงรำลึกถึงพระนามแห่งพระเจ้าของเจ้า และจงตั้งจิตมั่นต่อพระองค์อย่างเคร่งครัด',
+    meaningEn: 'And remember the name of your Lord, and devote yourself to Him with exclusive devotion.',
+  ),
+  _DailyQuranQuote(
+    surahId: '73',
+    verseId: '9',
+    arabicUthmanic: 'رَّبُّ ٱلۡمَشۡرِقِ وَٱلۡمَغۡرِبِ لَآ إِلَٰهَ إِلَّا هُوَ فَٱتَّخِذۡهُ وَكِيلاً ٩',
+    meaningTh: 'พระเจ้าแห่งทิศตะวันออกและทิศตะวันตก ไม่มีพระเจ้าอื่นใดนอกจากพระองค์ ดังนั้นจงยึดพระองค์ให้เป็นผู้คุ้มครองเถิด',
+    meaningEn: 'He is the Lord of the East and the West; there is no god but He; so take Him for (your) Guardian.',
+  ),
+  _DailyQuranQuote(
+    surahId: '87',
+    verseId: '14',
+    arabicUthmanic: 'قَدۡ أَفۡلَحَ مَن تَزَكَّىٰ ١٤',
+    meaningTh: 'แน่นอน ผู้ที่ขัดเกลาตนเอง ย่อมบรรลุความสำเร็จ',
+    meaningEn: 'Success is surely achieved by him who purifies himself.',
   ),
 ];
 
@@ -110,6 +292,73 @@ List<TadabburNote> selectHomepageCommunityNotes({
   return englishFallbackNotes
       .where((n) => n.noteText.trim().isNotEmpty)
       .toList();
+}
+
+@visibleForTesting
+int pickHomepageCommunityIndex({
+  required List<TadabburNote> pool,
+  String? currentNoteId,
+  required bool randomize,
+  Random? random,
+}) {
+  if (pool.isEmpty) return 0;
+  if (!randomize && currentNoteId != null) {
+    final existingIdx = pool.indexWhere((n) => n.id == currentNoteId);
+    if (existingIdx != -1) return existingIdx;
+  }
+  if (pool.length == 1) return 0;
+  final rng = random ?? Random();
+  if (currentNoteId != null) {
+    final currentIdx = pool.indexWhere((n) => n.id == currentNoteId);
+    if (currentIdx != -1) {
+      var nextIdx = rng.nextInt(pool.length - 1);
+      if (nextIdx >= currentIdx) {
+        nextIdx++;
+      }
+      return nextIdx;
+    }
+  }
+  return rng.nextInt(pool.length);
+}
+
+@visibleForTesting
+List<({bool isMushaf, String id})> selectHomeGoalDisplayOrder({
+  required List<String> meaningGoalIds,
+  required List<String> mushafGoalIds,
+  String? primaryMeaningId,
+  String? primaryMushafId,
+  int maxItems = 2,
+}) {
+  List<String> prioritize(List<String> ids, String? primaryId) {
+    if (ids.length <= 1 || primaryId == null) return List<String>.from(ids);
+    final idx = ids.indexOf(primaryId);
+    if (idx <= 0) return List<String>.from(ids);
+    return [ids[idx], ...ids.where((id) => id != primaryId)];
+  }
+
+  final orderedMeaning = prioritize(meaningGoalIds, primaryMeaningId);
+  final orderedMushaf = prioritize(mushafGoalIds, primaryMushafId);
+
+  final result = <({bool isMushaf, String id})>[];
+  if (orderedMeaning.isNotEmpty && orderedMushaf.isNotEmpty) {
+    // Surface 1 Main Meaning goal + 1 Main Mushaf goal so neither reading mode
+    // is hidden behind the 2-row Home cap.
+    result.add((isMushaf: false, id: orderedMeaning.first));
+    if (result.length < maxItems) {
+      result.add((isMushaf: true, id: orderedMushaf.first));
+    }
+    return result;
+  }
+
+  for (final id in orderedMeaning) {
+    if (result.length >= maxItems) break;
+    result.add((isMushaf: false, id: id));
+  }
+  for (final id in orderedMushaf) {
+    if (result.length >= maxItems) break;
+    result.add((isMushaf: true, id: id));
+  }
+  return result;
 }
 
 extension _TadabburNoteAuthorExt on TadabburNote {
@@ -293,7 +542,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _activeHifzSession = null);
   }
 
-  Future<void> _loadCommunityPreview() async {
+  Future<void> _loadCommunityPreview({bool randomize = true}) async {
     try {
       final results = await Future.wait([
         _tadabburRepository.getBlockedUserIds(),
@@ -325,9 +574,17 @@ class _HomeScreenState extends State<HomeScreen> {
         englishFallbackNotes: englishFallback,
       );
       if (!mounted) return;
+      final currentNoteId = _communityPool.isNotEmpty
+          ? _communityPool[_communityIndex % _communityPool.length].id
+          : null;
+      final nextIndex = pickHomepageCommunityIndex(
+        pool: selected,
+        currentNoteId: currentNoteId,
+        randomize: randomize,
+      );
       setState(() {
         _communityPool = selected;
-        _communityIndex = 0;
+        _communityIndex = nextIndex;
         _loadingCommunity = false;
       });
     } catch (_) {
@@ -340,14 +597,16 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _shuffleCommunityNote() {
     if (_communityPool.length <= 1) {
-      unawaited(_loadCommunityPreview());
+      unawaited(_loadCommunityPreview(randomize: true));
       return;
     }
-    final random = Random();
-    var nextIndex = random.nextInt(_communityPool.length - 1);
-    if (nextIndex >= _communityIndex) {
-      nextIndex++;
-    }
+    final currentNoteId =
+        _communityPool[_communityIndex % _communityPool.length].id;
+    final nextIndex = pickHomepageCommunityIndex(
+      pool: _communityPool,
+      currentNoteId: currentNoteId,
+      randomize: true,
+    );
     setState(() {
       _communityIndex = nextIndex;
     });
@@ -1562,9 +1821,17 @@ class _HomeScreenState extends State<HomeScreen> {
             settings: settings,
           ).trim()
         : '';
-    final rawMeaning = resolvedFromRepo.isNotEmpty
-        ? resolvedFromRepo
-        : (isThai ? quote.meaningTh : quote.meaningEn);
+    final rawMeaningUnwrapped = (resolvedFromRepo.isNotEmpty
+            ? resolvedFromRepo
+            : (isThai ? quote.meaningTh : quote.meaningEn))
+        .trim();
+    final rawMeaning = rawMeaningUnwrapped.startsWith('“') &&
+            rawMeaningUnwrapped.endsWith('”') &&
+            rawMeaningUnwrapped.length > 2
+        ? rawMeaningUnwrapped
+            .substring(1, rawMeaningUnwrapped.length - 1)
+            .trim()
+        : rawMeaningUnwrapped;
     final quoteMeaning = ThaiTextProtectionProvider.protectSafe(
       context,
       rawMeaning,
@@ -1574,10 +1841,16 @@ class _HomeScreenState extends State<HomeScreen> {
     final viewportSize = MediaQuery.sizeOf(context);
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final cardMinHeight = (viewportSize.height * 0.45).clamp(280.0, 420.0);
-    final arabicVerseFontSize =
-        (textScale > 1.15 || viewportSize.width < 360 || quoteArabic.length > 65)
-            ? 30.0
-            : 34.0;
+    final isTightViewport = textScale > 1.15 || viewportSize.width < 360;
+    final double arabicVerseFontSize;
+    if (quoteArabic.length > 125) {
+      arabicVerseFontSize = isTightViewport ? 22.0 : 24.5;
+    } else if (quoteArabic.length > 75) {
+      arabicVerseFontSize = isTightViewport ? 25.0 : 27.5;
+    } else {
+      arabicVerseFontSize = isTightViewport ? 30.0 : 34.0;
+    }
+    final double meaningFontSize = rawMeaning.length > 150 ? 14.5 : 15.5;
     final cardBorderColor =
         Color.lerp(appColors.borderSoft, appColors.mushafGoldBorder, 0.35)!;
 
@@ -1736,15 +2009,15 @@ class _HomeScreenState extends State<HomeScreen> {
                           children: [
                             Positioned.fill(
                               child: IgnorePointer(
-                                child: Opacity(
-                                  opacity: isDark ? 0.56 : 0.94,
-                                  child: Image.asset(
-                                    'assets/images/image_slider1_x.webp',
-                                    fit: BoxFit.cover,
-                                    alignment: const Alignment(0.0, 0.45),
-                                    errorBuilder: (_, _, _) =>
-                                        const SizedBox.shrink(),
+                                child: Image.asset(
+                                  'assets/images/image_slider1_x.webp',
+                                  fit: BoxFit.cover,
+                                  alignment: const Alignment(0.0, 0.45),
+                                  opacity: AlwaysStoppedAnimation<double>(
+                                    isDark ? 0.56 : 0.94,
                                   ),
+                                  errorBuilder: (_, _, _) =>
+                                      const SizedBox.shrink(),
                                 ),
                               ),
                             ),
@@ -1803,11 +2076,12 @@ class _HomeScreenState extends State<HomeScreen> {
                                     const SizedBox(height: 18),
                                     Text(
                                       quoteArabic,
+                                      key: const ValueKey(
+                                        'home_daily_quote_arabic',
+                                      ),
                                       textAlign: TextAlign.center,
                                       textDirection: TextDirection.rtl,
                                       locale: const Locale('ar'),
-                                      maxLines: 3,
-                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         fontFamily: 'UthmanicHafs',
                                         fontSize: arabicVerseFontSize,
@@ -1823,16 +2097,17 @@ class _HomeScreenState extends State<HomeScreen> {
                                       ),
                                       child: Text(
                                         '“$quoteMeaning”',
+                                        key: const ValueKey(
+                                          'home_daily_quote_meaning',
+                                        ),
                                         textAlign: TextAlign.center,
-                                        maxLines: 4,
-                                        overflow: TextOverflow.ellipsis,
                                         locale: ThaiTextProtectionProvider
                                             .localeForText(
                                           rawMeaning,
                                           forceThai: isThai,
                                         ),
                                         style: GoogleFonts.notoSansThai(
-                                          fontSize: 15.5,
+                                          fontSize: meaningFontSize,
                                           fontWeight: FontWeight.w500,
                                           color: appColors.textStrong
                                               .withValues(
@@ -1979,9 +2254,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }) {
     final appColors = settings.getAppColors();
     final supabaseProv = context.watch<SupabaseProvider>();
-    final activeMeaningGoalsCount = readingProvider.profiles
-        .where((p) => !isFreeReadProfile(p) && !p.isArchived)
-        .length;
+    final activeMeaningGoalsCount = readingProvider.activeCustomProfiles.length;
     final activeMushafGoalsCount =
         mushafReadingProvider.activeCustomProfiles.length;
     final totalActiveGoals = activeMeaningGoalsCount + activeMushafGoalsCount;
@@ -2353,69 +2626,81 @@ class _HomeScreenState extends State<HomeScreen> {
     required AppThemeColors appColors,
     required bool isThai,
   }) {
-    final meaningGoals = localReading.profiles
-        .where((p) => !isFreeReadProfile(p) && !p.isArchived)
-        .toList();
+    final meaningGoals = localReading.activeCustomProfiles;
     final mushafGoals = mushafReading.activeCustomProfiles;
     final totalActive = meaningGoals.length + mushafGoals.length;
 
-    final items = <HomeGoalSnapshotItem>[];
-    for (final profile in meaningGoals) {
-      final startIdx = absoluteVerseIndex(profile.start);
-      final endIdx =
-          profile.target != null ? absoluteVerseIndex(profile.target!) : 6236;
-      final currIdx = profile.furthestUnreadIndex;
-      final total = (endIdx - startIdx + 1).clamp(1, 6236);
-      final done = (currIdx - startIdx + 1).clamp(0, total);
-      final remaining = (total - done).clamp(0, 6236);
-      final progress = (done / total).clamp(0.0, 1.0);
-      final sName = surahDisplayName(
-        profile.furthestUnread.surahId,
-        isThai: isThai,
-      );
-      items.add(
-        HomeGoalSnapshotItem(
-          modeLabel: isThai ? 'ความหมาย' : 'Meaning',
-          isMushaf: false,
-          title: profile.name,
-          subtitle: isThai
-              ? '$sName · อายะฮฺ ${profile.furthestUnread.verseId} · เหลือ $remaining อายะฮฺ'
-              : '$sName · Ayah ${profile.furthestUnread.verseId} · $remaining left',
-          progress: progress,
-          onTap: () async {
-            await localReading.setActiveProfile(profile.id);
-            if (!mounted) return;
-            _navigateToReading(
-              context,
-              profile.furthestUnread.surahId,
-              verseId: profile.furthestUnread.verseId,
-            );
-          },
-        ),
-      );
-    }
+    final meaningById = {for (final p in meaningGoals) p.id: p};
+    final mushafById = {for (final p in mushafGoals) p.id: p};
+    final selectedEntries = selectHomeGoalDisplayOrder(
+      meaningGoalIds: meaningGoals.map((p) => p.id).toList(),
+      mushafGoalIds: mushafGoals.map((p) => p.id).toList(),
+      primaryMeaningId: localReading.primaryGoalId,
+      primaryMushafId: mushafReading.primaryGoalId,
+    );
 
-    for (final profile in mushafGoals) {
-      final total = (profile.targetPage - profile.startPage + 1).clamp(1, 604);
-      final done =
-          (profile.furthestUnreadPage - profile.startPage + 1).clamp(0, total);
-      final remaining = (total - done).clamp(0, 604);
-      final progress = (done / total).clamp(0.0, 1.0);
-      items.add(
-        HomeGoalSnapshotItem(
-          modeLabel: isThai ? 'มุศหัฟ' : 'Mushaf',
-          isMushaf: true,
-          title: profile.name,
-          subtitle: isThai
-              ? 'ถึงหน้า ${profile.furthestUnreadPage} · เหลือ $remaining หน้า'
-              : 'At Page ${profile.furthestUnreadPage} · $remaining left',
-          progress: progress,
-          onTap: () => _navigateToMushafProfile(
-            profile,
-            initialPage: profile.furthestUnreadPage,
+    final items = <HomeGoalSnapshotItem>[];
+    for (final entry in selectedEntries) {
+      if (!entry.isMushaf) {
+        final profile = meaningById[entry.id];
+        if (profile == null) continue;
+        final startIdx = absoluteVerseIndex(profile.start);
+        final endIdx =
+            profile.target != null ? absoluteVerseIndex(profile.target!) : 6236;
+        final currIdx = profile.furthestUnreadIndex;
+        final total = (endIdx - startIdx + 1).clamp(1, 6236);
+        final done = (currIdx - startIdx + 1).clamp(0, total);
+        final remaining = (total - done).clamp(0, 6236);
+        final progress = (done / total).clamp(0.0, 1.0);
+        final sName = surahDisplayName(
+          profile.furthestUnread.surahId,
+          isThai: isThai,
+        );
+        items.add(
+          HomeGoalSnapshotItem(
+            modeLabel: isThai ? 'ความหมาย' : 'Meaning',
+            isMushaf: false,
+            title: profile.name,
+            subtitle: isThai
+                ? '$sName · อายะฮฺ ${profile.furthestUnread.verseId} · เหลือ $remaining อายะฮฺ'
+                : '$sName · Ayah ${profile.furthestUnread.verseId} · $remaining left',
+            progress: progress,
+            onTap: () async {
+              await localReading.setActiveProfile(profile.id);
+              if (!mounted) return;
+              _navigateToReading(
+                context,
+                profile.furthestUnread.surahId,
+                verseId: profile.furthestUnread.verseId,
+                goalProfileId: profile.id,
+              );
+            },
           ),
-        ),
-      );
+        );
+      } else {
+        final profile = mushafById[entry.id];
+        if (profile == null) continue;
+        final total = (profile.targetPage - profile.startPage + 1).clamp(1, 604);
+        final done =
+            (profile.furthestUnreadPage - profile.startPage + 1).clamp(0, total);
+        final remaining = (total - done).clamp(0, 604);
+        final progress = (done / total).clamp(0.0, 1.0);
+        items.add(
+          HomeGoalSnapshotItem(
+            modeLabel: isThai ? 'มุศหัฟ' : 'Mushaf',
+            isMushaf: true,
+            title: profile.name,
+            subtitle: isThai
+                ? 'ถึงหน้า ${profile.furthestUnreadPage} · เหลือ $remaining หน้า'
+                : 'At Page ${profile.furthestUnreadPage} · $remaining left',
+            progress: progress,
+            onTap: () => _navigateToMushafProfile(
+              profile,
+              initialPage: profile.furthestUnreadPage,
+            ),
+          ),
+        );
+      }
     }
 
     return HomeGoalsSnapshot(
@@ -2507,7 +2792,7 @@ class _HomeScreenState extends State<HomeScreen> {
             builder: (_) =>
                 TadabburCommunityScreen(repository: widget.repository),
           ),
-        ).then((_) => _loadCommunityPreview());
+        ).then((_) => _loadCommunityPreview(randomize: false));
       },
       onRandomTap: _shuffleCommunityNote,
       onOpenNote: (note) {
@@ -3608,29 +3893,11 @@ class _ReaderHubSheetState extends State<_ReaderHubSheet> {
         ? const Color(0xFF8A6530)
         : const Color(0xFF0E5A4A);
 
-    // Active goal resolution
-    final MushafProfile? mushafGoal;
-    final LocalReadingProfile? meaningGoal;
-    if (widget.isMushaf) {
-      final goals = mushafReadingProvider.profiles
-          .where((p) => !p.isFreeRead && !p.isArchived)
-          .toList();
-      mushafGoal = goals.isNotEmpty ? goals.first : null;
-      meaningGoal = null;
-    } else {
-      mushafGoal = null;
-      final active = readingProvider.activeProfiles
-          .where((p) => !isFreeReadProfile(p) && !p.isArchived)
-          .toList();
-      if (active.isNotEmpty) {
-        meaningGoal = active.first;
-      } else {
-        final all = readingProvider.profiles
-            .where((p) => !isFreeReadProfile(p) && !p.isArchived)
-            .toList();
-        meaningGoal = all.isNotEmpty ? all.first : null;
-      }
-    }
+    // Main goal resolution (respects user's chosen Main Goal in Goals screen)
+    final MushafProfile? mushafGoal =
+        widget.isMushaf ? mushafReadingProvider.primaryGoal : null;
+    final LocalReadingProfile? meaningGoal =
+        widget.isMushaf ? null : readingProvider.primaryGoal;
 
     // Recent reads resolution
     final recentMeaning = readingProvider.recentReadings.take(5).toList();

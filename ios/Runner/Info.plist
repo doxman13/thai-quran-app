@@ -101,5 +101,12 @@
 	<string>Thai Quran saves verse and reflection cards to your photo library when you tap Save Image.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>https</string>
+		<string>http</string>
+		<string>mailto</string>
+		<string>itms-apps</string>
+	</array>
 </dict>
 </plist>

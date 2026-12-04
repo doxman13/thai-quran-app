@@ -37,8 +37,18 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
 
+  const appLinksMethodChannel = MethodChannel('com.llfbandit.app_links/messages');
+  const appLinksEventChannel = EventChannel('com.llfbandit.app_links/events');
+
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({'languageCode': 'th'});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(appLinksMethodChannel, (call) async => null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockStreamHandler(
+      appLinksEventChannel,
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
     try {
       await Supabase.initialize(
         url: 'https://example.supabase.co',
@@ -48,6 +58,13 @@ void main() {
         ),
       );
     } catch (_) {}
+  });
+
+  tearDownAll(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(appLinksMethodChannel, null);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockStreamHandler(appLinksEventChannel, null);
   });
 
   Widget wrapWithProviders(Widget child) {

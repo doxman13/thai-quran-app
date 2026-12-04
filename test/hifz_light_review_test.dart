@@ -1656,5 +1656,54 @@ void main() {
         expect(line114.isWordHidden!('114:1', 1), isFalse);
       },
     );
+
+    testWidgets(
+      'Completing Surah review keeps Mushaf on finished Surah instead of jumping to Al-Fatihah',
+      (tester) async {
+        tester.view.physicalSize = const Size(430, 932);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        final tracker = RecitationTrackerProvider();
+        final settings = SettingsProvider();
+        final ble = BleRemoteProvider(autoConnect: false);
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await settings.setVoiceRecitationEnabled(false);
+        });
+        addTearDown(() {
+          settings.dispose();
+          ble.dispose();
+        });
+
+        await _pumpReviewScreen(
+          tester,
+          granularity: ReviewGranularity.bySurah,
+          targetParams: ReviewTargetParams.bySurah(
+            startSurah: 114,
+            endSurah: 114,
+            reviewStyle: ReviewStyle.light,
+          ),
+          tracker: tracker,
+          settings: settings,
+          ble: ble,
+        );
+
+        // Complete the single light-review step for Surah 114 (page 604).
+        await tester.tap(find.textContaining('Tally  0/1'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 1700));
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // Completion banner shows, and Mushaf MUST remain on Surah 114 (page 604),
+        // NOT jump to page 1 (Al-Fatihah).
+        expect(find.textContaining('Review Complete'), findsOneWidget);
+        expect(_findMushafLineForVerse(tester, '114:1'), isNotNull);
+        expect(_findMushafLineForVerse(tester, '1:1'), isNull);
+      },
+    );
   });
 }

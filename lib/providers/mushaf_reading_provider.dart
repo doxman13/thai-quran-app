@@ -20,6 +20,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
   final Set<String> _deletedPageBookmarkKeys = {};
   final Set<String> _deletedVerseBookmarkKeys = {};
   String? _activeProfileId;
+  String? _primaryGoalId;
   int _displayMushafId = 2;
   bool _isLoaded = false;
 
@@ -125,6 +126,22 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     final profile = profileById(_activeProfileId);
     return profile != null && profile.deletedAt == null ? profile : null;
   }
+
+  String? get primaryGoalId => primaryGoal?.id;
+
+  MushafProfile? get primaryGoal {
+    final goals = activeCustomProfiles;
+    if (goals.isEmpty) return null;
+    if (_primaryGoalId != null) {
+      final pinned = goals.where((p) => p.id == _primaryGoalId).firstOrNull;
+      if (pinned != null) return pinned;
+    }
+    if (_activeProfileId != null) {
+      final active = goals.where((p) => p.id == _activeProfileId).firstOrNull;
+      if (active != null) return active;
+    }
+    return goals.first;
+  }
   int get displayMushafId => _displayMushafId;
   bool get canCreateProfile =>
       activeCustomProfiles.length < maxActiveMushafProfiles;
@@ -224,6 +241,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
           ),
         );
         _activeProfileId = decoded['activeProfileId']?.toString();
+        _primaryGoalId = decoded['primaryGoalId']?.toString();
         final displayMushafId =
             int.tryParse(decoded['displayMushafId']?.toString() ?? '') ?? 2;
         _displayMushafId = visibleMushafTypeIds.contains(displayMushafId)
@@ -238,6 +256,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
       _deletedPageBookmarkKeys.clear();
       _deletedVerseBookmarkKeys.clear();
       _activeProfileId = null;
+      _primaryGoalId = null;
     }
 
     _ensureDefaultProfile();
@@ -291,6 +310,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     _deletedVerseBookmarkKeys.clear();
     _profiles.clear();
     _activeProfileId = null;
+    _primaryGoalId = null;
     _ensureDefaultProfile();
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -344,6 +364,22 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     final profile = profileById(profileId);
     // Archived goals are history-only until explicitly restored.
     if (profile == null || profile.isArchived || profile.deletedAt != null) return;
+    _activeProfileId = profileId;
+    await _save();
+    notifyListeners();
+  }
+
+  /// Sets the user's pinned Main Goal for Mushaf mode. Preserved even when
+  /// opening Free Read or temporarily viewing another Mushaf goal.
+  Future<void> setPrimaryGoal(String profileId) async {
+    final profile = profileById(profileId);
+    if (profile == null ||
+        profile.isFreeRead ||
+        profile.isArchived ||
+        profile.deletedAt != null) {
+      return;
+    }
+    _primaryGoalId = profileId;
     _activeProfileId = profileId;
     await _save();
     notifyListeners();
@@ -547,8 +583,13 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
       createdAt: now,
       updatedAt: now,
     );
+    final existingPinnedValid = _primaryGoalId != null &&
+        activeCustomProfiles.any((p) => p.id == _primaryGoalId);
     _profiles.add(profile);
     _activeProfileId = profile.id;
+    if (!existingPinnedValid) {
+      _primaryGoalId = profile.id;
+    }
     await _save();
     notifyListeners();
     _queueProfileSync(profile, delay: Duration.zero);
@@ -600,6 +641,9 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     _profiles[index] = updated;
     if (_activeProfileId == profileId) {
       _activeProfileId = freeReadProfileForMushaf(_profiles[index].mushafId).id;
+    }
+    if (_primaryGoalId == profileId) {
+      _primaryGoalId = null;
     }
     await _save();
     notifyListeners();
@@ -655,6 +699,9 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
         .toList();
     if (_activeProfileId == profileId) {
       _activeProfileId = freeReadProfileForMushaf(profile.mushafId).id;
+    }
+    if (_primaryGoalId == profileId) {
+      _primaryGoalId = null;
     }
     await _save();
     notifyListeners();
@@ -981,6 +1028,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
       mushafStoreKey,
       jsonEncode({
         'activeProfileId': _activeProfileId,
+        'primaryGoalId': _primaryGoalId,
         'displayMushafId': _displayMushafId,
         'profiles': _profiles.map((profile) => profile.toJson()).toList(),
         'pageBookmarks': _pageBookmarks
@@ -1659,6 +1707,9 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
               if (_activeProfileId == p.id) {
                 _activeProfileId = returnedId;
               }
+              if (_primaryGoalId == p.id) {
+                _primaryGoalId = returnedId;
+              }
             }
             await _replaceProfileReferences(p.id, returnedId);
             await _save();
@@ -1682,6 +1733,9 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
             );
             if (_activeProfileId == p.id) {
               _activeProfileId = returnedId;
+            }
+            if (_primaryGoalId == p.id) {
+              _primaryGoalId = returnedId;
             }
           }
           await _replaceProfileReferences(p.id, returnedId);
@@ -1711,6 +1765,10 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     var changed = false;
     if (_activeProfileId == oldId) {
       _activeProfileId = newId;
+      changed = true;
+    }
+    if (_primaryGoalId == oldId) {
+      _primaryGoalId = newId;
       changed = true;
     }
     if (_pendingRecentSyncs.isNotEmpty) {

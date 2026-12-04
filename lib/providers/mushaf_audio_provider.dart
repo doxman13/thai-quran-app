@@ -12,7 +12,7 @@ import 'settings_provider.dart';
 
 class MushafAudioProvider extends ChangeNotifier {
   final AudioPlayer _audioPlayer = AudioPlayer();
-  final QuranFoundationRepository _audioRepository = QuranFoundationRepository();
+  final QuranFoundationRepository _audioRepository;
 
   bool _isPlaying = false;
   bool _isLoading = false;
@@ -20,8 +20,10 @@ class MushafAudioProvider extends ChangeNotifier {
   int? _currentPageNumber;
   int? _mushafId;
   bool _isContinuous = false;
+  bool _prependBismillah = false;
 
   List<MushafVerse> _playlist = [];
+  List<int> _sourceToPlaylistIndex = [];
   int _playlistIndex = -1;
 
   StreamSubscription<PlayerState>? _playerStateSubscription;
@@ -106,7 +108,8 @@ class MushafAudioProvider extends ChangeNotifier {
     );
   }
 
-  MushafAudioProvider() {
+  MushafAudioProvider({QuranFoundationRepository? audioRepository})
+      : _audioRepository = audioRepository ?? QuranFoundationRepository() {
     _initPlayerStateListener();
     _loadSavedVolume();
     _loadReciterPreference();
@@ -146,7 +149,7 @@ class MushafAudioProvider extends ChangeNotifier {
         _volume = savedVol.clamp(0.0, 1.0);
       }
       await _audioPlayer.setVolume(_volume);
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     } catch (e) {
       debugPrint('Failed to load saved audio volume: $e');
     }
@@ -155,7 +158,7 @@ class MushafAudioProvider extends ChangeNotifier {
   Future<void> setVolume(double value) async {
     final clamped = value.clamp(0.0, 1.0);
     _volume = clamped;
-    notifyListeners();
+    if (!_disposed) notifyListeners();
     try {
       await _audioPlayer.setVolume(_volume);
       final prefs = await SharedPreferences.getInstance();
@@ -166,15 +169,17 @@ class MushafAudioProvider extends ChangeNotifier {
   }
 
   bool _isTransitioningPage = false;
+  bool _isPreparingPlayback = false;
 
   void _initPlayerStateListener() {
     _playerStateSubscription = _audioPlayer.playerStateStream.listen((state) {
       _isPlaying = state.playing;
       final processingState = state.processingState;
-      _isLoading = processingState == ProcessingState.loading ||
-                   processingState == ProcessingState.buffering;
+      _isLoading = _isPreparingPlayback ||
+          processingState == ProcessingState.loading ||
+          processingState == ProcessingState.buffering;
 
-      if (processingState == ProcessingState.completed) {
+      if (!_isPreparingPlayback && processingState == ProcessingState.completed) {
         _handlePlaybackCompleted();
       }
       notifyListeners();
@@ -192,6 +197,14 @@ class MushafAudioProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> _stopForRestart() async {
+    _needsReloadOnPlay = false;
+    _currentIndexSubscription?.cancel();
+    _currentIndexSubscription = null;
+    await _audioPlayer.stop();
+    _isPlaying = false;
+  }
+
   Future<void> playPage({
     required int mushafId,
     required int pageNumber,
@@ -200,17 +213,18 @@ class MushafAudioProvider extends ChangeNotifier {
   }) async {
     if (verses.isEmpty) return;
 
-    await stop();
-
+    _isPreparingPlayback = true;
     _mushafId = mushafId;
     _currentPageNumber = pageNumber;
     _playlist = List.from(verses);
     _playlistIndex = startVerseIndex.clamp(0, verses.length - 1);
     _isContinuous = true;
+    _prependBismillah = true;
     _currentVerseKey = _playlist[_playlistIndex].verseKey;
     _isLoading = true;
     notifyListeners();
 
+    await _stopForRestart();
     await _loadAndPlayPlaylist(_playlistIndex);
   }
 
@@ -221,12 +235,12 @@ class MushafAudioProvider extends ChangeNotifier {
     required List<MushafVerse> pageVerses,
     bool continuous = true,
   }) async {
-    await stop();
-
+    _isPreparingPlayback = true;
     _mushafId = mushafId;
     _currentPageNumber = pageNumber;
     _playlist = List.from(pageVerses);
     _isContinuous = continuous;
+    _prependBismillah = true;
 
     final index = _playlist.indexWhere((v) => v.verseKey == verseKey);
     final startIndex = index != -1 ? index : 0;
@@ -235,13 +249,14 @@ class MushafAudioProvider extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
 
+    await _stopForRestart();
     await _loadAndPlayPlaylist(startIndex);
   }
 
   Future<void> playSingleIndependentVerse(String verseKey) async {
-    await stop();
-
+    _isPreparingPlayback = true;
     _isContinuous = false;
+    _prependBismillah = true;
     _currentPageNumber = null;
     _mushafId = null;
 
@@ -261,6 +276,7 @@ class MushafAudioProvider extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
 
+    await _stopForRestart();
     await _loadAndPlayPlaylist(_playlistIndex);
   }
 
@@ -270,12 +286,6 @@ class MushafAudioProvider extends ChangeNotifier {
     int verseRepeat = 1,
     int rangeRepeat = 1,
   }) async {
-    await stop();
-
-    _isContinuous = false;
-    _currentPageNumber = null;
-    _mushafId = null;
-
     final baseVerses = verseIds.map((vId) {
       return MushafVerse(
         verseKey: '$surahId:$vId',
@@ -299,12 +309,18 @@ class MushafAudioProvider extends ChangeNotifier {
       }
     }
 
+    _isPreparingPlayback = true;
+    _isContinuous = false;
+    _prependBismillah = false;
+    _currentPageNumber = null;
+    _mushafId = null;
     _playlist = expanded;
     _playlistIndex = 0;
     _currentVerseKey = _playlist[0].verseKey;
     _isLoading = true;
     notifyListeners();
 
+    await _stopForRestart();
     await _loadAndPlayPlaylist(0);
   }
 
@@ -324,6 +340,7 @@ class MushafAudioProvider extends ChangeNotifier {
   }
 
   Future<void> stop() async {
+    _isPreparingPlayback = false;
     _needsReloadOnPlay = false;
     _currentIndexSubscription?.cancel();
     _currentIndexSubscription = null;
@@ -331,13 +348,18 @@ class MushafAudioProvider extends ChangeNotifier {
     _isPlaying = false;
     _isLoading = false;
     _currentVerseKey = null;
+    _sourceToPlaylistIndex = [];
     _playlistIndex = -1;
     notifyListeners();
   }
 
   Future<void> nextVerse() async {
     if (_playlistIndex + 1 < _playlist.length) {
-      await _audioPlayer.seekToNext();
+      final nextSourceIndex = _firstSourceIndexForPlaylistIndex(
+        _playlistIndex + 1,
+        _sourceToPlaylistIndex.length,
+      );
+      await _audioPlayer.seek(Duration.zero, index: nextSourceIndex);
     } else if (_isContinuous) {
       await _loadAndPlayNextPage();
     }
@@ -345,12 +367,23 @@ class MushafAudioProvider extends ChangeNotifier {
 
   Future<void> previousVerse() async {
     if (_playlistIndex > 0) {
-      await _audioPlayer.seekToPrevious();
+      final prevSourceIndex = _firstSourceIndexForPlaylistIndex(
+        _playlistIndex - 1,
+        _sourceToPlaylistIndex.length,
+      );
+      await _audioPlayer.seek(Duration.zero, index: prevSourceIndex);
     } else if (_isContinuous &&
         _currentPageNumber != null &&
         _currentPageNumber! > 1) {
       await _loadAndPlayPreviousPage();
     }
+  }
+
+  int _firstSourceIndexForPlaylistIndex(int playlistIdx, int sourceCount) {
+    if (sourceCount <= 0) return 0;
+    final mapped = _sourceToPlaylistIndex.indexOf(playlistIdx);
+    if (mapped != -1 && mapped < sourceCount) return mapped;
+    return playlistIdx.clamp(0, sourceCount - 1);
   }
 
   Future<void> _loadAndPlayPlaylist(int startVerseIndex) async {
@@ -359,30 +392,45 @@ class MushafAudioProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final List<AudioSource> sources = await _buildAudioSources(_playlist);
-      if (sources.isEmpty) {
+      final built = await _buildAudioSources(
+        _playlist,
+        prependBismillah: _prependBismillah,
+      );
+      if (built.sources.isEmpty) {
         await stop();
         return;
       }
 
+      _sourceToPlaylistIndex = built.sourceToPlaylistIndex;
+      final initialSourceIndex = _firstSourceIndexForPlaylistIndex(
+        startVerseIndex,
+        built.sources.length,
+      );
+
       _currentIndexSubscription?.cancel();
 
       await _audioPlayer.setAudioSources(
-        sources,
-        initialIndex: startVerseIndex.clamp(0, sources.length - 1),
+        built.sources,
+        initialIndex: initialSourceIndex,
       );
 
       // Enforce current volume on the newly set audio sources
       await _audioPlayer.setVolume(_volume);
 
       _currentIndexSubscription = _audioPlayer.currentIndexStream.listen((index) {
-        if (index != null && index >= 0 && index < _playlist.length) {
-          _playlistIndex = index;
-          _currentVerseKey = _playlist[index].verseKey;
-          notifyListeners();
+        if (index != null &&
+            index >= 0 &&
+            index < _sourceToPlaylistIndex.length) {
+          final playlistIdx = _sourceToPlaylistIndex[index];
+          if (playlistIdx >= 0 && playlistIdx < _playlist.length) {
+            _playlistIndex = playlistIdx;
+            _currentVerseKey = _playlist[playlistIdx].verseKey;
+            notifyListeners();
+          }
         }
       });
 
+      _isPreparingPlayback = false;
       _isLoading = false;
       _isPlaying = true;
       notifyListeners();
@@ -391,6 +439,8 @@ class MushafAudioProvider extends ChangeNotifier {
     } catch (e) {
       debugPrint('Failed to load and play playlist: $e');
       await stop();
+    } finally {
+      _isPreparingPlayback = false;
     }
   }
 
@@ -482,98 +532,221 @@ class MushafAudioProvider extends ChangeNotifier {
     }
   }
 
-  Future<List<AudioSource>> _buildAudioSources(List<MushafVerse> verses) async {
-    final List<AudioSource> sources = [];
-    final reciter = currentReciter;
-    final defaultArtUri = Uri.parse("https://quran-th.com/icons/icon-512x512.png");
+  /// Returns whether Bismillah should precede [verseNumber] in [surahNumber].
+  static bool shouldPrependBismillahForVerse({
+    required int surahNumber,
+    required int verseNumber,
+    required bool prependBismillah,
+  }) {
+    // Surah 1 already starts with Bismillah as 1:1, and Surah 9 (At-Tawbah)
+    // has no Bismillah in the Quran.
+    return prependBismillah &&
+        verseNumber == 1 &&
+        surahNumber >= 2 &&
+        surahNumber != 9;
+  }
 
-    for (final verse in verses) {
+  /// Saad al-Ghamdi's Quran.com chapter_recitations files already include
+  /// Bismillah inside the first verse's [from..to] timestamp slice.
+  static bool chapterRecitationIncludesBismillah(int reciterId) {
+    return reciterId == 13;
+  }
+
+  Future<AudioSource> _buildBismillahAudioSource({
+    required MushafVerse forVerse,
+    required ReciterOption reciter,
+    required Uri defaultArtUri,
+    required bool preferChapterRecitation,
+  }) async {
+    final tag = MediaItem(
+      id: '${forVerse.verseKey}_bismillah',
+      album: 'Mushaf Recitation',
+      title: 'Bismillah · Surah ${forVerse.surahId} - Verse ${forVerse.verseId}',
+      artist: reciter.name,
+      artUri: defaultArtUri,
+    );
+
+    if (preferChapterRecitation) {
       try {
-        final surahNumber = int.parse(verse.surahId);
-        final chapterData = await _getChapterData(surahNumber);
-        
-        final String audioUrl = chapterData?['audio_url'] ?? '';
-        final Map<String, Map<String, int>> timestamps = Map<String, Map<String, int>>.from(
-          chapterData?['timestamps'] ?? {},
-        );
-        final verseTime = timestamps[verse.verseKey];
-
-        if (audioUrl.isNotEmpty && verseTime != null) {
-          final int fromMs = verseTime['from'] ?? 0;
-          final int toMs = verseTime['to'] ?? 0;
-          sources.add(
-            ClippingAudioSource(
-              child: AudioSource.uri(Uri.parse(audioUrl)),
-              start: Duration(milliseconds: fromMs),
-              end: Duration(milliseconds: toMs),
-              tag: MediaItem(
-                id: verse.verseKey,
-                album: "Mushaf Recitation",
-                title: "Surah ${verse.surahId} - Verse ${verse.verseId}",
-                artist: reciter.name,
-                artUri: defaultArtUri,
-              ),
-            ),
-          );
-        } else if (verses.length > 10) {
-          // When chapter segments are unavailable and verses > 10, skip per-verse
-          // network calls to avoid sequential N+1 latency; use deterministic EveryAyah URL.
-          final chapter = verse.surahId.padLeft(3, '0');
-          final ayah = verse.verseId.padLeft(3, '0');
-          final directUrl =
-              'https://everyayah.com/data/${reciter.everyAyahFolder}/$chapter$ayah.mp3';
-          sources.add(
-            AudioSource.uri(
-              Uri.parse(directUrl),
-              tag: MediaItem(
-                id: verse.verseKey,
-                album: "Mushaf Recitation (EveryAyah)",
-                title: "Surah ${verse.surahId} - Verse ${verse.verseId}",
-                artist: reciter.name,
-                artUri: defaultArtUri,
-              ),
-            ),
-          );
-        } else {
-          // Fallback single-ayah source from Quran Foundation for small verse counts
-          final fallbackUrl = await _audioRepository.fetchAyahRecitationUrl(
-            recitationId: _reciterId,
-            verseKey: verse.verseKey,
-          );
-          sources.add(
-            AudioSource.uri(
-              Uri.parse(fallbackUrl),
-              tag: MediaItem(
-                id: verse.verseKey,
-                album: "Mushaf Recitation (Fallback)",
-                title: "Surah ${verse.surahId} - Verse ${verse.verseId}",
-                artist: reciter.name,
-                artUri: defaultArtUri,
-              ),
-            ),
+        final fatihahData = await _getChapterData(1);
+        final String fatihahUrl = fatihahData?['audio_url'] ?? '';
+        final Map<String, Map<String, int>> fatihahTimestamps =
+            Map<String, Map<String, int>>.from(
+              fatihahData?['timestamps'] ?? {},
+            );
+        final bismillahTime = fatihahTimestamps['1:1'];
+        if (fatihahUrl.isNotEmpty && bismillahTime != null) {
+          return ClippingAudioSource(
+            child: AudioSource.uri(Uri.parse(fatihahUrl)),
+            start: Duration(milliseconds: bismillahTime['from'] ?? 0),
+            end: Duration(milliseconds: bismillahTime['to'] ?? 0),
+            tag: tag,
           );
         }
       } catch (e) {
-        debugPrint('Timing error or fallback failed for ${verse.verseKey}: $e, trying EveryAyah...');
-        // EveryAyah reciter fallback
-        final chapter = verse.surahId.padLeft(3, '0');
-        final ayah = verse.verseId.padLeft(3, '0');
-        final fallbackUrl = 'https://everyayah.com/data/${reciter.everyAyahFolder}/$chapter$ayah.mp3';
-        sources.add(
-          AudioSource.uri(
-            Uri.parse(fallbackUrl),
+        debugPrint('Failed to load chapter 1 Bismillah clip: $e');
+      }
+    }
+
+    final directUrl =
+        'https://everyayah.com/data/${reciter.everyAyahFolder}/001001.mp3';
+    return AudioSource.uri(Uri.parse(directUrl), tag: tag);
+  }
+
+  @visibleForTesting
+  Future<({List<AudioSource> sources, List<int> sourceToPlaylistIndex})>
+      buildAudioSourcesForTest(
+    List<MushafVerse> verses, {
+    required bool prependBismillah,
+  }) =>
+          _buildAudioSources(verses, prependBismillah: prependBismillah);
+
+  Future<({AudioSource source, bool fromChapterRecitation})> _resolveVerseSource(
+    MushafVerse verse, {
+    required int totalVerses,
+    required ReciterOption reciter,
+    required Uri defaultArtUri,
+  }) async {
+    try {
+      final surahNumber = int.parse(verse.surahId);
+      final chapterData = await _getChapterData(surahNumber);
+
+      final String audioUrl = chapterData?['audio_url'] ?? '';
+      final Map<String, Map<String, int>> timestamps =
+          Map<String, Map<String, int>>.from(
+            chapterData?['timestamps'] ?? {},
+          );
+      final verseTime = timestamps[verse.verseKey];
+
+      if (audioUrl.isNotEmpty && verseTime != null) {
+        final int fromMs = verseTime['from'] ?? 0;
+        final int toMs = verseTime['to'] ?? 0;
+        return (
+          source: ClippingAudioSource(
+            child: AudioSource.uri(Uri.parse(audioUrl)),
+            start: Duration(milliseconds: fromMs),
+            end: Duration(milliseconds: toMs),
             tag: MediaItem(
               id: verse.verseKey,
-              album: "Mushaf Recitation (Fallback)",
-              title: "Surah ${verse.surahId} - Verse ${verse.verseId}",
+              album: 'Mushaf Recitation',
+              title: 'Surah ${verse.surahId} - Verse ${verse.verseId}',
               artist: reciter.name,
               artUri: defaultArtUri,
             ),
           ),
+          fromChapterRecitation: true,
         );
       }
+
+      if (totalVerses > 10) {
+        // When chapter segments are unavailable and verses > 10, skip per-verse
+        // network calls to avoid sequential N+1 latency; use deterministic EveryAyah URL.
+        final chapter = verse.surahId.padLeft(3, '0');
+        final ayah = verse.verseId.padLeft(3, '0');
+        final directUrl =
+            'https://everyayah.com/data/${reciter.everyAyahFolder}/$chapter$ayah.mp3';
+        return (
+          source: AudioSource.uri(
+            Uri.parse(directUrl),
+            tag: MediaItem(
+              id: verse.verseKey,
+              album: 'Mushaf Recitation (EveryAyah)',
+              title: 'Surah ${verse.surahId} - Verse ${verse.verseId}',
+              artist: reciter.name,
+              artUri: defaultArtUri,
+            ),
+          ),
+          fromChapterRecitation: false,
+        );
+      }
+
+      // Fallback single-ayah source from Quran Foundation for small verse counts
+      final fallbackUrl = await _audioRepository.fetchAyahRecitationUrl(
+        recitationId: _reciterId,
+        verseKey: verse.verseKey,
+      );
+      return (
+        source: AudioSource.uri(
+          Uri.parse(fallbackUrl),
+          tag: MediaItem(
+            id: verse.verseKey,
+            album: 'Mushaf Recitation (Fallback)',
+            title: 'Surah ${verse.surahId} - Verse ${verse.verseId}',
+            artist: reciter.name,
+            artUri: defaultArtUri,
+          ),
+        ),
+        fromChapterRecitation: false,
+      );
+    } catch (e) {
+      debugPrint('Timing error or fallback failed for ${verse.verseKey}: $e, trying EveryAyah...');
+      final chapter = verse.surahId.padLeft(3, '0');
+      final ayah = verse.verseId.padLeft(3, '0');
+      final fallbackUrl =
+          'https://everyayah.com/data/${reciter.everyAyahFolder}/$chapter$ayah.mp3';
+      return (
+        source: AudioSource.uri(
+          Uri.parse(fallbackUrl),
+          tag: MediaItem(
+            id: verse.verseKey,
+            album: 'Mushaf Recitation (Fallback)',
+            title: 'Surah ${verse.surahId} - Verse ${verse.verseId}',
+            artist: reciter.name,
+            artUri: defaultArtUri,
+          ),
+        ),
+        fromChapterRecitation: false,
+      );
     }
-    return sources;
+  }
+
+  Future<({List<AudioSource> sources, List<int> sourceToPlaylistIndex})>
+      _buildAudioSources(
+    List<MushafVerse> verses, {
+    bool prependBismillah = false,
+  }) async {
+    final List<AudioSource> sources = [];
+    final List<int> sourceToPlaylistIndex = [];
+    final reciter = currentReciter;
+    final defaultArtUri = Uri.parse('https://quran-th.com/icons/icon-512x512.png');
+
+    for (var playlistIdx = 0; playlistIdx < verses.length; playlistIdx++) {
+      final verse = verses[playlistIdx];
+      final resolved = await _resolveVerseSource(
+        verse,
+        totalVerses: verses.length,
+        reciter: reciter,
+        defaultArtUri: defaultArtUri,
+      );
+
+      final surahNumber = int.tryParse(verse.surahId) ?? 0;
+      final verseNumber = int.tryParse(verse.verseId) ?? 0;
+      final shouldPrepend = shouldPrependBismillahForVerse(
+            surahNumber: surahNumber,
+            verseNumber: verseNumber,
+            prependBismillah: prependBismillah,
+          ) &&
+          !(resolved.fromChapterRecitation &&
+              chapterRecitationIncludesBismillah(_reciterId));
+
+      if (shouldPrepend) {
+        final bismillahSource = await _buildBismillahAudioSource(
+          forVerse: verse,
+          reciter: reciter,
+          defaultArtUri: defaultArtUri,
+          preferChapterRecitation: resolved.fromChapterRecitation,
+        );
+        sources.add(bismillahSource);
+        sourceToPlaylistIndex.add(playlistIdx);
+      }
+
+      sources.add(resolved.source);
+      sourceToPlaylistIndex.add(playlistIdx);
+    }
+    return (
+      sources: sources,
+      sourceToPlaylistIndex: sourceToPlaylistIndex,
+    );
   }
 
   @override

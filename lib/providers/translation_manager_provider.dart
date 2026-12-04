@@ -1,10 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:flutter_background_service/flutter_background_service.dart';
 import '../data/translation_database.dart';
 import '../services/offline_quran_database_service.dart';
+import '../services/translation_downloader.dart';
 import '../shared/translation_constants.dart';
 
 class TranslationManagerProvider extends ChangeNotifier {
@@ -21,45 +20,6 @@ class TranslationManagerProvider extends ChangeNotifier {
 
   TranslationManagerProvider() {
     refreshDownloadedList();
-    _initBackgroundServiceListener();
-  }
-
-  void _initBackgroundServiceListener() {
-    try {
-      if (kIsWeb) return;
-      if (!Platform.isAndroid && !Platform.isIOS) return;
-      final service = FlutterBackgroundService();
-
-      service.on('update_progress').listen((event) {
-        final id = event?['id'] as int?;
-        final progress = event?['progress'] as double?;
-        if (id != null && progress != null) {
-          _downloadProgress[id] = progress;
-          _loadingIds.add(id);
-          notifyListeners();
-        }
-      });
-
-      service.on('download_success').listen((event) async {
-        final id = event?['id'] as int?;
-        if (id != null) {
-          _downloadProgress.remove(id);
-          _loadingIds.remove(id);
-          await refreshDownloadedList();
-        }
-      });
-
-      service.on('download_failed').listen((event) {
-        final id = event?['id'] as int?;
-        if (id != null) {
-          _downloadProgress.remove(id);
-          _loadingIds.remove(id);
-          notifyListeners();
-        }
-      });
-    } catch (e) {
-      debugPrint('Background service listener not initialized: $e');
-    }
   }
 
   Future<void> startBackgroundDownload({
@@ -74,20 +34,30 @@ class TranslationManagerProvider extends ChangeNotifier {
     _downloadProgress[id] = 0.0;
     notifyListeners();
 
-    final service = FlutterBackgroundService();
-    final isRunning = await service.isRunning();
-    if (!isRunning) {
-      await service.startService();
-      // Give it some time to spawn and connect
-      await Future.delayed(const Duration(milliseconds: 650));
+    try {
+      final success = await TranslationDownloader.downloadTranslation(
+        id,
+        name,
+        author,
+        language,
+        onProgress: (progress) {
+          _downloadProgress[id] = progress;
+          notifyListeners();
+        },
+      );
+      _downloadProgress.remove(id);
+      _loadingIds.remove(id);
+      if (success) {
+        await refreshDownloadedList();
+      } else {
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint('Error downloading translation $id: $e');
+      _downloadProgress.remove(id);
+      _loadingIds.remove(id);
+      notifyListeners();
     }
-
-    service.invoke('start_download', {
-      'id': id,
-      'name': name,
-      'author': author,
-      'language': language,
-    });
   }
 
   Future<void> refreshDownloadedList() async {

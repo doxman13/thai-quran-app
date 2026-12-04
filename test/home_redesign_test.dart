@@ -681,6 +681,11 @@ void main() {
       // Allow SharedPreferences microtask from MushafReadingProvider.load() to settle
       await tester.pumpAndSettle();
 
+      await tester.scrollUntilVisible(
+        find.byType(HomeContinueHero),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       final hero = tester.widget<HomeContinueHero>(find.byType(HomeContinueHero));
       expect('${hero.mainTitle} · ${hero.surahNameLabel}', 'หน้า 441 · ยาซีน');
       expect(hero.contextTag, 'มุศหัฟ');
@@ -769,23 +774,24 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      final quoteTexts = tester
-          .widgetList<Text>(find.byType(Text))
-          .where((t) => (t.data ?? '').contains('“') && (t.data ?? '').contains('”'))
-          .toList();
-      expect(quoteTexts, isNotEmpty);
-      expect(quoteTexts.first.locale, const Locale('th', 'TH'));
-      expect(quoteTexts.first.textAlign, TextAlign.center);
+      final meaningQuote = tester.widget<Text>(
+        find.byKey(const ValueKey('home_daily_quote_meaning')),
+      );
+      expect(meaningQuote.locale, const Locale('th', 'TH'));
+      expect(meaningQuote.textAlign, TextAlign.center);
+      expect(meaningQuote.maxLines, isNull);
+      expect(meaningQuote.overflow, isNull);
 
-      final arabicQuoteTexts = tester
-          .widgetList<Text>(find.byType(Text))
-          .where((t) => t.style?.fontFamily == 'UthmanicHafs' && t.maxLines == 3)
-          .toList();
-      expect(arabicQuoteTexts, isNotEmpty);
-      expect(arabicQuoteTexts.first.locale, const Locale('ar'));
-      expect(arabicQuoteTexts.first.textAlign, TextAlign.center);
-      expect(arabicQuoteTexts.first.style?.letterSpacing, 0);
-      expect((arabicQuoteTexts.first.style?.fontSize ?? 0) >= 30.0, isTrue);
+      final arabicQuote = tester.widget<Text>(
+        find.byKey(const ValueKey('home_daily_quote_arabic')),
+      );
+      expect(arabicQuote.style?.fontFamily, 'UthmanicHafs');
+      expect(arabicQuote.locale, const Locale('ar'));
+      expect(arabicQuote.textAlign, TextAlign.center);
+      expect(arabicQuote.style?.letterSpacing, 0);
+      expect(arabicQuote.maxLines, isNull);
+      expect(arabicQuote.overflow, isNull);
+      expect((arabicQuote.style?.fontSize ?? 0) >= 22.0, isTrue);
 
       final ctx = tester.element(find.byType(HomeScreen));
       final protectedFallback = ThaiTextProtectionProvider.protectSafe(
@@ -794,6 +800,45 @@ void main() {
       );
       expect(protectedFallback.contains('\u2060'), isTrue);
       expect(protectedFallback.contains('ของ\u200Bอั\u2060ล'), isTrue);
+    });
+  });
+
+  group('Home Goals selection & Main Goal prioritization', () {
+    test('surfaces 1 Main Meaning + 1 Main Mushaf when both modes have active goals', () {
+      final selected = selectHomeGoalDisplayOrder(
+        meaningGoalIds: const ['m1', 'm2', 'm3'],
+        mushafGoalIds: const ['mu1', 'mu2'],
+        primaryMeaningId: 'm2',
+        primaryMushafId: 'mu2',
+      );
+      expect(selected, [
+        (isMushaf: false, id: 'm2'),
+        (isMushaf: true, id: 'mu2'),
+      ]);
+    });
+
+    test('prioritizes Main Meaning goal first when only Meaning goals exist', () {
+      final selected = selectHomeGoalDisplayOrder(
+        meaningGoalIds: const ['m1', 'm2', 'm3'],
+        mushafGoalIds: const [],
+        primaryMeaningId: 'm3',
+      );
+      expect(selected, [
+        (isMushaf: false, id: 'm3'),
+        (isMushaf: false, id: 'm1'),
+      ]);
+    });
+
+    test('prioritizes Main Mushaf goal first when only Mushaf goals exist', () {
+      final selected = selectHomeGoalDisplayOrder(
+        meaningGoalIds: const [],
+        mushafGoalIds: const ['mu1', 'mu2', 'mu3'],
+        primaryMushafId: 'mu3',
+      );
+      expect(selected, [
+        (isMushaf: true, id: 'mu3'),
+        (isMushaf: true, id: 'mu1'),
+      ]);
     });
   });
 }

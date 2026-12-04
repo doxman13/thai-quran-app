@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -206,6 +208,57 @@ void main() {
         englishFallbackNotes: [qr1],
       );
       expect(blankResult.map((e) => e.id).toList(), ['qr-1']);
+    });
+
+    test('pickHomepageCommunityIndex randomizes on open and avoids repeat on refresh', () {
+      final pool = [
+        _makeNote(id: 'n1', surahId: '1', verseId: '1', noteText: 'One'),
+        _makeNote(id: 'n2', surahId: '2', verseId: '2', noteText: 'Two'),
+        _makeNote(id: 'n3', surahId: '3', verseId: '3', noteText: 'Three'),
+      ];
+
+      // On initial load (no current note), picks a valid index in range.
+      final initialIndices = <int>{};
+      for (var seed = 0; seed < 20; seed++) {
+        final idx = pickHomepageCommunityIndex(
+          pool: pool,
+          currentNoteId: null,
+          randomize: true,
+          random: Random(seed),
+        );
+        expect(idx, inInclusiveRange(0, pool.length - 1));
+        initialIndices.add(idx);
+      }
+      expect(initialIndices.length, greaterThan(1));
+
+      // On pull-to-refresh (randomize: true), never repeats currentNoteId.
+      for (var seed = 0; seed < 20; seed++) {
+        final idx = pickHomepageCommunityIndex(
+          pool: pool,
+          currentNoteId: 'n2',
+          randomize: true,
+          random: Random(seed),
+        );
+        expect(pool[idx].id, isNot('n2'));
+      }
+
+      // On returning from See All (randomize: false), preserves currentNoteId.
+      final preservedIdx = pickHomepageCommunityIndex(
+        pool: pool,
+        currentNoteId: 'n2',
+        randomize: false,
+        random: Random(1),
+      );
+      expect(pool[preservedIdx].id, 'n2');
+
+      // If preserved note is no longer in pool (e.g. blocked/deleted), falls back cleanly.
+      final fallbackIdx = pickHomepageCommunityIndex(
+        pool: pool,
+        currentNoteId: 'deleted-id',
+        randomize: false,
+        random: Random(1),
+      );
+      expect(fallbackIdx, inInclusiveRange(0, pool.length - 1));
     });
   });
 

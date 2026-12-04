@@ -170,6 +170,69 @@ void main() {
       },
     );
 
+    test(
+      'setPrimaryGoal persists main Meaning and Mushaf goals even after opening Free Read',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final localReading = LocalReadingProvider();
+        final m1 = await localReading.createProfile(
+          name: 'Meaning A',
+          planMode: 'by_surah',
+          start: toVerseRef('1', '1'),
+          target: toVerseRef('2', '286'),
+        );
+        final m2 = await localReading.createProfile(
+          name: 'Meaning B',
+          planMode: 'by_surah',
+          start: toVerseRef('67', '1'),
+          target: toVerseRef('67', '30'),
+        );
+        expect(localReading.primaryGoal?.id, m1.id);
+
+        await localReading.setPrimaryGoal(m2.id);
+        expect(localReading.primaryGoal?.id, m2.id);
+
+        // Switching reading session to Free Read must NOT overwrite primaryGoal.
+        final freeRead = localReading.freeReadProfile!;
+        await localReading.setActiveProfile(freeRead.id);
+        expect(localReading.activeProfile?.id, freeRead.id);
+        expect(localReading.primaryGoal?.id, m2.id);
+
+        // Archiving the primary goal cleanly falls back to the remaining goal.
+        await localReading.archiveProfile(m2.id);
+        expect(localReading.primaryGoal?.id, m1.id);
+
+        final mushafReading = MushafReadingProvider();
+        await mushafReading.createPageRangeProfile(
+          name: 'Mushaf A',
+          mushafId: 1,
+          startPage: 1,
+          targetPage: 604,
+          planMode: 'page_range',
+        );
+        await mushafReading.createPageRangeProfile(
+          name: 'Mushaf B',
+          mushafId: 1,
+          startPage: 582,
+          targetPage: 604,
+          planMode: 'juz_range',
+        );
+        final goals = mushafReading.activeCustomProfiles;
+        expect(goals.length, 2);
+        expect(mushafReading.primaryGoal?.id, goals[0].id);
+
+        await mushafReading.setPrimaryGoal(goals[1].id);
+        expect(mushafReading.primaryGoal?.id, goals[1].id);
+
+        await mushafReading.openFreeRead(1);
+        expect(mushafReading.activeProfile?.isFreeRead, isTrue);
+        expect(mushafReading.primaryGoal?.id, goals[1].id);
+
+        await mushafReading.archiveProfile(goals[1].id);
+        expect(mushafReading.primaryGoal?.id, goals[0].id);
+      },
+    );
+
     testWidgets(
       'TadabburCommunityScreen type is wired cleanly for goal-safe reading navigation',
       (tester) async {

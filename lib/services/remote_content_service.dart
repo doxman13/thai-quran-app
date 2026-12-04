@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -56,24 +58,39 @@ class RemoteContentService {
 
   final RemoteContentCache _cache = RemoteContentCache();
 
-  static const int appBuildCode = 18;
+  static const int appBuildCode = 25;
   static const _versionPrefix = 'remoteContentVersion_';
   static const _lastAutoCheckKey = 'remoteContentLastAutoCheckAt';
   static const _lastKnownBuildKey = 'lastKnownAppBuildCode';
   static const _defaultBucket = 'app-content';
   static const _autoCheckInterval = Duration(hours: 24);
 
+  Future<int> _resolveCurrentBuildCode() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      final parsed = int.tryParse(info.buildNumber.trim());
+      if (parsed != null && parsed > 0) {
+        return math.max(parsed, appBuildCode);
+      }
+    } catch (_) {}
+    return appBuildCode;
+  }
+
   /// Automatically wipes all downloaded .json cache whenever the app itself is updated to a new build.
-  Future<void> cleanOnAppUpgrade() async {
+  Future<void> cleanOnAppUpgrade({int? currentBuildCodeOverride}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final lastKnownBuild = prefs.getInt(_lastKnownBuildKey) ?? 0;
-      if (lastKnownBuild < appBuildCode) {
-        await _cache.clearAll();
+      final currentBuildCode =
+          currentBuildCodeOverride ?? await _resolveCurrentBuildCode();
+      if (lastKnownBuild < currentBuildCode) {
+        try {
+          await _cache.clearAll();
+        } catch (_) {}
         for (final key in RemoteContentKey.all) {
           await prefs.remove('$_versionPrefix$key');
         }
-        await prefs.setInt(_lastKnownBuildKey, appBuildCode);
+        await prefs.setInt(_lastKnownBuildKey, currentBuildCode);
       }
     } catch (_) {}
   }

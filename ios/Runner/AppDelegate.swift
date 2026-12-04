@@ -1,5 +1,7 @@
 import AuthenticationServices
+import AVFoundation
 import Flutter
+import MediaPlayer
 import Photos
 import UIKit
 
@@ -39,6 +41,7 @@ func OrtGetApiBase() -> UnsafeRawPointer?
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, ASWebAuthenticationPresentationContextProviding {
   private var activeAuthSession: ASWebAuthenticationSession?
+  private var hiddenVolumeView: MPVolumeView?
 
   override func application(
     _ application: UIApplication,
@@ -89,6 +92,74 @@ func OrtGetApiBase() -> UnsafeRawPointer?
         self.handleShareImage(call: call, result: result)
       default:
         result(FlutterMethodNotImplemented)
+      }
+    }
+
+    let systemVolumeChannel = FlutterMethodChannel(
+      name: "com.thaiquran.app/system_volume",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
+    systemVolumeChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(FlutterError(code: "unavailable", message: "AppDelegate unavailable", details: nil))
+        return
+      }
+      switch call.method {
+      case "getVolume":
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(true)
+        result(Double(session.outputVolume))
+      case "setVolume":
+        let args = call.arguments as? [String: Any]
+        let raw = args?["volume"] as? Double ?? 1.0
+        let clamped = Float(max(0.0, min(1.0, raw)))
+        DispatchQueue.main.async { [weak self] in
+          self?.setSystemOutputVolume(clamped)
+          result(true)
+        }
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func ensureHiddenVolumeView() -> MPVolumeView? {
+    if let existing = hiddenVolumeView, existing.superview != nil {
+      return existing
+    }
+    let windowScenes = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+    let keyWindow = windowScenes
+      .flatMap { $0.windows }
+      .first(where: { $0.isKeyWindow })
+      ?? windowScenes.flatMap { $0.windows }.first
+    guard let hostView = keyWindow?.rootViewController?.view ?? topViewController()?.view else {
+      return hiddenVolumeView
+    }
+    let view = hiddenVolumeView ?? MPVolumeView(frame: CGRect(x: -1000, y: -1000, width: 1, height: 1))
+    view.alpha = 0.01
+    view.isUserInteractionEnabled = false
+    if view.superview == nil {
+      hostView.addSubview(view)
+    }
+    view.layoutIfNeeded()
+    hiddenVolumeView = view
+    return view
+  }
+
+  private func setSystemOutputVolume(_ value: Float) {
+    guard let volumeView = ensureHiddenVolumeView() else { return }
+    let applySlider: () -> Bool = {
+      if let slider = volumeView.subviews.first(where: { $0 is UISlider }) as? UISlider {
+        slider.setValue(value, animated: false)
+        slider.sendActions(for: .touchUpInside)
+        return true
+      }
+      return false
+    }
+    if !applySlider() {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+        _ = applySlider()
       }
     }
   }

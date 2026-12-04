@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:thai_quran_app/models/mushaf_models.dart';
 
@@ -100,13 +101,13 @@ void main() {
 
     final words = splitTajweed(rawText);
     expect(words.length, 10);
-    print('Words: $words');
+    debugPrint('Words: $words');
 
     final alAkhirahWord = words[6]; // <rule class=ham_wasl>ٱ</rule>لۡـَٰٔخِرَةِ
     final parts = parseTajweedParts(alAkhirahWord);
-    print('Parts for al-akhirah:');
+    debugPrint('Parts for al-akhirah:');
     for (final p in parts) {
-      print('  "${p.text}" (class: "${p.className}")');
+      debugPrint('  "${p.text}" (class: "${p.className}")');
     }
 
     expect(parts.length, 2);

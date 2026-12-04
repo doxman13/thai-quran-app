@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -23,6 +24,7 @@ import java.io.IOException
 class MainActivity : AudioServiceFragmentActivity() {
     private var channel: MethodChannel? = null
     private var mediaShareChannel: MethodChannel? = null
+    private var systemVolumeChannel: MethodChannel? = null
     private var interceptVolumeKeys: Boolean = false
 
     override fun onNewIntent(intent: Intent) {
@@ -39,6 +41,39 @@ class MainActivity : AudioServiceFragmentActivity() {
                     val mode = call.argument<String>("mode")
                     interceptVolumeKeys = (mode == "bluetoothShutter")
                     result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        systemVolumeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.thaiquran.app/system_volume")
+        systemVolumeChannel?.setMethodCallHandler { call, result ->
+            val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            when (call.method) {
+                "getVolume" -> {
+                    if (audioManager == null) {
+                        result.success(1.0)
+                    } else {
+                        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                        val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        val normalized = if (maxVol > 0) curVol.toDouble() / maxVol.toDouble() else 1.0
+                        result.success(normalized.coerceIn(0.0, 1.0))
+                    }
+                }
+                "setVolume" -> {
+                    val vol = (call.argument<Double>("volume") ?: 1.0).coerceIn(0.0, 1.0)
+                    if (audioManager != null) {
+                        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                        if (maxVol > 0) {
+                            val target = if (vol <= 0.0) {
+                                0
+                            } else {
+                                Math.round(vol * maxVol).toInt().coerceIn(1, maxVol)
+                            }
+                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+                        }
+                    }
+                    result.success(true)
                 }
                 else -> result.notImplemented()
             }

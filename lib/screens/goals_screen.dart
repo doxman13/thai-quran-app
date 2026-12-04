@@ -2023,7 +2023,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                           return _buildMeaningGoalRow(
                             profile: profile,
                             isActive:
-                                readingProv.activeProfile?.id == profile.id,
+                                readingProv.primaryGoal?.id == profile.id,
                             isThai: isThai,
                             colorScheme: colorScheme,
                             colors: colors,
@@ -2502,22 +2502,22 @@ class _GoalsScreenState extends State<GoalsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(
-                      child: Text(
-                        profile.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.notoSansThai(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: colorScheme.onSurface,
-                        ),
+                    Text(
+                      profile.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.notoSansThai(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: colorScheme.onSurface,
                       ),
                     ),
-                    if (isActive) ...[
-                      const SizedBox(width: 6),
+                    if (isActive)
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 6,
@@ -2528,7 +2528,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
-                          isThai ? 'เป้าหมายหลัก' : 'Active',
+                          isThai ? 'เป้าหมายหลัก' : 'Main goal',
                           style: GoogleFonts.notoSansThai(
                             fontSize: 9,
                             fontWeight: FontWeight.w700,
@@ -2536,7 +2536,6 @@ class _GoalsScreenState extends State<GoalsScreen> {
                           ),
                         ),
                       ),
-                    ],
                   ],
                 ),
                 const SizedBox(height: 2),
@@ -2620,7 +2619,14 @@ class _GoalsScreenState extends State<GoalsScreen> {
               if (val == 'edit') {
                 _showUnifiedGoalModal(editingMeaningProfile: profile);
               } else if (val == 'active') {
-                await readingProv.setActiveProfile(profile.id);
+                await readingProv.setPrimaryGoal(profile.id);
+                if (mounted) {
+                  _showTimedSnackBar(
+                    isThai
+                        ? 'ตั้ง "${profile.name}" เป็นเป้าหมายหลักแล้ว'
+                        : 'Set "${profile.name}" as main goal',
+                  );
+                }
               } else if (val == 'archive') {
                 await readingProv.archiveProfile(profile.id);
                 if (mounted) {
@@ -2643,7 +2649,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                 PopupMenuItem(
                   value: 'active',
                   child: Text(
-                    isThai ? 'ตั้งเป็นเป้าหมายหลัก' : 'Set as active',
+                    isThai ? 'ตั้งเป็นเป้าหมายหลัก' : 'Set as main goal',
                     style: GoogleFonts.notoSansThai(fontSize: 12),
                   ),
                 ),
@@ -2680,7 +2686,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
   }) {
     final progress = _calculateMushafProgress(profile);
     const amber = Color(0xFF8A6530);
-    final isActive = mushafProv.activeProfile?.id == profile.id;
+    final isActive = mushafProv.primaryGoal?.id == profile.id;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -2700,22 +2706,22 @@ class _GoalsScreenState extends State<GoalsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(
-                      child: Text(
-                        profile.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.notoSansThai(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: colorScheme.onSurface,
-                        ),
+                    Text(
+                      profile.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.notoSansThai(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: colorScheme.onSurface,
                       ),
                     ),
-                    if (isActive) ...[
-                      const SizedBox(width: 6),
+                    if (isActive)
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 6,
@@ -2726,7 +2732,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
-                          isThai ? 'เป้าหมายหลัก' : 'Active',
+                          isThai ? 'เป้าหมายหลัก' : 'Main goal',
                           style: GoogleFonts.notoSansThai(
                             fontSize: 9,
                             fontWeight: FontWeight.w700,
@@ -2734,7 +2740,6 @@ class _GoalsScreenState extends State<GoalsScreen> {
                           ),
                         ),
                       ),
-                    ],
                   ],
                 ),
                 const SizedBox(height: 2),
@@ -2818,7 +2823,14 @@ class _GoalsScreenState extends State<GoalsScreen> {
               if (val == 'edit') {
                 _showUnifiedGoalModal(editingMushafProfile: profile);
               } else if (val == 'active') {
-                await mushafProv.setActiveProfile(profile.id);
+                await mushafProv.setPrimaryGoal(profile.id);
+                if (mounted) {
+                  _showTimedSnackBar(
+                    isThai
+                        ? 'ตั้ง "${profile.name}" เป็นเป้าหมายหลักแล้ว'
+                        : 'Set "${profile.name}" as main goal',
+                  );
+                }
               } else if (val == 'archive') {
                 await mushafProv.archiveProfile(profile.id);
                 if (mounted) {
@@ -2841,7 +2853,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                 PopupMenuItem(
                   value: 'active',
                   child: Text(
-                    isThai ? 'ตั้งเป็นเป้าหมายหลัก' : 'Set as active',
+                    isThai ? 'ตั้งเป็นเป้าหมายหลัก' : 'Set as main goal',
                     style: GoogleFonts.notoSansThai(fontSize: 12),
                   ),
                 ),

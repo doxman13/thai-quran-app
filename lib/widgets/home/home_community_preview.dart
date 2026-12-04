@@ -6,8 +6,8 @@ import '../../models/tadabbur_note.dart';
 import '../../providers/thai_text_protection_provider.dart';
 import '../../theme/app_theme.dart';
 
-/// Atmospheric editorial Tadabbur poster showing the Ayah, reflection excerpt,
-/// clear "Read more" action, Random note switcher, Share, and See All actions.
+/// Bright sunlit-parchment editorial Tadabbur card showing the Ayah, reflection
+/// excerpt, clear "Read more" action, Random note switcher, Share, and See All.
 class HomeCommunityPreview extends StatelessWidget {
   final TadabburNote? featuredNote;
   final String arabicText;
@@ -198,6 +198,7 @@ class HomeCommunityPreview extends StatelessWidget {
             translationText: translationText,
             authorName: authorName,
             isThai: isThai,
+            appColors: appColors,
             onTap: onOpenNote != null ? () => onOpenNote!(featuredNote!) : null,
             onShare:
                 onShareNote != null ? () => onShareNote!(featuredNote!) : null,
@@ -214,6 +215,7 @@ class _FeaturedReflectionPoster extends StatelessWidget {
   final String translationText;
   final String authorName;
   final bool isThai;
+  final AppThemeColors appColors;
   final VoidCallback? onTap;
   final VoidCallback? onShare;
   final VoidCallback onSeeAll;
@@ -224,28 +226,15 @@ class _FeaturedReflectionPoster extends StatelessWidget {
     required this.translationText,
     required this.authorName,
     required this.isThai,
+    required this.appColors,
     this.onTap,
     this.onShare,
     required this.onSeeAll,
   });
 
-  static const Color _posterFallbackBg = Color(0xFF16342C);
-  static const Color _posterIvory = Color(0xFFFAF6EE);
-  static const Color _posterGold = Color(0xFFF3D58D);
-  static const Color _posterJade = Color(0xFF0E5A4A);
-
-  String _backdropAsset() {
-    final surahIdx = int.tryParse(note.surahId) ?? 1;
-    const assets = [
-      'assets/images/share/scenic-mist.jpg',
-      'assets/images/share/scenic-dusk.jpg',
-      'assets/images/share/scenic-night.jpg',
-    ];
-    return assets[surahIdx % assets.length];
-  }
-
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final surahName = surahDisplayName(note.surahId, isThai: isThai);
     final refLabel = '$surahName (${note.surahId}:${note.verseId})';
     final cleanArabic = arabicText.trim();
@@ -256,379 +245,395 @@ class _FeaturedReflectionPoster extends StatelessWidget {
         .replaceAll(RegExp(r'\s*\n+\s*'), ' ')
         .replaceAll(RegExp(r'\s{2,}'), ' ');
 
+    // Bright warm-parchment & daylight-sage editorial card to balance the dark
+    // photography of Pinned Surahs right above it.
+    final gradientColors = isDark
+        ? const [
+            Color(0xFF28241C),
+            Color(0xFF212420),
+            Color(0xFF1A2924),
+          ]
+        : const [
+            Color(0xFFFFFCF6),
+            Color(0xFFF6EFE2),
+            Color(0xFFEDF5F1),
+          ];
+    final cardBorderColor = Color.lerp(
+      appColors.borderSoft,
+      appColors.mushafGoldBorder,
+      0.45,
+    )!;
+    final badgeBg = isDark ? appColors.mushafGoldSoft : appColors.primaryLight;
+    final badgeBorder = isDark
+        ? appColors.mushafGoldBorder.withValues(alpha: 0.65)
+        : appColors.primaryLightBorder.withValues(alpha: 0.7);
+    final badgeFg = isDark ? appColors.mushafGold : appColors.primary;
+    final subtleTextColor = appColors.foreground.withValues(
+      alpha: isDark ? 0.78 : 0.76,
+    );
+    final shareBg = isDark
+        ? Colors.white.withValues(alpha: 0.08)
+        : appColors.surface.withValues(alpha: 0.92);
+    final shareBorder = isDark
+        ? appColors.borderSoft
+        : appColors.primaryLightBorder.withValues(alpha: 0.85);
+    final shareIconColor = isDark ? appColors.mushafGold : appColors.primary;
+
     return Semantics(
       container: true,
       label: '$refLabel, $authorName',
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppTheme.radius),
-        child: Material(
-          color: _posterFallbackBg,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: Image.asset(
-                  _backdropAsset(),
-                  fit: BoxFit.cover,
-                  cacheWidth: 900,
-                  errorBuilder: (_, _, _) =>
-                      const ColoredBox(color: _posterFallbackBg),
-                ),
-              ),
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        const Color(0xFF0E221C).withValues(alpha: 0.78),
-                        const Color(0xFF0A1613).withValues(alpha: 0.72),
-                        const Color(0xFF081210).withValues(alpha: 0.90),
-                      ],
-                      stops: const [0.0, 0.48, 1.0],
-                    ),
-                  ),
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  InkWell(
-                    onTap: onTap,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Row(
-                                  children: [
-                                    Flexible(
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white
-                                              .withValues(alpha: 0.14),
-                                          borderRadius: BorderRadius.circular(
-                                            AppTheme.radiusSm,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          refLabel,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: GoogleFonts.notoSansThai(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w700,
-                                            color: _posterGold,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    if (note.isQuranReflect) ...[
-                                      const SizedBox(width: 8),
-                                      Flexible(
-                                        flex: 0,
-                                        child: Text(
-                                          'QuranReflect',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: GoogleFonts.notoSansThai(
-                                            fontSize: 12.5,
-                                            fontWeight: FontWeight.w500,
-                                            color: Colors.white
-                                                .withValues(alpha: 0.78),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: gradientColors,
+            stops: const [0.0, 0.54, 1.0],
+          ),
+          borderRadius: BorderRadius.circular(AppTheme.radius),
+          border: Border.all(color: cardBorderColor, width: 1),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(AppTheme.radius),
+          child: Material(
+            color: Colors.transparent,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                InkWell(
+                  onTap: onTap,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Row(
                                 children: [
-                                  Icon(
-                                    Icons.favorite_outline_rounded,
-                                    size: 15,
-                                    color: Colors.white.withValues(alpha: 0.85),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    '${note.likesCount}',
-                                    style: GoogleFonts.notoSansThai(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color:
-                                          Colors.white.withValues(alpha: 0.85),
+                                  Flexible(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: badgeBg,
+                                        borderRadius: BorderRadius.circular(
+                                          AppTheme.radiusSm,
+                                        ),
+                                        border: Border.all(color: badgeBorder),
+                                      ),
+                                      child: Text(
+                                        refLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.notoSansThai(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: badgeFg,
+                                        ),
+                                      ),
                                     ),
                                   ),
+                                  if (note.isQuranReflect) ...[
+                                    const SizedBox(width: 8),
+                                    Flexible(
+                                      flex: 0,
+                                      child: Text(
+                                        'QuranReflect',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.notoSansThai(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w500,
+                                          color: subtleTextColor,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
-                            ],
-                          ),
-                          if (hasVerse) ...[
-                            const SizedBox(height: 14),
+                            ),
+                            const SizedBox(width: 8),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.favorite_outline_rounded,
+                                  size: 15,
+                                  color: subtleTextColor,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${note.likesCount}',
+                                  style: GoogleFonts.notoSansThai(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: subtleTextColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        if (hasVerse) ...[
+                          const SizedBox(height: 14),
+                          if (cleanArabic.isNotEmpty)
+                            Text(
+                              cleanArabic,
+                              textDirection: TextDirection.rtl,
+                              locale: const Locale('ar'),
+                              textAlign: TextAlign.right,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: 'UthmanicHafs',
+                                fontSize: 21,
+                                height: 1.55,
+                                letterSpacing: 0,
+                                color: appColors.textStrong,
+                              ),
+                            ),
+                          if (cleanTranslation.isNotEmpty) ...[
                             if (cleanArabic.isNotEmpty)
-                              Text(
-                                cleanArabic,
-                                textDirection: TextDirection.rtl,
-                                locale: const Locale('ar'),
-                                textAlign: TextAlign.right,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontFamily: 'UthmanicHafs',
-                                  fontSize: 21,
-                                  height: 1.55,
-                                  letterSpacing: 0,
-                                  color: _posterIvory,
-                                ),
+                              const SizedBox(height: 6),
+                            Text(
+                              '“${ThaiTextProtectionProvider.protectSafe(context, cleanTranslation)}”',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              locale: ThaiTextProtectionProvider.localeForText(
+                                cleanTranslation,
+                                forceThai: isThai,
                               ),
-                            if (cleanTranslation.isNotEmpty) ...[
-                              if (cleanArabic.isNotEmpty)
-                                const SizedBox(height: 6),
-                              Text(
-                                '“${ThaiTextProtectionProvider.protectSafe(context, cleanTranslation)}”',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                locale:
-                                    ThaiTextProtectionProvider.localeForText(
-                                  cleanTranslation,
-                                  forceThai: isThai,
-                                ),
-                                style: GoogleFonts.notoSansThai(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w400,
-                                  height: 1.48,
-                                  color: Colors.white.withValues(alpha: 0.78),
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 12),
-                            Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: Container(
-                                width: 44,
-                                height: 1.5,
-                                color: _posterGold.withValues(alpha: 0.45),
+                              style: GoogleFonts.notoSansThai(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w400,
+                                height: 1.48,
+                                color: appColors.foreground,
                               ),
                             ),
                           ],
                           const SizedBox(height: 12),
-                          Container(
-                            padding: const EdgeInsets.only(left: 12),
-                            decoration: BoxDecoration(
-                              border: Border(
-                                left: BorderSide(
-                                  color: _posterGold.withValues(alpha: 0.85),
-                                  width: 2.5,
-                                ),
-                              ),
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Container(
+                              width: 44,
+                              height: 1.5,
+                              color:
+                                  appColors.mushafGold.withValues(alpha: 0.55),
                             ),
-                            child: Text(
-                              ThaiTextProtectionProvider.protectSafe(
-                                context,
-                                cleanExcerpt,
-                              ),
-                              textAlign: TextAlign.start,
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              locale: ThaiTextProtectionProvider.localeForText(
-                                cleanExcerpt,
-                                forceThai: isThai,
-                              ),
-                              style: GoogleFonts.notoSansThai(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w500,
-                                height: 1.55,
-                                color: Colors.white.withValues(alpha: 0.96),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  isThai ? 'โดย $authorName' : 'By $authorName',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.notoSansThai(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w500,
-                                    color: Colors.white.withValues(alpha: 0.74),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              GestureDetector(
-                                onTap: onTap,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: _posterGold.withValues(alpha: 0.16),
-                                    borderRadius: BorderRadius.circular(
-                                      AppTheme.radiusSm,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        isThai ? 'อ่านต่อ' : 'Read more',
-                                        style: GoogleFonts.notoSansThai(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                          color: _posterGold,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 2),
-                                      const Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 16,
-                                        color: _posterGold,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
                           ),
                         ],
-                      ),
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.only(left: 12),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              left: BorderSide(
+                                color: appColors.mushafGold,
+                                width: 2.5,
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            ThaiTextProtectionProvider.protectSafe(
+                              context,
+                              cleanExcerpt,
+                            ),
+                            textAlign: TextAlign.start,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            locale: ThaiTextProtectionProvider.localeForText(
+                              cleanExcerpt,
+                              forceThai: isThai,
+                            ),
+                            style: GoogleFonts.notoSansThai(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w500,
+                              height: 1.55,
+                              color: appColors.textStrong,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                isThai ? 'โดย $authorName' : 'By $authorName',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.notoSansThai(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: subtleTextColor,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            GestureDetector(
+                              onTap: onTap,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: appColors.mushafGold.withValues(
+                                    alpha: isDark ? 0.18 : 0.12,
+                                  ),
+                                  borderRadius: BorderRadius.circular(
+                                    AppTheme.radiusSm,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      isThai ? 'อ่านต่อ' : 'Read more',
+                                      style: GoogleFonts.notoSansThai(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: appColors.mushafGold,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 16,
+                                      color: appColors.mushafGold,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final textScale =
-                            MediaQuery.textScalerOf(context).scale(1.0);
-                        final stackActions = constraints.maxWidth < 275 ||
-                            (constraints.maxWidth < 330 && textScale >= 1.25) ||
-                            textScale >= 1.45;
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final textScale =
+                          MediaQuery.textScalerOf(context).scale(1.0);
+                      final stackActions = constraints.maxWidth < 275 ||
+                          (constraints.maxWidth < 330 && textScale >= 1.25) ||
+                          textScale >= 1.45;
 
-                        final shareBtn = FilledButton(
-                          onPressed: onShare ?? onTap,
-                          style: FilledButton.styleFrom(
-                            elevation: 0,
-                            backgroundColor:
-                                Colors.white.withValues(alpha: 0.16),
-                            foregroundColor: _posterIvory,
-                            side: BorderSide.none,
-                            minimumSize: const Size(0, 42),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 8,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius:
-                                  BorderRadius.circular(AppTheme.radiusSm),
-                            ),
+                      final shareBtn = FilledButton(
+                        onPressed: onShare ?? onTap,
+                        style: FilledButton.styleFrom(
+                          elevation: 0,
+                          backgroundColor: shareBg,
+                          foregroundColor: appColors.textStrong,
+                          side: BorderSide(color: shareBorder),
+                          minimumSize: const Size(0, 42),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(
-                                Icons.share_outlined,
-                                size: 17,
-                                color: _posterGold,
-                              ),
-                              const SizedBox(width: 6),
-                              Flexible(
-                                child: Text(
-                                  isThai ? 'แชร์ตะดับบุร' : 'Share',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.notoSansThai(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: _posterIvory,
-                                  ),
-                                ),
-                              ),
-                            ],
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusSm),
                           ),
-                        );
-
-                        final seeAllBtn = FilledButton(
-                          onPressed: onSeeAll,
-                          style: FilledButton.styleFrom(
-                            elevation: 0,
-                            backgroundColor: _posterIvory,
-                            foregroundColor: _posterJade,
-                            side: BorderSide.none,
-                            minimumSize: const Size(0, 42),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 8,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius:
-                                  BorderRadius.circular(AppTheme.radiusSm),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  isThai ? 'ดูทั้งหมด' : 'See all',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.notoSansThai(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: _posterJade,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              const Icon(
-                                Icons.arrow_forward_rounded,
-                                size: 17,
-                                color: _posterJade,
-                              ),
-                            ],
-                          ),
-                        );
-
-                        if (stackActions) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              shareBtn,
-                              const SizedBox(height: 8),
-                              seeAllBtn,
-                            ],
-                          );
-                        }
-
-                        return Row(
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Expanded(child: shareBtn),
-                            const SizedBox(width: 10),
-                            Expanded(child: seeAllBtn),
+                            Icon(
+                              Icons.share_outlined,
+                              size: 17,
+                              color: shareIconColor,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                isThai ? 'แชร์ตะดับบุร' : 'Share',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.notoSansThai(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: appColors.textStrong,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+
+                      final seeAllBtn = FilledButton(
+                        onPressed: onSeeAll,
+                        style: FilledButton.styleFrom(
+                          elevation: 0,
+                          backgroundColor: appColors.primary,
+                          foregroundColor: appColors.textInverse,
+                          side: BorderSide.none,
+                          minimumSize: const Size(0, 42),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(AppTheme.radiusSm),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                isThai ? 'ดูทั้งหมด' : 'See all',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.notoSansThai(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: appColors.textInverse,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Icon(
+                              Icons.arrow_forward_rounded,
+                              size: 17,
+                              color: appColors.textInverse,
+                            ),
+                          ],
+                        ),
+                      );
+
+                      if (stackActions) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            shareBtn,
+                            const SizedBox(height: 8),
+                            seeAllBtn,
                           ],
                         );
-                      },
-                    ),
+                      }
+
+                      return Row(
+                        children: [
+                          Expanded(child: shareBtn),
+                          const SizedBox(width: 10),
+                          Expanded(child: seeAllBtn),
+                        ],
+                      );
+                    },
                   ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

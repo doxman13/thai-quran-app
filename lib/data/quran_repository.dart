@@ -1,6 +1,6 @@
 // lib/data/quran_repository.dart
 import 'dart:convert';
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart' show compute, debugPrint;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
@@ -35,7 +35,7 @@ class QuranRepository {
               );
           _tafsirData = json.decode(tafsirResponse);
         } catch (e) {
-          print('Error loading tafsir_thai_mokhtasar.json: $e');
+          debugPrint('Error loading tafsir_thai_mokhtasar.json: $e');
         }
       }
 
@@ -46,7 +46,7 @@ class QuranRepository {
           );
           _tafsirDataEn = json.decode(tafsirEnResponse);
         } catch (e) {
-          print('Error loading tafsir_eng_mokhtasar.json: $e');
+          debugPrint('Error loading tafsir_eng_mokhtasar.json: $e');
         }
       }
 
@@ -57,7 +57,7 @@ class QuranRepository {
           );
           _tafsirDataId = json.decode(tafsirIdResponse);
         } catch (e) {
-          print('Error loading tafsir_id_mokhtasar.json: $e');
+          debugPrint('Error loading tafsir_id_mokhtasar.json: $e');
         }
       }
 
@@ -88,7 +88,7 @@ class QuranRepository {
       _offlineArabicData = result.arabicMap;
       _quranData = result.thaiMap;
     } catch (e) {
-      print('Error initializing offline Mushaf: $e');
+      debugPrint('Error initializing offline Mushaf: $e');
       if (_quranData == null) {
         try {
           final String response = await RemoteContentService.instance
@@ -98,7 +98,7 @@ class QuranRepository {
               );
           _quranData = json.decode(response);
         } catch (err) {
-          print('Error loading fallback thai_v3.json: $err');
+          debugPrint('Error loading fallback thai_v3.json: $err');
         }
       }
     }
@@ -112,7 +112,7 @@ class QuranRepository {
             );
         _tafsirData = json.decode(tafsirResponse);
       } catch (e) {
-        print('Error loading tafsir_thai_mokhtasar.json: $e');
+        debugPrint('Error loading tafsir_thai_mokhtasar.json: $e');
       }
     }
 
@@ -123,7 +123,7 @@ class QuranRepository {
         );
         _tafsirDataEn = json.decode(tafsirEnResponse);
       } catch (e) {
-        print('Error loading tafsir_eng_mokhtasar.json: $e');
+        debugPrint('Error loading tafsir_eng_mokhtasar.json: $e');
       }
     }
 
@@ -134,7 +134,7 @@ class QuranRepository {
         );
         _tafsirDataId = json.decode(tafsirIdResponse);
       } catch (e) {
-        print('Error loading tafsir_id_mokhtasar.json: $e');
+        debugPrint('Error loading tafsir_id_mokhtasar.json: $e');
       }
     }
 

@@ -71,7 +71,7 @@ void main() {
     final tempDir = Directory.systemTemp.createTempSync('tajweed_render');
     final outFile = File('${tempDir.path}/rendered_shayan_fix_clear.png');
     outFile.writeAsBytesSync(pngBytes);
-    print("Rendered clear comparison successfully to ${outFile.path}!");
+    debugPrint("Rendered clear comparison successfully to ${outFile.path}!");
   });
 
   group('TajweedText verse end circular mark', () {

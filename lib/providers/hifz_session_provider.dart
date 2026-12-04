@@ -129,9 +129,13 @@ class HifzSessionProvider extends ChangeNotifier {
   /// Returns the effective surah number for both Review and New Verses modes.
   int get currentSurahNumber {
     if (_sessionType == HifzSessionType.review) {
-      final step = currentReviewStep;
+      final step = currentReviewStep ??
+          (_reviewSteps.isNotEmpty ? _reviewSteps.last : null);
       if (step != null) {
-        return step.surahNumber ?? (_reviewGranularity == ReviewGranularity.bySurah ? step.primaryIndex : _surahNumber);
+        return step.surahNumber ??
+            (_reviewGranularity == ReviewGranularity.bySurah
+                ? step.primaryIndex
+                : _surahNumber);
       }
     }
     return _surahNumber;

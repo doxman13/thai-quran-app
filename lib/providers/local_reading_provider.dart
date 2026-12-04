@@ -539,6 +539,7 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
   Map<String, int> _completedReadSurahCounts = {};
   Set<int> _deletedCompletedReadSurahs = {};
   String? _activeProfileId;
+  String? _primaryGoalId;
   final Completer<void> _loadCompleter = Completer<void>();
 
   StreamSubscription<AuthState>? _authSubscription;
@@ -667,7 +668,31 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
       _syncCompletedSurahsWithSupabase(user.id);
     });
   }
+  List<LocalReadingProfile> get activeCustomProfiles => activeProfiles
+      .where(
+        (profile) =>
+            !isFreeReadProfile(profile) &&
+            !profile.isArchived &&
+            profile.deletedAt == null,
+      )
+      .toList(growable: false);
+
   String? get activeProfileId => _activeProfileId;
+  String? get primaryGoalId => primaryGoal?.id;
+
+  LocalReadingProfile? get primaryGoal {
+    final goals = activeCustomProfiles;
+    if (goals.isEmpty) return null;
+    if (_primaryGoalId != null) {
+      final pinned = goals.where((p) => p.id == _primaryGoalId).firstOrNull;
+      if (pinned != null) return pinned;
+    }
+    if (_activeProfileId != null) {
+      final active = goals.where((p) => p.id == _activeProfileId).firstOrNull;
+      if (active != null) return active;
+    }
+    return goals.first;
+  }
   LocalReadingProfile? get freeReadProfile => _profiles
       .where((profile) => profile.userId == currentUserId)
       .where((profile) => profile.deletedAt == null)
@@ -1988,6 +2013,9 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
             if (_activeProfileId == p.id) {
               _activeProfileId = nextId;
             }
+            if (_primaryGoalId == p.id) {
+              _primaryGoalId = nextId;
+            }
             await _save(immediate: true);
             notifyListeners();
           }
@@ -2184,9 +2212,15 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
 
       final updatedProfiles = [..._profiles, profile];
       final newActiveProfileId = profile.id;
+      final existingPinnedValid = _primaryGoalId != null &&
+          activeCustomProfiles.any((p) => p.id == _primaryGoalId);
+      final nextPrimaryGoalId = existingPinnedValid
+          ? _primaryGoalId
+          : (!isFreeReadProfile(profile) ? profile.id : _primaryGoalId);
 
       final dataString = json.encode({
         'activeProfileId': newActiveProfileId,
+        'primaryGoalId': nextPrimaryGoalId,
         'profiles': updatedProfiles.map((p) => p.toJson()).toList(),
         'categories': _categories.map((c) => c.toJson()).toList(),
         'bookmarks': _bookmarks.map((b) => b.toJson()).toList(),
@@ -2203,6 +2237,7 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
       // Succeeded: update in-memory state
       _profiles.add(profile);
       _activeProfileId = profile.id;
+      _primaryGoalId = nextPrimaryGoalId;
       notifyListeners();
 
       _queueProfileSync(profile, delay: Duration.zero);
@@ -2285,6 +2320,9 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
       );
       _activeProfileId = latest?.id;
     }
+    if (_primaryGoalId == profileId) {
+      _primaryGoalId = null;
+    }
 
     await _save(immediate: true);
     notifyListeners();
@@ -2305,6 +2343,25 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (profile == null || profile.isArchived || profile.deletedAt != null) {
       return;
     }
+    _activeProfileId = profileId;
+    await _save(immediate: true);
+    notifyListeners();
+  }
+
+  /// Sets the user's pinned Main Goal for Meaning mode. Unlike `_activeProfileId`,
+  /// this is preserved even when the user opens Free Read or another goal.
+  Future<void> setPrimaryGoal(String profileId) async {
+    await _loadCompleter.future;
+    final profile = _profiles
+        .where((profile) => profile.id == profileId)
+        .firstOrNull;
+    if (profile == null ||
+        profile.isArchived ||
+        profile.deletedAt != null ||
+        isFreeReadProfile(profile)) {
+      return;
+    }
+    _primaryGoalId = profileId;
     _activeProfileId = profileId;
     await _save(immediate: true);
     notifyListeners();
@@ -2428,6 +2485,9 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
           .toList();
       final latest = _getLatestReadProfile(userProfiles);
       _activeProfileId = latest?.id;
+    }
+    if (_primaryGoalId == profileId) {
+      _primaryGoalId = null;
     }
 
     await _save(immediate: true);
@@ -3049,6 +3109,7 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
         );
       }
       _activeProfileId = decoded['activeProfileId']?.toString();
+      _primaryGoalId = decoded['primaryGoalId']?.toString();
       _ensureDefaultProfile();
 
       // 30-Day Inactive Auto-Flush for Guest Data
@@ -3160,6 +3221,7 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
       _storageKey,
       json.encode({
         'activeProfileId': _activeProfileId,
+        'primaryGoalId': _primaryGoalId,
         'profiles': _profiles.map((profile) => profile.toJson()).toList(),
         'categories': _categories.map((category) => category.toJson()).toList(),
         'bookmarks': _bookmarks.map((bookmark) => bookmark.toJson()).toList(),
@@ -3184,6 +3246,7 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     _deletedCompletedReadSurahs.clear();
     _profiles.clear();
     _activeProfileId = null;
+    _primaryGoalId = null;
     _ensureDefaultProfile();
     try {
       final prefs = await SharedPreferences.getInstance();

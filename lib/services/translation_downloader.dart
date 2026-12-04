@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../data/translation_database.dart';
 
@@ -54,7 +55,7 @@ class TranslationDownloader {
       return false;
       
     } catch (e) {
-      print('Error downloading translation by chapters: $e');
+      debugPrint('Error downloading translation by chapters: $e');
       return false;
     }
   }
