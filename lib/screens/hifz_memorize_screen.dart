@@ -4764,6 +4764,26 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
   }
 
 
+  double _resolveMushafPageWidth(
+    BoxConstraints constraints, {
+    required bool isLandscape,
+    bool clampPortraitTablet = false,
+  }) {
+    if (isLandscape) {
+      return (constraints.maxWidth * 0.94).clamp(1.0, constraints.maxWidth);
+    }
+    if (clampPortraitTablet) {
+      final isTablet = constraints.maxWidth > 600 || constraints.maxHeight > 900;
+      if (isTablet) {
+        return constraints.maxWidth.clamp(
+          constraints.maxWidth < 300.0 ? constraints.maxWidth : 300.0,
+          600.0,
+        );
+      }
+    }
+    return constraints.maxWidth;
+  }
+
   Widget _buildReviewMushafView({
     Key? key,
     required BuildContext context,
@@ -4785,12 +4805,14 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
           child: LayoutBuilder(
             builder: (context, constraints) {
               final isLandscape =
-                  constraints.maxWidth > constraints.maxHeight;
-              final pageWidth = isLandscape
-                  ? (constraints.maxWidth * 0.94).clamp(260.0, 560.0)
-                  : constraints.maxWidth;
-              final pageHeight =
-                  isLandscape ? pageWidth * 1.5 : constraints.maxHeight;
+                  MediaQuery.orientationOf(context) == Orientation.landscape ||
+                      constraints.maxWidth > constraints.maxHeight;
+              final pageWidth = _resolveMushafPageWidth(
+                constraints,
+                isLandscape: isLandscape,
+              );
+              final double? pageHeight =
+                  isLandscape ? null : constraints.maxHeight;
               final actualMushafId = _isTajweedMushaf ? 11 : 2;
             final page = Padding(
                 padding: const EdgeInsets.symmetric(vertical: 16.0),
@@ -5901,20 +5923,23 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                                 ),
                               ),
                             const SizedBox(height: 2),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  '${isThai ? 'นับ' : 'Tally'} $value',
-                                  style: GoogleFonts.notoSansThai(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: Colors.white,
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    '${isThai ? 'นับ' : 'Tally'} $value',
+                                    style: GoogleFonts.notoSansThai(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 2),
-                                const Icon(Icons.add_rounded, size: 16),
-                              ],
+                                  const SizedBox(width: 2),
+                                  const Icon(Icons.add_rounded, size: 16),
+                                ],
+                              ),
                             ),
                           ],
                         ),
@@ -7360,14 +7385,16 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                   .map((v) => '${provider.surahNumber}:$v')
                   .toSet()
               : {};
-          final availWidth = constraints.maxWidth;
-          final isLandscape = constraints.maxWidth > constraints.maxHeight;
-          final isTablet = constraints.maxWidth > 600 || constraints.maxHeight > 900;
-          final double paddedWidth = isLandscape
-              ? (constraints.maxWidth * 0.94).clamp(260.0, 560.0)
-              : (isTablet ? availWidth.clamp(300.0, 600.0) : availWidth);
-          final pageHeight =
-              isLandscape ? paddedWidth * 1.5 : constraints.maxHeight;
+          final isLandscape =
+              MediaQuery.orientationOf(context) == Orientation.landscape ||
+                  constraints.maxWidth > constraints.maxHeight;
+          final double paddedWidth = _resolveMushafPageWidth(
+            constraints,
+            isLandscape: isLandscape,
+            clampPortraitTablet: true,
+          );
+          final double? pageHeight =
+              isLandscape ? null : constraints.maxHeight;
           final actualMushafId = _isTajweedMushaf ? 11 : 2;
           final page = Center(
                 child: SizedBox(
