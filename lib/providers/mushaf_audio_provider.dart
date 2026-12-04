@@ -552,6 +552,61 @@ class MushafAudioProvider extends ChangeNotifier {
     return reciterId == 13;
   }
 
+  /// Returns true when the floating continuous audio bar should dock at the
+  /// top of the Mushaf page so it does not cover verses near the bottom lines.
+  static bool shouldDockPlayerAtTopForVerse({
+    required List<MushafVerse> playlist,
+    required int playlistIndex,
+  }) {
+    if (playlist.isEmpty ||
+        playlistIndex < 0 ||
+        playlistIndex >= playlist.length) {
+      return false;
+    }
+
+    var pageMaxLine = 0;
+    for (final verse in playlist) {
+      for (final word in verse.words) {
+        if (word.lineNumber > pageMaxLine) {
+          pageMaxLine = word.lineNumber;
+        }
+      }
+    }
+
+    final activeVerse = playlist[playlistIndex];
+    if (pageMaxLine > 0 && activeVerse.words.isNotEmpty) {
+      var verseMinLine = activeVerse.words.first.lineNumber;
+      var verseMaxLine = verseMinLine;
+      for (final word in activeVerse.words) {
+        if (word.lineNumber < verseMinLine) verseMinLine = word.lineNumber;
+        if (word.lineNumber > verseMaxLine) verseMaxLine = word.lineNumber;
+      }
+
+      // Keep bar at bottom when a single long ayah spans from top lines (1..3)
+      // down to bottom lines (e.g. 2:282) so its opening lines stay clear.
+      if (verseMinLine < 4) return false;
+
+      // Full Mushaf pages (3..604) run 14-16 lines: flip for the last 4 lines.
+      // Short vertically centered pages (1..2) end at line 8: flip for last 2.
+      final thresholdLine = pageMaxLine >= 12
+          ? pageMaxLine - 3
+          : pageMaxLine - 1;
+      return verseMaxLine >= thresholdLine;
+    }
+
+    // Fallback when word line numbers are absent (e.g. QCF package Mushaf).
+    return playlist.length >= 4 && playlistIndex >= playlist.length - 2;
+  }
+
+  /// Whether the floating player should move to top on [displayedPageNumber].
+  bool shouldDockPlayerAtTopOnPage(int displayedPageNumber) {
+    if (_currentPageNumber != displayedPageNumber) return false;
+    return shouldDockPlayerAtTopForVerse(
+      playlist: _playlist,
+      playlistIndex: _playlistIndex,
+    );
+  }
+
   Future<AudioSource> _buildBismillahAudioSource({
     required MushafVerse forVerse,
     required ReciterOption reciter,

@@ -65,6 +65,7 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
   late PageController _pageController;
   bool _isTranslationView = false;
   bool _isMenuVisible = true;
+  bool _isVerseSheetOpen = false;
   String? _highlightedVerseKey;
   Timer? _highlightTimer;
   Timer? _menuAutoHideTimer;
@@ -230,9 +231,38 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
     });
   }
 
+  void _handleSoftSelectVerse(String verseKey) {
+    _highlightTimer?.cancel();
+    HapticFeedback.selectionClick();
+    final isDeselecting = _highlightedVerseKey == verseKey;
+    setState(() {
+      _highlightedVerseKey = isDeselecting ? null : verseKey;
+      if (!isDeselecting) {
+        _isMenuVisible = true;
+      }
+    });
+    if (_isMenuVisible) {
+      _startAutoHideTimer();
+    }
+  }
+
   Future<void> _playCurrentPage() async {
     final audioProvider = context.read<MushafAudioProvider>();
-    if (audioProvider.isPlaying &&
+    final selectedVerseKey = _highlightedVerseKey;
+    final isPlayingCurrentPage =
+        audioProvider.isPlaying &&
+        audioProvider.currentPageNumber == _pageNumber &&
+        audioProvider.isContinuous;
+
+    if (isPlayingCurrentPage &&
+        (selectedVerseKey == null ||
+            selectedVerseKey == audioProvider.currentVerseKey)) {
+      await audioProvider.togglePlayPause();
+      return;
+    }
+
+    if (selectedVerseKey == null &&
+        audioProvider.currentVerseKey != null &&
         audioProvider.currentPageNumber == _pageNumber &&
         audioProvider.isContinuous) {
       await audioProvider.togglePlayPause();
@@ -249,10 +279,19 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
         pageNumber: _pageNumber,
       );
       if (pageData.verses.isNotEmpty) {
+        final selectedIdx = selectedVerseKey == null
+            ? 0
+            : pageData.verses.indexWhere(
+                (v) => v.verseKey == selectedVerseKey,
+              );
+        if (mounted && _highlightedVerseKey != null) {
+          setState(() => _highlightedVerseKey = null);
+        }
         await audioProvider.playPage(
           mushafId: displayMushafId,
           pageNumber: _pageNumber,
           verses: pageData.verses,
+          startVerseIndex: selectedIdx >= 0 ? selectedIdx : 0,
         );
       }
     } catch (e) {
@@ -278,121 +317,152 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
     String verseKey,
     int pageNumber,
   ) async {
+    if (_isVerseSheetOpen) return;
     final parts = verseKey.split(':');
     if (parts.length != 2) return;
-    final surahId = parts[0];
-    final verseId = parts[1];
-    final verse = widget.quranRepository.getVerse(surahId, verseId);
+    _isVerseSheetOpen = true;
+    try {
+      final surahId = parts[0];
+      final verseId = parts[1];
+      final verse = widget.quranRepository.getVerse(surahId, verseId);
 
-    final settings = context.read<SettingsProvider>();
-    final transManager = context.read<TranslationManagerProvider>();
-    final thaiTextProtection = context.read<ThaiTextProtectionProvider>();
+      final settings = context.read<SettingsProvider>();
+      final transManager = context.read<TranslationManagerProvider>();
+      final thaiTextProtection = context.read<ThaiTextProtectionProvider>();
 
-    if (!transManager.isTranslationLoaded(settings.primaryTranslationId)) {
-      await transManager.loadTranslationIntoCache(settings.primaryTranslationId);
-    }
-    if (!mounted) return;
-
-    String resolved = resolveVerseTranslationText(
-      context: context,
-      verseKey: verseKey,
-      verse: verse,
-      settings: settings,
-      transManager: transManager,
-      repository: widget.quranRepository,
-    );
-
-    if (resolved.isEmpty) {
-      if (verse != null) {
-        resolved = verse.thaiV3.isNotEmpty
-            ? verse.thaiV3
-            : (verse.english.isNotEmpty ? verse.english : 'Translation not found.');
-      } else {
-        resolved = 'Translation not found.';
-      }
-    }
-
-    final effectiveTransLang = resolveEffectiveTranslationLanguage(
-      context,
-      settings: settings,
-      translationId: settings.primaryTranslationId,
-    );
-    final isThai = effectiveTransLang == 'th';
-    final translation = isThai ? thaiTextProtection.protect(resolved) : resolved;
-    final isBookmarked = context
-        .read<MushafReadingProvider>()
-        .isVerseBookmarked(profile.mushafId, pageNumber, verseKey);
-
-    final arabicText = verse?.arabic.isNotEmpty == true ? verse!.arabic : '';
-    final shortTafsir = switch (effectiveTransLang) {
-      'ms' => (verse?.shortTafsirId?.trim().isNotEmpty == true)
-          ? verse?.shortTafsirId
-          : (verse?.shortTafsirEn ?? verse?.shortTafsir),
-      'en' => (verse?.shortTafsirEn?.trim().isNotEmpty == true)
-          ? verse?.shortTafsirEn
-          : verse?.shortTafsir,
-      _ => verse?.shortTafsir,
-    };
-
-    _highlightTimer?.cancel();
-    setState(() {
-      _highlightedVerseKey = verseKey;
-    });
-
-    if (!mounted) return;
-
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) {
-        return _MushafVerseDetailSheet(
-          verseKey: verseKey,
-          surahId: surahId,
-          verseId: verseId,
-          pageNumber: pageNumber,
-          arabicText: arabicText,
-          translationText: translation,
-          shortTafsir: shortTafsir,
-          isBookmarked: isBookmarked,
-          quranRepository: widget.quranRepository,
-          foundationRepository: widget.foundationRepository,
-          onToggleBookmark: () async {
-            await _toggleVerseBookmark(profile, verseKey);
-          },
-          onPlayAudio: () {
-            _playVerseOnCurrentPage(verseKey);
-          },
-          onOpenTadabbur: () {
-            Navigator.pop(sheetContext);
-            _openTadabburModalForVerse(surahId, verseId);
-          },
-          onOpenMeaning: () {
-            Navigator.pop(sheetContext);
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => ReadingScreen(
-                  repository: widget.quranRepository,
-                  foundationRepository: widget.foundationRepository,
-                  initialSurah: surahId,
-                  initialVerseId: verseId,
-                  saveToFreeReadOnly: true,
-                ),
-              ),
-            );
-          },
+      if (!transManager.isTranslationLoaded(settings.primaryTranslationId)) {
+        await transManager.loadTranslationIntoCache(
+          settings.primaryTranslationId,
         );
-      },
-    );
+      }
+      if (!mounted) return;
 
-    if (mounted) {
-      setState(() {
-        if (_highlightedVerseKey == verseKey) {
-          _highlightedVerseKey = null;
+      String resolved = resolveVerseTranslationText(
+        context: context,
+        verseKey: verseKey,
+        verse: verse,
+        settings: settings,
+        transManager: transManager,
+        repository: widget.quranRepository,
+      );
+
+      if (resolved.isEmpty) {
+        if (verse != null) {
+          resolved = verse.thaiV3.isNotEmpty
+              ? verse.thaiV3
+              : (verse.english.isNotEmpty
+                    ? verse.english
+                    : 'Translation not found.');
+        } else {
+          resolved = 'Translation not found.';
         }
+      }
+
+      final effectiveTransLang = resolveEffectiveTranslationLanguage(
+        context,
+        settings: settings,
+        translationId: settings.primaryTranslationId,
+      );
+      final isThai = effectiveTransLang == 'th';
+      final translation = isThai
+          ? thaiTextProtection.protect(resolved)
+          : resolved;
+      final isBookmarked = context
+          .read<MushafReadingProvider>()
+          .isVerseBookmarked(profile.mushafId, pageNumber, verseKey);
+
+      final arabicText = verse?.arabic.isNotEmpty == true ? verse!.arabic : '';
+      final shortTafsir = switch (effectiveTransLang) {
+        'ms' =>
+          (verse?.shortTafsirId?.trim().isNotEmpty == true)
+              ? verse?.shortTafsirId
+              : (verse?.shortTafsirEn ?? verse?.shortTafsir),
+        'en' =>
+          (verse?.shortTafsirEn?.trim().isNotEmpty == true)
+              ? verse?.shortTafsirEn
+              : verse?.shortTafsir,
+        _ => verse?.shortTafsir,
+      };
+
+      _highlightTimer?.cancel();
+      setState(() {
+        _highlightedVerseKey = verseKey;
       });
+
+      if (!mounted) return;
+
+      await showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (sheetContext) {
+          return _MushafVerseDetailSheet(
+            verseKey: verseKey,
+            surahId: surahId,
+            verseId: verseId,
+            pageNumber: pageNumber,
+            arabicText: arabicText,
+            translationText: translation,
+            shortTafsir: shortTafsir,
+            isBookmarked: isBookmarked,
+            quranRepository: widget.quranRepository,
+            foundationRepository: widget.foundationRepository,
+            onToggleBookmark: () async {
+              await _toggleVerseBookmark(profile, verseKey);
+            },
+            onPlayAudio: () {
+              _toggleSingleVerseAudioInModal(verseKey);
+            },
+            onOpenTadabbur: () {
+              Navigator.pop(sheetContext);
+              _openTadabburModalForVerse(surahId, verseId);
+            },
+            onOpenMeaning: () {
+              Navigator.pop(sheetContext);
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ReadingScreen(
+                    repository: widget.quranRepository,
+                    foundationRepository: widget.foundationRepository,
+                    initialSurah: surahId,
+                    initialVerseId: verseId,
+                    saveToFreeReadOnly: true,
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      );
+
+      if (mounted) {
+        final audioProvider = context.read<MushafAudioProvider>();
+        if (!audioProvider.isContinuous &&
+            audioProvider.currentVerseKey == verseKey) {
+          unawaited(audioProvider.stop());
+        }
+        setState(() {
+          if (_highlightedVerseKey == verseKey) {
+            _highlightedVerseKey = null;
+          }
+        });
+      }
+    } finally {
+      _isVerseSheetOpen = false;
     }
+  }
+
+  Future<void> _toggleSingleVerseAudioInModal(String verseKey) async {
+    final audioProvider = context.read<MushafAudioProvider>();
+    final isModalSingleActive =
+        !audioProvider.isContinuous &&
+        audioProvider.currentVerseKey == verseKey;
+    if (isModalSingleActive) {
+      await audioProvider.togglePlayPause();
+      return;
+    }
+    await audioProvider.playSingleIndependentVerse(verseKey);
   }
 
   Future<void> _toggleVerseBookmark(
@@ -848,9 +918,18 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
       });
     }
 
-    final activeHighlightKey = audioProvider.isPlaying
-        ? audioProvider.currentVerseKey
-        : _highlightedVerseKey;
+    final activeHighlightKey =
+        _highlightedVerseKey ??
+        ((audioProvider.isPlaying ||
+                (audioProvider.isLoading && audioProvider.isContinuous))
+            ? audioProvider.currentVerseKey
+            : null);
+    final hasDifferentSoftSelection =
+        _highlightedVerseKey != null &&
+        _highlightedVerseKey != audioProvider.currentVerseKey;
+    final dockPlayerAtTop =
+        !_isTranslationView &&
+        audioProvider.shouldDockPlayerAtTopOnPage(_pageNumber);
 
     final displayMushafId = provider.displayMushafId;
     final type = mushafTypeById(displayMushafId);
@@ -1001,7 +1080,7 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
                                               settings: settings,
                                               highlightedVerseKey:
                                                   activeHighlightKey,
-                                              onVerseTap: (verseKey) {},
+                                              onVerseTap: _handleSoftSelectVerse,
                                               onVerseLongPress: (verseKey) {
                                                 HapticFeedback.lightImpact();
                                                 _showVerseDetailSheet(
@@ -1031,7 +1110,10 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
                                               pageNumber: renderPage,
                                               highlightedVerseKey:
                                                   activeHighlightKey,
-                                              onVerseTap: null,
+                                              onVerseTap: (surah, verse) =>
+                                                  _handleSoftSelectVerse(
+                                                    '$surah:$verse',
+                                                  ),
                                               onVerseLongPressStart:
                                                   (surah, verse) =>
                                                       _beginVersePress(
@@ -1059,7 +1141,7 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
                                             highlightedVerseKey:
                                                 activeHighlightKey,
                                             highlightedVerseKeys: widget.initialHighlightVerseKeys,
-                                            onVerseTap: (verseKey) {},
+                                            onVerseTap: _handleSoftSelectVerse,
                                             onVerseLongPressStart: (verseKey) =>
                                                 _beginVersePress(
                                                   profile,
@@ -1082,14 +1164,33 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
                                 ),
                                 if (audioProvider.currentVerseKey != null &&
                                     audioProvider.isContinuous)
-                                  Positioned(
-                                    left: 14,
-                                    right: 14,
-                                    bottom: 12,
-                                    child: _FloatingAudioControlBar(
-                                      colors: colors,
-                                      audioProvider: audioProvider,
-                                      quranRepository: widget.quranRepository,
+                                  Positioned.fill(
+                                    child: AnimatedAlign(
+                                      alignment: dockPlayerAtTop
+                                          ? Alignment.topCenter
+                                          : Alignment.bottomCenter,
+                                      duration: const Duration(
+                                        milliseconds: 280,
+                                      ),
+                                      curve: Curves.easeOutCubic,
+                                      child: Padding(
+                                        padding: EdgeInsets.fromLTRB(
+                                          14,
+                                          dockPlayerAtTop &&
+                                                  isLandscape &&
+                                                  !_isMenuVisible
+                                              ? 28
+                                              : 8,
+                                          14,
+                                          12,
+                                        ),
+                                        child: _FloatingAudioControlBar(
+                                          colors: colors,
+                                          audioProvider: audioProvider,
+                                          quranRepository:
+                                              widget.quranRepository,
+                                        ),
+                                      ),
                                     ),
                                   ),
                               ],
@@ -1206,10 +1307,12 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
                             _showSurahSelector(context, widget.quranRepository);
                           },
                           isAudioPlaying:
+                              !hasDifferentSoftSelection &&
                               audioProvider.isPlaying &&
                               audioProvider.currentPageNumber == _pageNumber &&
                               audioProvider.isContinuous,
                           isAudioLoading:
+                              !hasDifferentSoftSelection &&
                               audioProvider.isLoading &&
                               audioProvider.currentPageNumber == _pageNumber &&
                               audioProvider.isContinuous,
@@ -2365,6 +2468,7 @@ class MushafPageView extends StatelessWidget {
                       onVerseTap: onVerseTap,
                       onVerseLongPressStart: onVerseLongPressStart,
                       onVerseLongPress: onVerseLongPress,
+                      enableVerseTap: true,
                     );
                   },
                 ),
@@ -2860,7 +2964,9 @@ class MushafLine extends StatelessWidget {
           ..onTapDown = (_) {
             longPressFired = false;
             longPressTimer?.cancel();
-            longPressTimer = Timer(const Duration(milliseconds: 480), () {
+            // kPressTimeout (~100ms) + 360ms ≈ 460ms triggers cleanly before
+            // the 500ms finger-lift threshold on a press-and-hold gesture.
+            longPressTimer = Timer(const Duration(milliseconds: 360), () {
               longPressFired = true;
               HapticFeedback.lightImpact();
               onVerseLongPressStart(word.verseKey);
@@ -3023,16 +3129,20 @@ class MushafLine extends StatelessWidget {
       padding: EdgeInsets.symmetric(vertical: lineVerticalPadding),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onLongPressStart: (_) {
-          if (highlightedVerseKey != null) {
-            onVerseLongPressStart(highlightedVerseKey!);
-          }
-        },
-        onLongPress: () {
-          if (highlightedVerseKey != null) {
-            onVerseLongPress(highlightedVerseKey!);
-          }
-        },
+        onLongPressStart: enableVerseTap
+            ? null
+            : (_) {
+                if (highlightedVerseKey != null) {
+                  onVerseLongPressStart(highlightedVerseKey!);
+                }
+              },
+        onLongPress: enableVerseTap
+            ? null
+            : () {
+                if (highlightedVerseKey != null) {
+                  onVerseLongPress(highlightedVerseKey!);
+                }
+              },
         child: SizedBox(
           width: lineWidth,
           child: FittedBox(
@@ -4936,8 +5046,12 @@ class _MushafVerseDetailSheetState extends State<_MushafVerseDetailSheet> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isThai = settings.isThai;
     final audioProvider = context.watch<MushafAudioProvider>();
+    final isModalVerseCurrent =
+        audioProvider.currentVerseKey == widget.verseKey;
+    final isAudioLoading =
+        audioProvider.isLoading && isModalVerseCurrent;
     final isAudioPlaying =
-        audioProvider.isPlaying && audioProvider.currentVerseKey == widget.verseKey;
+        audioProvider.isPlaying && isModalVerseCurrent;
 
     final surahName = surahDisplayName(widget.surahId.toString(), isThai: isThai);
     final surahArName = offlineSurahNamesAr[widget.surahId] ?? '';
@@ -5239,17 +5353,21 @@ class _MushafVerseDetailSheetState extends State<_MushafVerseDetailSheet> {
                     children: [
                       _buildCompactActionButton(
                         colors: colors,
-                        isActive: isAudioPlaying,
+                        isActive: isAudioPlaying || isAudioLoading,
                         activeBorderColor: colors.primary,
                         activeBackgroundColor:
                             colors.primary.withValues(alpha: 0.1),
-                        icon: isAudioPlaying
-                            ? Icons.pause_circle_filled_rounded
-                            : Icons.play_circle_fill_rounded,
+                        icon: isAudioLoading
+                            ? Icons.hourglass_top_rounded
+                            : (isAudioPlaying
+                                ? Icons.pause_circle_filled_rounded
+                                : Icons.play_circle_fill_rounded),
                         iconColor: colors.primary,
-                        label: isAudioPlaying
-                            ? (isThai ? 'หยุดเสียง' : 'Pause')
-                            : (isThai ? 'ฟังเสียง' : 'Listen'),
+                        label: isAudioLoading
+                            ? (isThai ? 'กำลังโหลด' : 'Loading')
+                            : (isAudioPlaying
+                                ? (isThai ? 'หยุดเสียง' : 'Pause')
+                                : (isThai ? 'ฟังเสียง' : 'Listen')),
                         labelColor: colors.textStrong,
                         onPressed: widget.onPlayAudio,
                       ),
