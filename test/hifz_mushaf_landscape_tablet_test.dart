@@ -11,6 +11,7 @@ import 'package:thai_quran_app/data/quran_foundation_repository.dart';
 import 'package:thai_quran_app/data/quran_repository.dart';
 import 'package:thai_quran_app/models/hifz_session_config.dart';
 import 'package:thai_quran_app/models/mushaf_models.dart';
+import 'package:thai_quran_app/models/recitation_event.dart';
 import 'package:thai_quran_app/providers/ble_remote_provider.dart';
 import 'package:thai_quran_app/providers/mushaf_audio_provider.dart';
 import 'package:thai_quran_app/providers/mushaf_reading_provider.dart';
@@ -20,6 +21,66 @@ import 'package:thai_quran_app/providers/settings_provider.dart';
 import 'package:thai_quran_app/providers/translation_manager_provider.dart';
 import 'package:thai_quran_app/screens/hifz_memorize_screen.dart';
 import 'package:thai_quran_app/screens/mushaf_reader_screen.dart';
+
+class _FakeListeningTracker extends RecitationTrackerProvider {
+  bool listening = false;
+
+  @override
+  bool get isListening => listening;
+
+  @override
+  Future<void> stopTracking() async {
+    listening = false;
+    await super.stopTracking();
+  }
+}
+
+class _MultiLineVerseFakeRepository extends QuranFoundationRepository {
+  @override
+  Future<MushafPage> fetchPage({
+    required int mushafId,
+    required int pageNumber,
+  }) async {
+    final segments = getMedinaMushafPageData(pageNumber);
+    final surah = segments.isNotEmpty ? segments.first['surah']! : 2;
+    final start = segments.isNotEmpty ? segments.first['start']! : 6;
+    final key = '$surah:$start';
+    final lines = <List<MushafWord>>[];
+    final allWords = <MushafWord>[];
+    int pos = 1;
+    for (int lineNo = 1; lineNo <= 15; lineNo++) {
+      final words = <MushafWord>[
+        MushafWord(
+          text: 'كلمة',
+          verseKey: key,
+          lineNumber: lineNo,
+          position: pos++,
+        ),
+        MushafWord(
+          text: 'أخرى',
+          verseKey: key,
+          lineNumber: lineNo,
+          position: pos++,
+        ),
+      ];
+      allWords.addAll(words);
+      lines.add(words);
+    }
+    return MushafPage(
+      mushafId: mushafId,
+      pageNumber: pageNumber,
+      verses: [
+        MushafVerse(
+          verseKey: key,
+          surahId: surah.toString(),
+          verseId: start.toString(),
+          words: allWords,
+        ),
+      ],
+      lines: lines,
+    );
+  }
+}
 
 class _FifteenLineFakeRepository extends QuranFoundationRepository {
   @override
@@ -99,6 +160,9 @@ Future<void> _pumpLandscapeMushaf(
   required Size size,
   required HifzSessionType sessionType,
   required SettingsProvider settings,
+  RecitationTrackerProvider? trackerOverride,
+  ReviewStyle reviewStyle = ReviewStyle.standard,
+  QuranFoundationRepository? repositoryOverride,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -108,9 +172,11 @@ Future<void> _pumpLandscapeMushaf(
   });
 
   final ble = BleRemoteProvider(autoConnect: false);
-  final tracker = RecitationTrackerProvider();
+  final tracker = trackerOverride ?? RecitationTrackerProvider();
   addTearDown(ble.dispose);
-  addTearDown(tracker.dispose);
+  if (trackerOverride == null) {
+    addTearDown(tracker.dispose);
+  }
 
   await tester.pumpWidget(
     MultiProvider(
@@ -126,13 +192,18 @@ Future<void> _pumpLandscapeMushaf(
       child: MaterialApp(
         home: HifzMemorizeScreen(
           quranRepository: QuranRepository(),
-          foundationRepository: _FifteenLineFakeRepository(),
+          foundationRepository:
+              repositoryOverride ?? _FifteenLineFakeRepository(),
           initialSessionType: sessionType,
           reviewGranularity: sessionType == HifzSessionType.review
               ? ReviewGranularity.byPage
               : null,
           reviewTargetParams: sessionType == HifzSessionType.review
-              ? const ReviewTargetParams(startPage: 3, endPage: 3)
+              ? ReviewTargetParams(
+                  startPage: 3,
+                  endPage: 3,
+                  reviewStyle: reviewStyle,
+                )
               : null,
           surahNumber: 2,
           startVerse: 6,
@@ -238,6 +309,216 @@ void main() {
 
       // Center reading area is 844 - 232 = 612px; 94% is ~575px.
       expect(interactiveRect.width, inInclusiveRange(540, 612));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Hifz Mushaf landscape mic auto-scroll & return button', () {
+    testWidgets(
+        'Auto-scrolls off-screen active verse into view when mic expected ayah advances',
+        (tester) async {
+      final settings = await _createSettings();
+      final tracker = _FakeListeningTracker();
+      addTearDown(tracker.dispose);
+
+      await _pumpLandscapeMushaf(
+        tester,
+        size: const Size(844, 390),
+        sessionType: HifzSessionType.review,
+        reviewStyle: ReviewStyle.light,
+        settings: settings,
+        trackerOverride: tracker,
+      );
+
+      final line11Finder = find.byType(MushafLine).at(10);
+      final beforeRect = tester.getRect(line11Finder);
+      // Page 3 covers 2:6-2:16; line 11 (2:16) starts below the 390px viewport.
+      expect(beforeRect.bottom, greaterThan(390));
+
+      // User turns mic on after entering the session.
+      tracker.listening = true;
+      // Advance expected ayah to 16 (on Page 3, line 11).
+      tracker.handleEngineEventForTest(
+        const RecitationStatusEvent(
+          status: RecitationStatus.listening,
+          currentExpectedAyah: 16,
+        ),
+      );
+      await tester.pump();
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      final afterRect = tester.getRect(line11Finder);
+      expect(afterRect.top, greaterThanOrEqualTo(0));
+      expect(afterRect.bottom, lessThanOrEqualTo(390));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'Manual drag pauses auto-follow and tapping Current button returns to active word',
+        (tester) async {
+      final settings = await _createSettings();
+      final tracker = _FakeListeningTracker();
+      addTearDown(tracker.dispose);
+
+      await _pumpLandscapeMushaf(
+        tester,
+        size: const Size(844, 390),
+        sessionType: HifzSessionType.review,
+        reviewStyle: ReviewStyle.light,
+        settings: settings,
+        trackerOverride: tracker,
+      );
+
+      // User turns mic on after entering the session.
+      tracker.listening = true;
+      // Move active verse to line 11 (ayah 16 on page 3) so it auto-scrolls down.
+      tracker.handleEngineEventForTest(
+        const RecitationStatusEvent(
+          status: RecitationStatus.listening,
+          currentExpectedAyah: 16,
+        ),
+      );
+      await tester.pump();
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      final line11Finder = find.byType(MushafLine).at(10);
+      expect(tester.getRect(line11Finder).bottom, lessThanOrEqualTo(390));
+
+      // User manually drags back toward the top of the page.
+      await tester.dragFrom(const Offset(422, 180), const Offset(0, 450));
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(tester.getRect(line11Finder).bottom, greaterThan(390));
+
+      // Word progress on another word of ayah 16 should NOT fight the manual scroll.
+      tracker.handleEngineEventForTest(
+        const RecitationWordProgressEvent(
+          surah: 2,
+          ayah: 16,
+          wordIndex1Based: 1,
+          totalWords: 2,
+          matchedIndices0: [0],
+        ),
+      );
+      await tester.pump();
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(tester.getRect(line11Finder).bottom, greaterThan(390));
+
+      // Tap the Current button in the landscape right rail to snap back.
+      final goCurrentBtn = find.byKey(const ValueKey('hifz_go_to_current_button'));
+      expect(goCurrentBtn, findsOneWidget);
+      await tester.tap(goCurrentBtn);
+      for (int i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(tester.getRect(line11Finder).top, greaterThanOrEqualTo(0));
+      expect(tester.getRect(line11Finder).bottom, lessThanOrEqualTo(390));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'Tapping Current button after swiping to another page returns to active page and line',
+        (tester) async {
+      final settings = await _createSettings();
+      final tracker = _FakeListeningTracker();
+      addTearDown(tracker.dispose);
+
+      await _pumpLandscapeMushaf(
+        tester,
+        size: const Size(844, 390),
+        sessionType: HifzSessionType.review,
+        reviewStyle: ReviewStyle.light,
+        settings: settings,
+        trackerOverride: tracker,
+      );
+
+      // User turns mic on after entering the session.
+      tracker.listening = true;
+      // Advance expected ayah to 16 (page 3, line 11).
+      tracker.handleEngineEventForTest(
+        const RecitationStatusEvent(
+          status: RecitationStatus.listening,
+          currentExpectedAyah: 16,
+        ),
+      );
+      await tester.pump();
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      // Swipe RTL PageView to another page.
+      await tester.dragFrom(const Offset(422, 200), const Offset(350, 0));
+      for (int i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      // Tap Current button to snap back to page 3 line 11.
+      final goCurrentBtn = find.byKey(const ValueKey('hifz_go_to_current_button'));
+      expect(goCurrentBtn, findsOneWidget);
+      await tester.tap(goCurrentBtn);
+      for (int i = 0; i < 15; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      final line11Finder = find.byType(MushafLine).at(10);
+      expect(tester.getRect(line11Finder).top, greaterThanOrEqualTo(0));
+      expect(tester.getRect(line11Finder).bottom, lessThanOrEqualTo(390));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'Auto-scrolls within a multi-line verse as words progress onto off-screen lines',
+        (tester) async {
+      final settings = await _createSettings();
+      final tracker = _FakeListeningTracker();
+      addTearDown(tracker.dispose);
+
+      await _pumpLandscapeMushaf(
+        tester,
+        size: const Size(844, 390),
+        sessionType: HifzSessionType.review,
+        reviewStyle: ReviewStyle.light,
+        settings: settings,
+        trackerOverride: tracker,
+        repositoryOverride: _MultiLineVerseFakeRepository(),
+      );
+
+      final line12Finder = find.byType(MushafLine).at(11);
+      expect(tester.getRect(line12Finder).bottom, greaterThan(390));
+
+      tracker.listening = true;
+      // Same ayah 2:6, matching through word index 21 (0-based 21 -> next word 23 is on line 12).
+      tracker.handleEngineEventForTest(
+        const RecitationStatusEvent(
+          status: RecitationStatus.listening,
+          currentExpectedAyah: 6,
+        ),
+      );
+      tracker.handleEngineEventForTest(
+        const RecitationWordProgressEvent(
+          surah: 2,
+          ayah: 6,
+          wordIndex1Based: 22,
+          totalWords: 30,
+          matchedIndices0: [21],
+        ),
+      );
+      await tester.pump();
+      for (int i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      final afterRect = tester.getRect(line12Finder);
+      expect(afterRect.top, greaterThanOrEqualTo(0));
+      expect(afterRect.bottom, lessThanOrEqualTo(390));
       expect(tester.takeException(), isNull);
     });
   });

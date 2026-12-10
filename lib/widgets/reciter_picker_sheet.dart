@@ -49,6 +49,7 @@ class _ReciterPickerSheetState extends State<ReciterPickerSheet> {
   AudioPlayer? _previewPlayer;
   int? _previewingReciterId;
   int? _loadingPreviewReciterId;
+  ReciterCategory? _selectedCategory;
   bool _pausedMainAudioForPreview = false;
   int _previewRequestToken = 0;
   StreamSubscription<PlayerState>? _previewStateSub;
@@ -273,192 +274,301 @@ class _ReciterPickerSheetState extends State<ReciterPickerSheet> {
     );
   }
 
+  Widget _buildFilterChip({
+    required Key chipKey,
+    required String label,
+    required bool isActive,
+    required AppThemeColors colors,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: isActive ? colors.primary : colors.surfaceMuted,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        key: chipKey,
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: isActive ? colors.primary : colors.borderSoft,
+              width: 1,
+            ),
+          ),
+          child: Text(
+            label,
+            style: GoogleFonts.notoSansThai(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: isActive ? colors.textInverse : colors.foreground,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final colors = settings.getAppColors();
     final isThai = settings.isThai;
+    final murattalCount = kSupportedReciters
+        .where((r) => r.category == ReciterCategory.murattal)
+        .length;
+    final learningCount = kSupportedReciters
+        .where((r) => r.category == ReciterCategory.learning)
+        .length;
+    final filteredReciters = _selectedCategory == null
+        ? kSupportedReciters
+        : kSupportedReciters
+            .where((r) => r.category == _selectedCategory)
+            .toList();
 
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.85,
         ),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    color: colors.borderSoft,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: Text(
-                      isThai ? 'เสียงผู้อ่านอัลกุรอาน' : 'Quran Reciter',
-                      style: GoogleFonts.notoSansThai(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: colors.textStrong,
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: colors.borderSoft,
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
                   ),
-                  IconButton(
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 20,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          isThai ? 'เสียงผู้อ่านอัลกุรอาน' : 'Quran Reciter',
+                          style: GoogleFonts.notoSansThai(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: colors.textStrong,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 20,
+                          color: colors.textMuted,
+                        ),
+                        onPressed: () => Navigator.pop(context),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isThai
+                        ? 'กดปุ่มลองฟัง (อัลฟาติหะฮฺ 1:2) เพื่อฟังเสียงก่อนเลือก'
+                        : 'Tap Preview (Al-Fatihah 1:2) to sample before selecting',
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 12,
                       color: colors.textMuted,
                     ),
-                    onPressed: () => Navigator.pop(context),
-                    visualDensity: VisualDensity.compact,
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _buildFilterChip(
+                        chipKey: const ValueKey('reciter_filter_all'),
+                        label: isThai
+                            ? 'ทั้งหมด (${kSupportedReciters.length})'
+                            : 'All (${kSupportedReciters.length})',
+                        isActive: _selectedCategory == null,
+                        colors: colors,
+                        onTap: () => setState(() => _selectedCategory = null),
+                      ),
+                      _buildFilterChip(
+                        chipKey: const ValueKey('reciter_filter_murattal'),
+                        label: isThai
+                            ? 'มุร็อตตัล ($murattalCount)'
+                            : 'Murattal ($murattalCount)',
+                        isActive:
+                            _selectedCategory == ReciterCategory.murattal,
+                        colors: colors,
+                        onTap: () => setState(
+                          () => _selectedCategory = ReciterCategory.murattal,
+                        ),
+                      ),
+                      _buildFilterChip(
+                        chipKey: const ValueKey('reciter_filter_learning'),
+                        label: isThai
+                            ? 'ฝึกอ่าน · ท่องจำ ($learningCount)'
+                            : 'Tajweed & Hifz ($learningCount)',
+                        isActive:
+                            _selectedCategory == ReciterCategory.learning,
+                        colors: colors,
+                        onTap: () => setState(
+                          () => _selectedCategory = ReciterCategory.learning,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              const SizedBox(height: 2),
-              Text(
-                isThai
-                    ? 'กดปุ่มลองฟัง (อัลฟาติหะฮฺ 1:2) เพื่อฟังเสียงก่อนเลือก'
-                    : 'Tap Preview (Al-Fatihah 1:2) to sample before selecting',
-                style: GoogleFonts.notoSansThai(
-                  fontSize: 12,
-                  color: colors.textMuted,
-                ),
-              ),
-              const SizedBox(height: 12),
-              ...kSupportedReciters.map((reciter) {
-                final isSelected = settings.reciterId == reciter.id;
-                final isLoadingPreview =
-                    _loadingPreviewReciterId == reciter.id;
-                final isPlayingPreview = _previewingReciterId == reciter.id;
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 2, 18, 22),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: filteredReciters.map((reciter) {
+                    final isSelected = settings.reciterId == reciter.id;
+                    final isLoadingPreview =
+                        _loadingPreviewReciterId == reciter.id;
+                    final isPlayingPreview = _previewingReciterId == reciter.id;
 
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: isSelected
-                          ? colors.primaryLight.withValues(alpha: 0.45)
-                          : colors.surface,
-                      borderRadius: BorderRadius.circular(AppTheme.radius),
-                      border: Border.all(
-                        color: isSelected
-                            ? colors.primaryLightBorder
-                            : colors.borderSoft,
-                        width: 1,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: InkWell(
-                            borderRadius: const BorderRadius.horizontal(
-                              left: Radius.circular(AppTheme.radius),
-                            ),
-                            onTap: () => _selectReciter(reciter),
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 40,
-                                    height: 40,
-                                    decoration: BoxDecoration(
-                                      color: isSelected
-                                          ? colors.primaryLight
-                                          : colors.surfaceMuted,
-                                      borderRadius: BorderRadius.circular(
-                                        AppTheme.radiusSm,
-                                      ),
-                                    ),
-                                    child: Icon(
-                                      Icons.graphic_eq_rounded,
-                                      size: 20,
-                                      color: isSelected
-                                          ? colors.primary
-                                          : colors.textMuted,
-                                    ),
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? colors.primaryLight.withValues(alpha: 0.45)
+                              : colors.surface,
+                          borderRadius: BorderRadius.circular(AppTheme.radius),
+                          border: Border.all(
+                            color: isSelected
+                                ? colors.primaryLightBorder
+                                : colors.borderSoft,
+                            width: 1,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: InkWell(
+                                borderRadius: const BorderRadius.horizontal(
+                                  left: Radius.circular(AppTheme.radius),
+                                ),
+                                onTap: () => _selectReciter(reciter),
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    10,
+                                    8,
+                                    10,
                                   ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          reciter.displayName(
-                                            settings.languageCode,
-                                          ),
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: GoogleFonts.notoSansThai(
-                                            fontSize: 14,
-                                            fontWeight: isSelected
-                                                ? FontWeight.w700
-                                                : FontWeight.w600,
-                                            color: isSelected
-                                                ? colors.primary
-                                                : colors.textStrong,
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 40,
+                                        height: 40,
+                                        decoration: BoxDecoration(
+                                          color: isSelected
+                                              ? colors.primaryLight
+                                              : colors.surfaceMuted,
+                                          borderRadius: BorderRadius.circular(
+                                            AppTheme.radiusSm,
                                           ),
                                         ),
-                                        const SizedBox(height: 2),
-                                        Row(
+                                        child: Icon(
+                                          Icons.graphic_eq_rounded,
+                                          size: 20,
+                                          color: isSelected
+                                              ? colors.primary
+                                              : colors.textMuted,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
                                           children: [
-                                            Flexible(
-                                              child: Text(
-                                                reciter.style,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: GoogleFonts.notoSansThai(
-                                                  fontSize: 12,
-                                                  color: colors.textMuted,
-                                                ),
+                                            Text(
+                                              reciter.displayName(
+                                                settings.languageCode,
+                                              ),
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: GoogleFonts.notoSansThai(
+                                                fontSize: 14,
+                                                fontWeight: isSelected
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w600,
+                                                color: isSelected
+                                                    ? colors.primary
+                                                    : colors.textStrong,
                                               ),
                                             ),
-                                            if (isSelected) ...[
-                                              const SizedBox(width: 6),
-                                              Icon(
-                                                Icons.check_circle_rounded,
-                                                size: 15,
-                                                color: colors.primary,
-                                              ),
-                                            ],
+                                            const SizedBox(height: 2),
+                                            Row(
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    reciter.style,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style:
+                                                        GoogleFonts.notoSansThai(
+                                                          fontSize: 12,
+                                                          color:
+                                                              colors.textMuted,
+                                                        ),
+                                                  ),
+                                                ),
+                                                if (isSelected) ...[
+                                                  const SizedBox(width: 6),
+                                                  Icon(
+                                                    Icons.check_circle_rounded,
+                                                    size: 15,
+                                                    color: colors.primary,
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
                                           ],
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
-                                ],
+                                ),
                               ),
                             ),
-                          ),
+                            Padding(
+                              padding: const EdgeInsets.only(right: 10),
+                              child: _buildPreviewButton(
+                                reciter: reciter,
+                                colors: colors,
+                                isThai: isThai,
+                                isLoading: isLoadingPreview,
+                                isPlaying: isPlayingPreview,
+                              ),
+                            ),
+                          ],
                         ),
-                        Padding(
-                          padding: const EdgeInsets.only(right: 10),
-                          child: _buildPreviewButton(
-                            reciter: reciter,
-                            colors: colors,
-                            isThai: isThai,
-                            isLoading: isLoadingPreview,
-                            isPlaying: isPlayingPreview,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }),
-            ],
-          ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

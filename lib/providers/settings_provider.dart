@@ -23,12 +23,18 @@ enum AppThemeModePreference {
   dark,
 }
 
+enum ReciterCategory {
+  murattal,
+  learning,
+}
+
 class ReciterOption {
   final int id;
   final String name;
   final String nameTh;
   final String style;
   final String everyAyahFolder;
+  final ReciterCategory category;
 
   static const String previewVerseKey = '1:2';
 
@@ -38,6 +44,7 @@ class ReciterOption {
     required this.nameTh,
     required this.style,
     required this.everyAyahFolder,
+    required this.category,
   });
 
   String get previewAudioUrl =>
@@ -53,6 +60,23 @@ const List<ReciterOption> kSupportedReciters = [
     nameTh: 'มิชารี รอชิด อัลอะฟาซี',
     style: 'Murattal (128 kbps)',
     everyAyahFolder: 'Alafasy_128kbps',
+    category: ReciterCategory.murattal,
+  ),
+  ReciterOption(
+    id: 159,
+    name: 'Maher al-Muaiqly',
+    nameTh: 'มาฮิร อัล-มุอัยกิลี',
+    style: 'Murattal (128 kbps)',
+    everyAyahFolder: 'MaherAlMuaiqly128kbps',
+    category: ReciterCategory.murattal,
+  ),
+  ReciterOption(
+    id: 174,
+    name: 'Yasser ad-Dussary',
+    nameTh: 'ยาซิร อัด-ดุซะรี',
+    style: 'Murattal (128 kbps)',
+    everyAyahFolder: 'Yasser_Ad-Dussary_128kbps',
+    category: ReciterCategory.murattal,
   ),
   ReciterOption(
     id: 13,
@@ -60,6 +84,7 @@ const List<ReciterOption> kSupportedReciters = [
     nameTh: 'สะอัด อัลฆอมิดี',
     style: 'Murattal',
     everyAyahFolder: 'Ghamadi_40kbps',
+    category: ReciterCategory.murattal,
   ),
   ReciterOption(
     id: 3,
@@ -67,6 +92,23 @@ const List<ReciterOption> kSupportedReciters = [
     nameTh: 'อับดุรเราะฮ์มาน อัส-สุดัยส์',
     style: 'Murattal (192 kbps)',
     everyAyahFolder: 'Abdurrahmaan_As-Sudais_192kbps',
+    category: ReciterCategory.murattal,
+  ),
+  ReciterOption(
+    id: 10,
+    name: "Sa'ud ash-Shuraym",
+    nameTh: 'สะอูด อัช-ชุร็อยม์',
+    style: 'Murattal (128 kbps)',
+    everyAyahFolder: 'Saood_ash-Shuraym_128kbps',
+    category: ReciterCategory.murattal,
+  ),
+  ReciterOption(
+    id: 9,
+    name: 'Mohamed Siddiq al-Minshawi (Murattal)',
+    nameTh: 'มุฮัมมัด ศิดดีก อัล-มินชาวี (มุร็อตตัล)',
+    style: 'Murattal (128 kbps)',
+    everyAyahFolder: 'Minshawy_Murattal_128kbps',
+    category: ReciterCategory.murattal,
   ),
   ReciterOption(
     id: 2,
@@ -74,20 +116,7 @@ const List<ReciterOption> kSupportedReciters = [
     nameTh: 'อับดุลบาซิต อับดุศศอมัด (มุร็อตตัล)',
     style: 'Murattal (192 kbps)',
     everyAyahFolder: 'Abdul_Basit_Murattal_192kbps',
-  ),
-  ReciterOption(
-    id: 1,
-    name: 'AbdulBaset AbdulSamad (Mujawwad)',
-    nameTh: 'อับดุลบาซิต อับดุศศอมัด (มุญั๊ววัด)',
-    style: 'Mujawwad (128 kbps)',
-    everyAyahFolder: 'Abdul_Basit_Mujawwad_128kbps',
-  ),
-  ReciterOption(
-    id: 6,
-    name: 'Mahmoud Khalil Al-Husary',
-    nameTh: 'มะฮ์มูด เคาะลีล อัลฮุศอรี',
-    style: 'Murattal (128 kbps)',
-    everyAyahFolder: 'Husary_128kbps',
+    category: ReciterCategory.murattal,
   ),
   ReciterOption(
     id: 4,
@@ -95,13 +124,47 @@ const List<ReciterOption> kSupportedReciters = [
     nameTh: 'อบูบักร อัช-ชาตรี',
     style: 'Murattal (128 kbps)',
     everyAyahFolder: 'Abu_Bakr_Ash-Shaatree_128kbps',
+    category: ReciterCategory.murattal,
+  ),
+  ReciterOption(
+    id: 6,
+    name: 'Mahmoud Khalil Al-Husary',
+    nameTh: 'มะฮ์มูด เคาะลีล อัลฮุศอรี',
+    style: 'Murattal · Tajweed',
+    everyAyahFolder: 'Husary_128kbps',
+    category: ReciterCategory.learning,
+  ),
+  ReciterOption(
+    id: 201,
+    name: 'Dr. Ayman Rushdi Sowaid',
+    nameTh: 'ดร.อัยมัน รุชดี สุวัยดฺ',
+    style: 'Tajweed (64 kbps)',
+    everyAyahFolder: 'Ayman_Sowaid_64kbps',
+    category: ReciterCategory.learning,
   ),
   ReciterOption(
     id: 161,
     name: 'Khalifah Al Tunaiji',
     nameTh: 'เคาะลีฟะฮ์ อัต-ตุนัยญี',
-    style: 'Murattal (64 kbps)',
+    style: 'Murattal · Hifz',
     everyAyahFolder: 'khalefa_al_tunaiji_64kbps',
+    category: ReciterCategory.learning,
+  ),
+  ReciterOption(
+    id: 12,
+    name: 'Mahmoud Khalil Al-Husary (Muallim)',
+    nameTh: 'มะฮ์มูด เคาะลีล อัลฮุศอรี (มุอัลลิม)',
+    style: 'Muallim (128 kbps)',
+    everyAyahFolder: 'Husary_Muallim_128kbps',
+    category: ReciterCategory.learning,
+  ),
+  ReciterOption(
+    id: 168,
+    name: 'Mohamed Siddiq al-Minshawi (with Kids)',
+    nameTh: 'มุฮัมมัด ศิดดีก อัล-มินชาวี (อ่านนำเด็ก)',
+    style: 'Muallim · Kids',
+    everyAyahFolder: 'Minshawy_Teacher_128kbps',
+    category: ReciterCategory.learning,
   ),
 ];
 

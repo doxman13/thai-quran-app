@@ -1,0 +1,36 @@
+Thai Quran App — Release Notes (v1.0.6+27)
+==========================================
+
+==========================================
+1. App Store / Supabase (Full)
+==========================================
+
+[TH]
+• ปรับปรุงตัวเลือกนักอ่าน (กอรีอ์) 14 ท่าน พร้อมตัวกรองหมวดหมู่ (มุร็อตตัล / เพื่อการเรียนรู้และท่องจำ) รวมถึง ดร.อัยมัน รุชดี สุวัยดฺ และปุ่มลองฟังก่อนเลือก
+• ปรับปรุงการเล่นเสียงอัลกุรอานแบบรายอายะฮฺให้แม่นยำยิ่งขึ้น เล่นเสียงบิสมิลลาฮฺก่อนอายะฮฺแรกอัตโนมัติ และเลื่อนแถบเครื่องเล่นขึ้นด้านบนเมื่ออ่านอายะฮฺช่วงท้ายหน้ามุศหัฟ
+• ขยายขนาดและความกว้างหน้ามุศหัฟในโหมดท่องจำ (Hifz) บนแท็บเล็ตแนวนอน พร้อมแถบควบคุมด้านข้าง และสีแยกอายะฮฺที่ยังไม่ถึงให้ชัดเจนยิ่งขึ้น
+• แก้ไขการข้ามหน้าและการรีเซ็ตสถานะเมื่อทบทวนหลายซูเราะฮฺต่อเนื่อง รวมถึงตำแหน่งกลับมาอ่านหน้ามุศหัฟ
+• อัปเดตฐานข้อมูลออฟไลน์ (v51): ตรวจสอบคำแปลภาษาไทย V3 เชิงอรรถ ตัฟซีร อัล-มุคตะศ็อร ความหมายรายคำ และธีมอายะฮฺให้ถูกต้องและสะกดเป็นมาตรฐานเดียวกันทั้งเล่ม
+
+[EN]
+• Curated 14 reciters with category filters (Murattal / Learning & Hifz), adding Dr. Ayman Rushdi Sowaid and in-sheet audio preview
+• Improved per-verse audio playback accuracy across all 114 Surahs, automatic Bismillah playback before verse 1, and smart top-docking player on bottom Mushaf lines
+• Expanded Mushaf scale and width in tablet landscape Hifz mode with landscape side rails and clearer highlight distinction for upcoming verses
+• Fixed multi-Surah Hifz review page jumps, reveal-state resets, and Mushaf resume position
+• Updated offline database (v51) with audited Thai V3 translation, footnotes, Al-Mukhtasar tafsir, word-by-word glosses, and standardized Islamic terminology
+
+==========================================
+2. Google Play Console (<= 500 chars each)
+==========================================
+
+[TH - Google Play]
+• อัปเดตนักอ่าน 14 ท่าน พร้อมตัวกรองหมวดหมู่และปุ่มลองฟัง (เพิ่ม ดร.อัยมัน สุวัยดฺ)
+• ปรับปรุงเสียงรายอายะฮฺให้แม่นยำ เล่นบิสมิลลาฮฺอัตโนมัติ และย้ายแถบเล่นเสียงเมื่อถึงท้ายหน้ามุศหัฟ
+• ขยายหน้ามุศหัฟในโหมดท่องจำ (Hifz) บนแท็บเล็ตแนวนอน พร้อมแก้ไขการข้ามหน้าหลายซูเราะฮฺ
+• อัปเดตฐานข้อมูลออฟไลน์ v51: ตรวจทานคำแปล V3 เชิงอรรถ ตัฟซีร ความหมายรายคำ และมาตรฐานคำศัพท์อิสลาม
+
+[EN - Google Play]
+• Curated 14 reciters with category filters & preview (added Dr. Ayman Sowaid)
+• Improved per-verse audio accuracy, auto Bismillah playback & top-docking player on bottom Mushaf lines
+• Expanded tablet landscape Mushaf view in Hifz mode & fixed multi-Surah review jumps
+• Updated offline DB (v51) with audited Thai V3 translation, tafsir, footnotes, WBW glosses & standardized terminology

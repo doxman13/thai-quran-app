@@ -39,8 +39,11 @@ void main() {
         expect(thProvider.reciterId, 7);
         expect(thProvider.reciterDisplayName, 'มิชารี รอชิด อัลอะฟาซี');
 
-        await thProvider.setReciterId(1);
-        expect(thProvider.reciterDisplayName, 'อับดุลบาซิต อับดุศศอมัด (มุญั๊ววัด)');
+        await thProvider.setReciterId(201);
+        expect(thProvider.reciterDisplayName, 'ดร.อัยมัน รุชดี สุวัยดฺ');
+
+        await thProvider.setReciterId(159);
+        expect(thProvider.reciterDisplayName, 'มาฮิร อัล-มุอัยกิลี');
 
         await thProvider.setReciterId(2);
         expect(thProvider.reciterDisplayName, 'อับดุลบาซิต อับดุศศอมัด (มุร็อตตัล)');
@@ -80,6 +83,38 @@ void main() {
         final reloaded = await _createAndLoadSettings();
         addTearDown(reloaded.dispose);
         expect(reloaded.reciterId, 4);
+      },
+    );
+
+    test(
+      'kSupportedReciters contains 14 unique reciters (9 murattal, 5 learning) with Alafasy first',
+      () {
+        expect(kSupportedReciters.length, 14);
+        expect(kSupportedReciters.first.id, 7);
+        expect(kSupportedReciters.map((r) => r.id).toSet().length, 14);
+        expect(
+          kSupportedReciters.map((r) => r.everyAyahFolder).toSet().length,
+          14,
+        );
+        expect(
+          kSupportedReciters
+              .where((r) => r.category == ReciterCategory.murattal)
+              .length,
+          9,
+        );
+        expect(
+          kSupportedReciters
+              .where((r) => r.category == ReciterCategory.learning)
+              .length,
+          5,
+        );
+        for (final removedId in [1, 5, 19, 158]) {
+          expect(
+            kSupportedReciters.any((r) => r.id == removedId),
+            isFalse,
+          );
+        }
+        expect(kSupportedReciters.any((r) => r.id == 201), isTrue);
       },
     );
 
@@ -289,6 +324,24 @@ void main() {
         expect(fakePlayer.stopCalls, greaterThanOrEqualTo(1));
         expect(find.text('ลองฟัง'), findsNWidgets(kSupportedReciters.length));
         expect(settings.reciterId, 7);
+
+        // Category filter pills filter down to learning (5) without overflow on 360x640
+        expect(find.byKey(const ValueKey('reciter_filter_all')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('reciter_filter_murattal')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('reciter_filter_learning')),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('reciter_filter_learning')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('ลองฟัง'), findsNWidgets(5));
+        expect(find.text('ดร.อัยมัน รุชดี สุวัยดฺ'), findsOneWidget);
+        expect(find.text('มิชารี รอชิด อัลอะฟาซี'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );

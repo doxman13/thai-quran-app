@@ -132,6 +132,23 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
   final ScrollController _listScrollController = ScrollController();
   final Map<String, GlobalKey> _verseItemKeys = {};
 
+  // Landscape Mushaf auto-scroll & "Go to current word" state
+  final Map<String, ScrollController> _mushafLandscapeScrollControllers = {};
+  final Map<String, GlobalKey> _mushafLineKeys = {};
+  final Map<int, List<List<MushafWord>>> _mushafPageLinesByPage = {};
+  bool _mushafAutoFollowPaused = false;
+  bool _isProgrammaticMushafScroll = false;
+  bool _isProgrammaticPageChange = false;
+  String? _lastAutoFollowedTargetSignature;
+  ({
+    int page,
+    int surah,
+    int ayah,
+    int? wordPos,
+    bool forceCenter,
+    bool animate,
+  })? _pendingMushafLineScroll;
+
   // Audio recitation tracking for page/list synchronization
   MushafAudioProvider? _audioProvider;
   RecitationTrackerProvider? _trackerProvider;
@@ -240,6 +257,82 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     return _verseItemKeys.putIfAbsent('$surah:$verse', GlobalKey.new);
   }
 
+  ScrollController _scrollControllerForMushafPage({
+    required bool isReview,
+    required int pageNumber,
+  }) {
+    final key = '${isReview ? 'r' : 'nv'}_$pageNumber';
+    return _mushafLandscapeScrollControllers.putIfAbsent(
+      key,
+      ScrollController.new,
+    );
+  }
+
+  GlobalKey _keyForMushafLine({
+    required bool isReview,
+    required int pageNumber,
+    required int lineIndex,
+  }) {
+    final key = '${isReview ? 'r' : 'nv'}_${pageNumber}_$lineIndex';
+    return _mushafLineKeys.putIfAbsent(key, GlobalKey.new);
+  }
+
+  int? _resolveTargetLineIndex(
+    int pageNumber,
+    int surah,
+    int ayah, {
+    int? wordPosition1Based,
+  }) {
+    final lines = _mushafPageLinesByPage[pageNumber];
+    if (lines == null || lines.isEmpty) return null;
+    final verseKey = '$surah:$ayah';
+    int? firstLineIdx;
+    int? lastLineIdxForVerse;
+    for (int i = 0; i < lines.length; i++) {
+      for (final w in lines[i]) {
+        if (w.verseKey != verseKey) continue;
+        firstLineIdx ??= i;
+        lastLineIdxForVerse = i;
+        if (wordPosition1Based != null && w.position == wordPosition1Based) {
+          return i;
+        }
+      }
+    }
+    if (wordPosition1Based != null &&
+        firstLineIdx != null &&
+        lastLineIdxForVerse != null) {
+      return wordPosition1Based > 1 ? lastLineIdxForVerse : firstLineIdx;
+    }
+    return firstLineIdx;
+  }
+
+  int _resolveTargetMushafPage(int surah, int ayah, {int? wordPos}) {
+    final basePage = getMedinaMushafPageNumber(surah, ayah);
+    if (wordPos == null || basePage >= 604) return basePage;
+    final baseLines = _mushafPageLinesByPage[basePage];
+    if (baseLines == null) return basePage;
+    final verseKey = '$surah:$ayah';
+    for (final line in baseLines) {
+      for (final w in line) {
+        if (w.verseKey == verseKey && w.position == wordPos) {
+          return basePage;
+        }
+      }
+    }
+    final nextPage = basePage + 1;
+    final nextLines = _mushafPageLinesByPage[nextPage];
+    if (nextLines != null) {
+      for (final line in nextLines) {
+        for (final w in line) {
+          if (w.verseKey == verseKey && w.position == wordPos) {
+            return nextPage;
+          }
+        }
+      }
+    }
+    return basePage;
+  }
+
   Future<void> _animateToMushafPage(int targetPage, {bool animate = true}) async {
     final clampedPage = targetPage.clamp(1, 604);
     final pageIndex = (clampedPage - 1).clamp(0, 603);
@@ -255,6 +348,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
 
     if (!mounted) return;
 
+    _isProgrammaticPageChange = true;
     try {
       if (controller.hasClients) {
         if (animate) {
@@ -269,7 +363,190 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       }
     } catch (e) {
       debugPrint('Error navigating to page $clampedPage: $e');
+    } finally {
+      _isProgrammaticPageChange = false;
     }
+  }
+
+  void _scrollActiveMushafLineIntoView(
+    int surah,
+    int ayah, {
+    int? wordPos,
+    bool forceCenter = false,
+    bool animate = true,
+  }) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_isMushafView) return;
+      final isReview = _hifzProvider.sessionType == HifzSessionType.review;
+      final targetPage =
+          _resolveTargetMushafPage(surah, ayah, wordPos: wordPos);
+      if (_currentPage != targetPage) {
+        _pendingMushafLineScroll = (
+          page: targetPage,
+          surah: surah,
+          ayah: ayah,
+          wordPos: wordPos,
+          forceCenter: forceCenter,
+          animate: animate,
+        );
+        return;
+      }
+
+      final lineIdx = _resolveTargetLineIndex(
+        targetPage,
+        surah,
+        ayah,
+        wordPosition1Based: wordPos,
+      );
+      if (lineIdx == null) {
+        _pendingMushafLineScroll = (
+          page: targetPage,
+          surah: surah,
+          ayah: ayah,
+          wordPos: wordPos,
+          forceCenter: forceCenter,
+          animate: animate,
+        );
+        return;
+      }
+
+      final lineKey = _mushafLineKeys[
+          '${isReview ? 'r' : 'nv'}_${targetPage}_$lineIdx'];
+      final lineContext = lineKey?.currentContext;
+      final scrollCtrl = _mushafLandscapeScrollControllers[
+          '${isReview ? 'r' : 'nv'}_$targetPage'];
+      if (lineContext == null ||
+          scrollCtrl == null ||
+          !scrollCtrl.hasClients ||
+          !scrollCtrl.position.hasViewportDimension) {
+        return;
+      }
+
+      final lineBox = lineContext.findRenderObject() as RenderBox?;
+      final scrollBox =
+          scrollCtrl.position.context.storageContext.findRenderObject()
+              as RenderBox?;
+      if (lineBox == null ||
+          scrollBox == null ||
+          !lineBox.hasSize ||
+          !scrollBox.hasSize) {
+        return;
+      }
+
+      final topLeft = lineBox.localToGlobal(Offset.zero, ancestor: scrollBox);
+      final lineTop = topLeft.dy;
+      final lineBottom = lineTop + lineBox.size.height;
+      final viewportHeight = scrollBox.size.height;
+      if (viewportHeight <= 0) return;
+
+      final isComfortablyVisible = lineTop >= viewportHeight * 0.08 &&
+          lineBottom <= viewportHeight * 0.72;
+      if (!forceCenter && isComfortablyVisible) {
+        return;
+      }
+
+      final desiredTop = viewportHeight * 0.22;
+      final targetOffset = (scrollCtrl.offset + (lineTop - desiredTop))
+          .clamp(0.0, scrollCtrl.position.maxScrollExtent);
+      if ((targetOffset - scrollCtrl.offset).abs() < 4.0) return;
+
+      _isProgrammaticMushafScroll = true;
+      if (animate) {
+        scrollCtrl
+            .animateTo(
+              targetOffset,
+              duration: const Duration(milliseconds: 320),
+              curve: Curves.easeInOutCubic,
+            )
+            .whenComplete(() {
+          _isProgrammaticMushafScroll = false;
+        });
+      } else {
+        scrollCtrl.jumpTo(targetOffset);
+        _isProgrammaticMushafScroll = false;
+      }
+    });
+  }
+
+  Future<void> _followMushafTarget(
+    int surah,
+    int ayah, {
+    int? wordPos,
+    bool forceCenter = false,
+    bool animate = true,
+  }) async {
+    final targetPage =
+        _resolveTargetMushafPage(surah, ayah, wordPos: wordPos);
+    if (_currentPage != targetPage) {
+      _pendingMushafLineScroll = (
+        page: targetPage,
+        surah: surah,
+        ayah: ayah,
+        wordPos: wordPos,
+        forceCenter: forceCenter,
+        animate: animate,
+      );
+      await _animateToMushafPage(targetPage, animate: animate);
+      if (!mounted) return;
+    }
+    _scrollActiveMushafLineIntoView(
+      surah,
+      ayah,
+      wordPos: wordPos,
+      forceCenter: forceCenter,
+      animate: animate,
+    );
+  }
+
+  void _registerMushafPageLines({
+    required int pageNumber,
+    required List<List<MushafWord>> lines,
+  }) {
+    _mushafPageLinesByPage[pageNumber] = lines;
+    final pending = _pendingMushafLineScroll;
+    if (pending != null && pending.page == pageNumber) {
+      _pendingMushafLineScroll = null;
+      _scrollActiveMushafLineIntoView(
+        pending.surah,
+        pending.ayah,
+        wordPos: pending.wordPos,
+        forceCenter: pending.forceCenter,
+        animate: pending.animate,
+      );
+    }
+  }
+
+  Widget _wrapLandscapeMushafScrollView({
+    required bool isReview,
+    required int pageNumber,
+    required Widget child,
+  }) {
+    final controller = _scrollControllerForMushafPage(
+      isReview: isReview,
+      pageNumber: pageNumber,
+    );
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (!_isProgrammaticMushafScroll &&
+            notification is ScrollUpdateNotification &&
+            notification.dragDetails != null &&
+            (notification.scrollDelta?.abs() ?? 0) > 1.0) {
+          final tracker = _trackerProvider;
+          if (tracker != null &&
+              tracker.isListening &&
+              !_mushafAutoFollowPaused) {
+            setState(() {
+              _mushafAutoFollowPaused = true;
+            });
+          }
+        }
+        return false;
+      },
+      child: SingleChildScrollView(
+        controller: controller,
+        child: child,
+      ),
+    );
   }
 
   void _scrollToVerse(int surah, int verse, {bool animate = true}) {
@@ -319,7 +596,10 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
 
     final tracker = Provider.of<RecitationTrackerProvider>(context, listen: false);
     if (tracker.isListening) {
-      return (surahNumber, tracker.currentExpectedAyah);
+      final activeSurah = tracker.activeTrackingSurah ??
+          _resolveActiveTrackingBounds(_hifzProvider)?.surahNumber ??
+          surahNumber;
+      return (activeSurah, tracker.currentExpectedAyah);
     }
 
     final audio = Provider.of<MushafAudioProvider>(context, listen: false);
@@ -368,19 +648,137 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     return (surahNumber, 1);
   }
 
+  ({int surah, int ayah, int? wordPos, int page}) _getCurrentTargetPosition(
+    HifzSessionProvider provider,
+    RecitationTrackerProvider tracker,
+  ) {
+    final bounds = _resolveActiveTrackingBounds(provider);
+    if (tracker.isListening) {
+      final s = tracker.activeTrackingSurah ??
+          bounds?.surahNumber ??
+          provider.currentSurahNumber;
+      final a = tracker.currentExpectedAyah;
+      final wordPos = tracker.getActiveWordPosition1Based(s, a);
+      return (
+        surah: s,
+        ayah: a,
+        wordPos: wordPos,
+        page: _resolveTargetMushafPage(s, a, wordPos: wordPos),
+      );
+    }
+    if (tracker.hasAnyWordHighlights && bounds != null) {
+      final next = _nextUnrevealedVerse(provider) ?? bounds.startAyah;
+      final s = bounds.surahNumber;
+      final wordPos = tracker.getActiveWordPosition1Based(s, next);
+      return (
+        surah: s,
+        ayah: next,
+        wordPos: wordPos,
+        page: _resolveTargetMushafPage(s, next, wordPos: wordPos),
+      );
+    }
+    final (s, a) = _getLatestReadingVerse();
+    return (
+      surah: s,
+      ayah: a,
+      wordPos: null,
+      page: getMedinaMushafPageNumber(s, a),
+    );
+  }
+
+  Future<void> _jumpToCurrentWord() async {
+    final tracker =
+        _trackerProvider ?? Provider.of<RecitationTrackerProvider>(context, listen: false);
+    final target = _getCurrentTargetPosition(_hifzProvider, tracker);
+    setState(() {
+      _mushafAutoFollowPaused = false;
+      _lastAutoFollowedTargetSignature = null;
+    });
+    HapticFeedback.selectionClick();
+    if (_isMushafView) {
+      await _followMushafTarget(
+        target.surah,
+        target.ayah,
+        wordPos: target.wordPos,
+        forceCenter: true,
+        animate: true,
+      );
+    } else {
+      _scrollToVerse(target.surah, target.ayah, animate: true);
+    }
+  }
+
+  void _onTrackerStateChanged() {
+    if (!mounted) return;
+    final tracker = _trackerProvider;
+    if (tracker == null || !tracker.isListening) {
+      _lastAutoFollowedTargetSignature = null;
+      return;
+    }
+
+    final target = _getCurrentTargetPosition(_hifzProvider, tracker);
+    if (_isMushafView) {
+      final lineIdx = _resolveTargetLineIndex(
+        target.page,
+        target.surah,
+        target.ayah,
+        wordPosition1Based: target.wordPos,
+      );
+      final sig =
+          '${target.surah}:${target.ayah}:${lineIdx ?? 'p${target.page}'}';
+      if (sig == _lastAutoFollowedTargetSignature) return;
+      _lastAutoFollowedTargetSignature = sig;
+      if (_mushafAutoFollowPaused) return;
+      unawaited(
+        _followMushafTarget(
+          target.surah,
+          target.ayah,
+          wordPos: target.wordPos,
+        ),
+      );
+    } else {
+      final sig = '${target.surah}:${target.ayah}';
+      if (sig == _lastAutoFollowedTargetSignature) return;
+      _lastAutoFollowedTargetSignature = sig;
+      if (_mushafAutoFollowPaused) return;
+      _scrollToVerse(target.surah, target.ayah, animate: true);
+    }
+  }
+
   void _toggleMushafListView() {
     final switchingToListView = _isMushafView;
     setState(() {
       _isMushafView = !_isMushafView;
+      _mushafAutoFollowPaused = false;
     });
     if (switchingToListView) {
       final (surah, verse) = _getLatestReadingVerse();
       _scrollToVerse(surah, verse, animate: true);
     } else {
-      final (surah, verse) = _getLatestReadingVerse();
-      final targetPage = getMedinaMushafPageNumber(surah, verse);
-      if (targetPage != _currentPage) {
-        _animateToMushafPage(targetPage, animate: false);
+      final tracker = _trackerProvider;
+      if (tracker != null && tracker.isListening) {
+        final target = _getCurrentTargetPosition(_hifzProvider, tracker);
+        unawaited(
+          _followMushafTarget(
+            target.surah,
+            target.ayah,
+            wordPos: target.wordPos,
+            forceCenter: true,
+            animate: false,
+          ),
+        );
+      } else {
+        final (surah, verse) = _getLatestReadingVerse();
+        final targetPage = getMedinaMushafPageNumber(surah, verse);
+        if (targetPage != _currentPage) {
+          _animateToMushafPage(targetPage, animate: false);
+        }
+        _scrollActiveMushafLineIntoView(
+          surah,
+          verse,
+          forceCenter: true,
+          animate: false,
+        );
       }
     }
   }
@@ -390,9 +788,18 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     int startAyah, {
     bool animate = true,
   }) {
-    final targetPage = getMedinaMushafPageNumber(surah, startAyah);
+    _mushafAutoFollowPaused = false;
+    _lastAutoFollowedTargetSignature = null;
     if (_isMushafView) {
-      _animateToMushafPage(targetPage, animate: animate);
+      unawaited(
+        _followMushafTarget(
+          surah,
+          startAyah,
+          wordPos: 1,
+          forceCenter: true,
+          animate: animate,
+        ),
+      );
     } else {
       _scrollToVerse(surah, startAyah, animate: animate);
     }
@@ -457,8 +864,11 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
 
     final targetPage = getMedinaMushafPageNumber(surah, verse);
     if (_isMushafView) {
-      if (targetPage != _currentPage) {
-        _animateToMushafPage(targetPage, animate: true);
+      if (!_mushafAutoFollowPaused) {
+        if (targetPage != _currentPage) {
+          _animateToMushafPage(targetPage, animate: true);
+        }
+        _scrollActiveMushafLineIntoView(surah, verse, animate: true);
       }
     } else {
       _scrollToVerse(surah, verse, animate: true);
@@ -1147,12 +1557,23 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
 
       _suppressShutterUntil =
           DateTime.now().add(const Duration(milliseconds: 800));
+      _mushafAutoFollowPaused = false;
+      _lastAutoFollowedTargetSignature = null;
 
-      if (isMidSessionResume && _isMushafView) {
-        final resumePage = getMedinaMushafPageNumber(surahNumber, initialExpectedAyah);
-        if (resumePage != _currentPage) {
-          _animateToMushafPage(resumePage, animate: true);
-        }
+      if (_isMushafView) {
+        final wordPos =
+            tracker.getActiveWordPosition1Based(surahNumber, initialExpectedAyah);
+        unawaited(
+          _followMushafTarget(
+            surahNumber,
+            initialExpectedAyah,
+            wordPos: wordPos,
+            forceCenter: true,
+            animate: true,
+          ),
+        );
+      } else {
+        _scrollToVerse(surahNumber, initialExpectedAyah, animate: true);
       }
     } catch (e) {
       _updateWakelockState();
@@ -1281,18 +1702,30 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
   }
 
   void _navigateToAyah(int surahNumber, int ayah, {bool delayed = false}) {
-    final targetPage = getMedinaMushafPageNumber(surahNumber, ayah);
+    if (_mushafAutoFollowPaused) return;
+    final tracker = _trackerProvider;
+    final wordPos = (tracker != null && tracker.isListening)
+        ? tracker.getActiveWordPosition1Based(surahNumber, ayah)
+        : 1;
     if (_isMushafView) {
-      if (targetPage != _currentPage) {
-        if (delayed) {
-          Future.delayed(const Duration(milliseconds: 350), () {
-            if (mounted && _isMushafView && targetPage != _currentPage) {
-              _animateToMushafPage(targetPage, animate: true);
-            }
-          });
-        } else {
-          _animateToMushafPage(targetPage, animate: true);
-        }
+      void runFollow() {
+        if (!mounted || !_isMushafView || _mushafAutoFollowPaused) return;
+        unawaited(
+          _followMushafTarget(
+            surahNumber,
+            ayah,
+            wordPos: wordPos,
+            animate: true,
+          ),
+        );
+      }
+
+      final targetPage =
+          _resolveTargetMushafPage(surahNumber, ayah, wordPos: wordPos);
+      if (delayed && targetPage != _currentPage) {
+        Future.delayed(const Duration(milliseconds: 350), runFollow);
+      } else {
+        runFollow();
       }
     } else {
       _scrollToVerse(surahNumber, ayah, animate: true);
@@ -1488,7 +1921,12 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _trackerProvider = Provider.of<RecitationTrackerProvider>(context, listen: false);
+    final tracker = Provider.of<RecitationTrackerProvider>(context, listen: false);
+    if (_trackerProvider != tracker) {
+      _trackerProvider?.removeListener(_onTrackerStateChanged);
+      _trackerProvider = tracker;
+      _trackerProvider?.addListener(_onTrackerStateChanged);
+    }
     _bleProvider = Provider.of<BleRemoteProvider>(context, listen: false);
     _applyInputModeSettings();
 
@@ -1556,6 +1994,7 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     unawaited(HifzRepository.instance.flushPendingActiveSessionSync());
     WidgetsBinding.instance.removeObserver(this);
     _audioProvider?.removeListener(_onAudioStateChanged);
+    _trackerProvider?.removeListener(_onTrackerStateChanged);
     final tracker = _trackerProvider;
     if (tracker != null && tracker.isListening) {
       tracker.stopTracking();
@@ -1575,6 +2014,10 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
     _channel.setMethodCallHandler(null);
 
     _listScrollController.dispose();
+    for (final ctrl in _mushafLandscapeScrollControllers.values) {
+      ctrl.dispose();
+    }
+    _mushafLandscapeScrollControllers.clear();
     _newVersesPageController.dispose();
     _reviewPageController.dispose();
     _hiddenInputFocusNode.dispose();
@@ -4059,9 +4502,20 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       reverse: true,
       itemCount: 604,
       onPageChanged: (index) {
+        final newPage = index + 1;
+        final tracker = _trackerProvider;
+        final targetPage = tracker != null
+            ? _getCurrentTargetPosition(provider, tracker).page
+            : newPage;
         setState(() {
-          _currentPage = index + 1;
-          _selectedPage = index + 1;
+          _currentPage = newPage;
+          _selectedPage = newPage;
+          if (!_isProgrammaticPageChange &&
+              tracker != null &&
+              tracker.isListening &&
+              newPage != targetPage) {
+            _mushafAutoFollowPaused = true;
+          }
         });
       },
       itemBuilder: (context, index) {
@@ -4830,6 +5284,10 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                   return const MushafPageSkeleton();
                 }
                 final mushafPage = snapshot.data!;
+                _registerMushafPageLines(
+                  pageNumber: mushafPage.pageNumber,
+                  lines: mushafPage.lines,
+                );
                 final layout = MushafLayoutProfile.forMushaf(actualMushafId);
                 final fontFamily = widget.foundationRepository.getFontFamily(actualMushafId, pageToShow);
 
@@ -4971,9 +5429,12 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            for (final line in mushafPage.lines) ...[
+                            for (int lineIndex = 0;
+                                lineIndex < mushafPage.lines.length;
+                                lineIndex++) ...[
                               for (final sid in surahStartsByLine[
-                                          line.first.lineNumber] ??
+                                          mushafPage.lines[lineIndex].first
+                                              .lineNumber] ??
                                       const <String>[])
                                 DecoratedBox(
                                   decoration: (provider.isLightReview &&
@@ -5011,7 +5472,12 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                                   ),
                                 ),
                               MushafLine(
-                                line: line,
+                                key: _keyForMushafLine(
+                                  isReview: true,
+                                  pageNumber: mushafPage.pageNumber,
+                                  lineIndex: lineIndex,
+                                ),
+                                line: mushafPage.lines[lineIndex],
                                 fontFamily: fontFamily,
                                 mushafId: actualMushafId,
                                 pageNumber: mushafPage.pageNumber,
@@ -5184,7 +5650,11 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
       );
 
               return isLandscape
-                  ? SingleChildScrollView(child: Center(child: page))
+                  ? _wrapLandscapeMushafScrollView(
+                      isReview: true,
+                      pageNumber: pageToShow,
+                      child: Center(child: page),
+                    )
                   : page;
             },
           ),
@@ -5229,8 +5699,19 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
             reverse: true,
             itemCount: 604,
             onPageChanged: (index) {
+              final newPage = index + 1;
+              final tracker = _trackerProvider;
+              final targetPage = tracker != null
+                  ? _getCurrentTargetPosition(provider, tracker).page
+                  : newPage;
               setState(() {
-                _currentPage = index + 1;
+                _currentPage = newPage;
+                if (!_isProgrammaticPageChange &&
+                    tracker != null &&
+                    tracker.isListening &&
+                    newPage != targetPage) {
+                  _mushafAutoFollowPaused = true;
+                }
               });
             },
             itemBuilder: (context, index) {
@@ -5743,34 +6224,37 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                                             ),
                                             if (isListening) ...[
                                               const SizedBox(height: 6),
-                                              Row(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                children: [
-                                                  _BreathingDot(
-                                                    color: colors.primary,
-                                                    size: 6,
-                                                  ),
-                                                  const SizedBox(width: 5),
-                                                  _buildMicLevelBars(
-                                                    tracker.audioLevel,
-                                                    colors.primary,
-                                                    compact: true,
-                                                  ),
-                                                  const SizedBox(width: 5),
-                                                  Text(
-                                                    isThai
-                                                        ? 'อายะฮฺ ${tracker.currentExpectedAyah}'
-                                                        : 'A.${tracker.currentExpectedAyah}',
-                                                    style: GoogleFonts
-                                                        .notoSansThai(
-                                                      fontSize: 10.5,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                      color: colors.textStrong,
+                                              FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Row(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  children: [
+                                                    _BreathingDot(
+                                                      color: colors.primary,
+                                                      size: 6,
                                                     ),
-                                                  ),
-                                                ],
+                                                    const SizedBox(width: 5),
+                                                    _buildMicLevelBars(
+                                                      tracker.audioLevel,
+                                                      colors.primary,
+                                                      compact: true,
+                                                    ),
+                                                    const SizedBox(width: 5),
+                                                    Text(
+                                                      isThai
+                                                          ? 'อายะฮฺ ${tracker.currentExpectedAyah}'
+                                                          : 'A.${tracker.currentExpectedAyah}',
+                                                      style: GoogleFonts
+                                                          .notoSansThai(
+                                                        fontSize: 10.5,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: colors.textStrong,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
                                               ),
                                             ],
                                           ],
@@ -5881,6 +6365,88 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                               );
                             },
                           ),
+                        Consumer<RecitationTrackerProvider>(
+                          builder: (context, tracker, _) {
+                            final target =
+                                _getCurrentTargetPosition(provider, tracker);
+                            final isOffPage =
+                                _isMushafView && _currentPage != target.page;
+                            final isAway =
+                                _mushafAutoFollowPaused || isOffPage;
+                            final showCurrentWord = tracker.isListening ||
+                                tracker.hasAnyWordHighlights ||
+                                isAway;
+                            if (!showCurrentWord) {
+                              return const SizedBox.shrink();
+                            }
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Tooltip(
+                                message: isThai
+                                    ? 'ไปคำ/อายะฮฺปัจจุบัน'
+                                    : 'Go to current word',
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    key: const ValueKey(
+                                        'hifz_go_to_current_button'),
+                                    onTap: _jumpToCurrentWord,
+                                    borderRadius: BorderRadius.circular(
+                                        AppTheme.radiusSm),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 7),
+                                      decoration: BoxDecoration(
+                                        color: isAway
+                                            ? colorScheme.primary
+                                                .withValues(alpha: 0.14)
+                                            : colors.surface,
+                                        borderRadius: BorderRadius.circular(
+                                            AppTheme.radiusSm),
+                                        border: Border.all(
+                                          color: isAway
+                                              ? colorScheme.primary
+                                              : colors.borderSoft,
+                                          width: isAway ? 1.3 : 1.0,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Icon(
+                                            Icons.my_location_rounded,
+                                            size: 14,
+                                            color: isAway
+                                                ? colorScheme.primary
+                                                : colors.textStrong,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Flexible(
+                                            child: Text(
+                                              isThai
+                                                  ? 'คำปัจจุบัน'
+                                                  : 'Current',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: GoogleFonts.notoSansThai(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: isAway
+                                                    ? colorScheme.primary
+                                                    : colors.textStrong,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                       ],
                     ),
                   ),
@@ -6066,7 +6632,36 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                 ),
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 6),
+            Tooltip(
+              message:
+                  isThai ? 'ไปคำ/อายะฮฺปัจจุบัน' : 'Go to current word',
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: const ValueKey('hifz_portrait_go_to_current_button'),
+                  onTap: _jumpToCurrentWord,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                  child: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: colors.surface,
+                      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                      border: Border.all(
+                        color: colors.borderSoft,
+                        width: 1.0,
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.my_location_rounded,
+                      size: 15,
+                      color: colors.primary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
             Material(
               color: Colors.transparent,
               child: InkWell(
@@ -7413,6 +8008,10 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                           return const MushafPageSkeleton();
                         }
                         final mushafPage = snapshot.data!;
+                        _registerMushafPageLines(
+                          pageNumber: mushafPage.pageNumber,
+                          lines: mushafPage.lines,
+                        );
                         final layout = MushafLayoutProfile.forMushaf(actualMushafId);
                         final fontFamily = widget.foundationRepository.getFontFamily(actualMushafId, pageNumber);
 
@@ -7523,9 +8122,12 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                for (final line in mushafPage.lines) ...[
+                                for (int lineIndex = 0;
+                                    lineIndex < mushafPage.lines.length;
+                                    lineIndex++) ...[
                                   for (final sid in surahStartsByLine[
-                                              line.first.lineNumber] ??
+                                              mushafPage.lines[lineIndex].first
+                                                  .lineNumber] ??
                                           const <String>[])
                                     QcfSurahHeader(
                                       surahNumber: int.tryParse(sid) ?? 0,
@@ -7536,7 +8138,12 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                                       showBismillahText: true,
                                     ),
                                   MushafLine(
-                                    line: line,
+                                    key: _keyForMushafLine(
+                                      isReview: false,
+                                      pageNumber: mushafPage.pageNumber,
+                                      lineIndex: lineIndex,
+                                    ),
+                                    line: mushafPage.lines[lineIndex],
                                     fontFamily: fontFamily,
                                     mushafId: actualMushafId,
                                     pageNumber: mushafPage.pageNumber,
@@ -7686,7 +8293,11 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
           return Stack(
             children: [
               if (isLandscape)
-                SingleChildScrollView(child: page)
+                _wrapLandscapeMushafScrollView(
+                  isReview: false,
+                  pageNumber: pageNumber,
+                  child: page,
+                )
               else
                 page,
             ],

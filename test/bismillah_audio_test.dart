@@ -8,24 +8,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:thai_quran_app/data/quran_foundation_repository.dart';
 import 'package:thai_quran_app/models/mushaf_models.dart';
 import 'package:thai_quran_app/providers/mushaf_audio_provider.dart';
+import 'package:thai_quran_app/providers/settings_provider.dart';
 
 class _StubAudioRepository extends QuranFoundationRepository {
-  final Map<String, String> ayahUrls;
-  final bool failChapter;
-
-  _StubAudioRepository({
-    this.ayahUrls = const {},
-    this.failChapter = false,
-  });
+  _StubAudioRepository();
 
   @override
   Future<Map<String, dynamic>> fetchChapterRecitation({
     required int reciterId,
     required int chapterNumber,
   }) async {
-    if (failChapter) {
-      throw const QuranFoundationException('Simulated chapter failure');
-    }
     return {
       'audio_url': 'https://download.quranicaudio.com/qdc/test/$reciterId/$chapterNumber.mp3',
       'timestamps': {
@@ -40,9 +32,6 @@ class _StubAudioRepository extends QuranFoundationRepository {
     required int recitationId,
     required String verseKey,
   }) async {
-    if (ayahUrls.containsKey(verseKey)) {
-      return ayahUrls[verseKey]!;
-    }
     final parts = verseKey.split(':');
     final ch = parts[0].padLeft(3, '0');
     final ay = parts[1].padLeft(3, '0');
@@ -186,44 +175,88 @@ void main() {
       expect(hifzRange.sourceToPlaylistIndex, [0, 1]);
     });
 
-    test('uses selected Qari EveryAyah 001001.mp3 on fallback and skips double-Bismillah for Ghamdi chapter audio', () async {
-      SharedPreferences.setMockInitialValues({'selected_reciter_id': 13});
+    test('routes all 14 supported reciters directly to EveryAyah per-verse MP3s with Bismillah while preserving chapter-recitation helper', () async {
+      expect(MushafAudioProvider.chapterRecitationIncludesBismillah(13), isTrue);
+      expect(MushafAudioProvider.chapterRecitationIncludesBismillah(7), isFalse);
 
+      expect(kSupportedReciters.length, 14);
+      for (final reciter in kSupportedReciters) {
+        expect(
+          MushafAudioProvider.shouldPreferPerVerseAudio(reciter.id),
+          isTrue,
+          reason: 'Expected reciter ${reciter.id} (${reciter.name}) to prefer per-verse audio',
+        );
+      }
+      expect(MushafAudioProvider.shouldPreferPerVerseAudio(201), isTrue);
+      for (final removedId in [1, 5, 19, 158, 9999]) {
+        expect(MushafAudioProvider.shouldPreferPerVerseAudio(removedId), isFalse);
+      }
+
+      // Even when chapter repo succeeds, Ghamdi (13), Tunaiji (161), and
+      // Dr. Ayman Sowaid (201) resolve directly to EveryAyah per-verse MP3s
+      // and prepend 001001.mp3 before 2:1.
       final chapterRepo = _StubAudioRepository();
-      final ghamdiChapterProvider = MushafAudioProvider(audioRepository: chapterRepo);
-      addTearDown(ghamdiChapterProvider.dispose);
-      await ghamdiChapterProvider.setReciterId(13, reloadIfActive: false);
+      final ghamdiProvider = MushafAudioProvider(audioRepository: chapterRepo);
+      addTearDown(ghamdiProvider.dispose);
+      await ghamdiProvider.setReciterId(13, reloadIfActive: false);
 
-      final ghamdiChapter = await ghamdiChapterProvider.buildAudioSourcesForTest(
+      final ghamdiSources = await ghamdiProvider.buildAudioSourcesForTest(
         [_verse(2, 1), _verse(2, 2)],
         prependBismillah: true,
       );
       expect(
-        ghamdiChapter.sources.map((s) => _mediaTag(s)?.id).toList(),
-        ['2:1', '2:2'],
+        ghamdiSources.sources.map((s) => _mediaTag(s)?.id).toList(),
+        ['2:1_bismillah', '2:1', '2:2'],
+      );
+      expect(
+        ghamdiSources.sources.map((s) => _sourceUri(s)?.toString()).toList(),
+        [
+          'https://everyayah.com/data/Ghamadi_40kbps/001001.mp3',
+          'https://everyayah.com/data/Ghamadi_40kbps/002001.mp3',
+          'https://everyayah.com/data/Ghamadi_40kbps/002002.mp3',
+        ],
       );
 
-      final everyAyahRepo = _StubAudioRepository(
-        failChapter: true,
-        ayahUrls: {
-          '2:1': 'https://everyayah.com/data/Ghamadi_40kbps/002001.mp3',
-        },
-      );
-      final ghamdiFallbackProvider = MushafAudioProvider(audioRepository: everyAyahRepo);
-      addTearDown(ghamdiFallbackProvider.dispose);
-      await ghamdiFallbackProvider.setReciterId(13, reloadIfActive: false);
+      final tunaijiProvider = MushafAudioProvider(audioRepository: chapterRepo);
+      addTearDown(tunaijiProvider.dispose);
+      await tunaijiProvider.setReciterId(161, reloadIfActive: false);
 
-      final ghamdiFallback = await ghamdiFallbackProvider.buildAudioSourcesForTest(
-        [_verse(2, 1)],
+      final tunaijiSources = await tunaijiProvider.buildAudioSourcesForTest(
+        [_verse(2, 1), _verse(2, 2)],
         prependBismillah: true,
       );
       expect(
-        ghamdiFallback.sources.map((s) => _mediaTag(s)?.id).toList(),
-        ['2:1_bismillah', '2:1'],
+        tunaijiSources.sources.map((s) => _mediaTag(s)?.id).toList(),
+        ['2:1_bismillah', '2:1', '2:2'],
       );
       expect(
-        _sourceUri(ghamdiFallback.sources.first)?.toString(),
-        'https://everyayah.com/data/Ghamadi_40kbps/001001.mp3',
+        tunaijiSources.sources.map((s) => _sourceUri(s)?.toString()).toList(),
+        [
+          'https://everyayah.com/data/khalefa_al_tunaiji_64kbps/001001.mp3',
+          'https://everyayah.com/data/khalefa_al_tunaiji_64kbps/002001.mp3',
+          'https://everyayah.com/data/khalefa_al_tunaiji_64kbps/002002.mp3',
+        ],
+      );
+
+      final sowaidProvider = MushafAudioProvider(audioRepository: chapterRepo);
+      addTearDown(sowaidProvider.dispose);
+      await sowaidProvider.setReciterId(201, reloadIfActive: false);
+
+      final sowaidSources = await sowaidProvider.buildAudioSourcesForTest(
+        [_verse(2, 1), _verse(2, 2)],
+        prependBismillah: true,
+      );
+      expect(
+        sowaidSources.sources.map((s) => _mediaTag(s)?.id).toList(),
+        ['2:1_bismillah', '2:1', '2:2'],
+      );
+      expect(
+        sowaidSources.sources.map((s) => _sourceUri(s)?.toString()).toList(),
+        [
+          'https://everyayah.com/data/Ayman_Sowaid_64kbps/001001.mp3',
+          'https://everyayah.com/data/Ayman_Sowaid_64kbps/002001.mp3',
+          'https://everyayah.com/data/Ayman_Sowaid_64kbps/002002.mp3',
+        ],
       );
     });
 

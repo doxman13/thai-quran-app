@@ -27,6 +27,7 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
 
   Timer? _inactivityTimer;
   Timer? _autoClearNoticeTimer;
+  bool _isDisposed = false;
   static const Duration _inactivityDuration = Duration(minutes: 1);
   static const Duration _autoClearNoticeDuration = Duration(seconds: 4);
 
@@ -44,6 +45,28 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
 
   @visibleForTesting
   int? get activeTrackingSurahForTest => _activeTrackingSurah;
+
+  int? get activeTrackingSurah => _activeTrackingSurah;
+
+  /// Returns the 1-based word position currently expected/active for [surah]:[ayah].
+  int getActiveWordPosition1Based(int surah, int ayah, {int? maxWordPosition}) {
+    final key = '$surah:$ayah';
+    final matched = _matchedWordsByVerse[key];
+    int pos = 1;
+    if (matched != null && matched.isNotEmpty) {
+      final highestMatched0 = matched.reduce((a, b) => a > b ? a : b);
+      pos = highestMatched0 + 2;
+    } else {
+      final hinted = _hintedWordsByVerse[key];
+      if (hinted != null && hinted.isNotEmpty) {
+        pos = hinted.reduce((a, b) => a > b ? a : b) + 1;
+      }
+    }
+    if (maxWordPosition != null && maxWordPosition > 0) {
+      pos = pos.clamp(1, maxWordPosition);
+    }
+    return pos;
+  }
 
   RecitationStatus get status => _status;
   double get audioLevel => _audioLevel;
@@ -312,6 +335,7 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
     _cancelInactivityTimer();
     _dismissAutoClearNotice();
     await _engine.stopListening();
+    if (_isDisposed) return;
     _status = RecitationStatus.idle;
     _audioLevel = 0.0;
     notifyListeners();
@@ -531,6 +555,7 @@ class RecitationTrackerProvider extends ChangeNotifier with WidgetsBindingObserv
 
   @override
   void dispose() {
+    _isDisposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _cancelInactivityTimer();
     _autoClearNoticeTimer?.cancel();

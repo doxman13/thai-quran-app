@@ -552,6 +552,17 @@ class MushafAudioProvider extends ChangeNotifier {
     return reciterId == 13;
   }
 
+  static const Set<int> _perVersePreferredReciterIds = {
+    2, 3, 4, 6, 7, 9, 10, 12, 13, 159, 161, 168, 174, 201,
+  };
+
+  /// Returns true for supported reciters whose EveryAyah standalone per-verse
+  /// MP3s are verified across Surahs 1..114, avoiding QDC chapter_recitations
+  /// timestamp/VBR drift and chapter seek latency.
+  static bool shouldPreferPerVerseAudio(int reciterId) {
+    return _perVersePreferredReciterIds.contains(reciterId);
+  }
+
   /// Returns true when the floating continuous audio bar should dock at the
   /// top of the Mushaf page so it does not cover verses near the bottom lines.
   static bool shouldDockPlayerAtTopForVerse({
@@ -663,6 +674,27 @@ class MushafAudioProvider extends ChangeNotifier {
     required Uri defaultArtUri,
   }) async {
     try {
+      if (shouldPreferPerVerseAudio(_reciterId) &&
+          reciter.everyAyahFolder.isNotEmpty) {
+        final chapter = verse.surahId.padLeft(3, '0');
+        final ayah = verse.verseId.padLeft(3, '0');
+        final directUrl =
+            'https://everyayah.com/data/${reciter.everyAyahFolder}/$chapter$ayah.mp3';
+        return (
+          source: AudioSource.uri(
+            Uri.parse(directUrl),
+            tag: MediaItem(
+              id: verse.verseKey,
+              album: 'Mushaf Recitation',
+              title: 'Surah ${verse.surahId} - Verse ${verse.verseId}',
+              artist: reciter.name,
+              artUri: defaultArtUri,
+            ),
+          ),
+          fromChapterRecitation: false,
+        );
+      }
+
       final surahNumber = int.parse(verse.surahId);
       final chapterData = await _getChapterData(surahNumber);
 

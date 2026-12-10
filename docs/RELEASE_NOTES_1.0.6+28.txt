@@ -1,0 +1,38 @@
+Thai Quran App — Release Notes (v1.0.6+28)
+==========================================
+
+==========================================
+1. App Store / TestFlight / Supabase (Short)
+==========================================
+
+[TH]
+• ปรับปรุงโหมดท่องจำ (Hifz) แนวนอนให้เลื่อนตามคำ/อายะฮฺที่กำลังอ่านด้วยไมค์อัตโนมัติ พร้อมปุ่ม "คำปัจจุบัน" แตะครั้งเดียวเพื่อกลับตำแหน่งเดิมหลังเลื่อนดูหรือเปลี่ยนหน้า
+• อัปเดตตัฟซีรฉบับย่อ (อัล-มุคตะศ็อร) ครบ 6,236 อายะฮฺ เชิงอรรถ และสรุปซูเราะฮฺ พร้อมปรับปรุงตัวเลือกนักอ่าน 14 ท่าน ความแม่นยำเสียงอ่าน และโหมดมุศหัฟแท็บเล็ตแนวนอน
+
+[EN]
+• Added automatic landscape Mushaf scrolling to keep the active recited word/verse in view while using the mic, plus a 1-tap "Current" button to jump back after scrolling or changing pages
+• Updated offline database with the completed 6,236-ayah Short Tafsir audit, footnotes, and Surah summaries, alongside curated 14 reciters, audio accuracy improvements, and landscape Hifz refinements
+
+==========================================
+2. Google Play Console (<= 500 chars each)
+==========================================
+
+[TH - Google Play]
+• เลื่อนมุศหัฟแนวนอนตามคำปัจจุบันอัตโนมัติขณะใช้ไมค์ พร้อมปุ่ม "คำปัจจุบัน" แตะครั้งเดียวกลับตำแหน่งเดิม
+• อัปเดตตัฟซีรฉบับย่อครบ 6,236 อายะฮฺ เชิงอรรถ และสรุปซูเราะฮฺ พร้อมนักอ่าน 14 ท่านและปรับปรุงความแม่นยำเสียงอ่าน
+
+[EN - Google Play]
+• Auto-scroll landscape Mushaf to the active word/verse on mic + 1-tap "Current" button to return after scrolling or swiping pages
+• Updated offline DB with completed 6,236-ayah Short Tafsir, footnotes & Surah summary audit, 14 curated reciters & audio improvements
+
+==========================================
+3. Incremental (+28 vs +27)
+==========================================
+
+[TH]
+• เลื่อนหน้ามุศหัฟแนวนอนตามคำปัจจุบันอัตโนมัติขณะใช้ไมค์ พร้อมปุ่ม "คำปัจจุบัน" เพื่อกลับตำแหน่งเดิมในแตะเดียว
+• อัปเดตตัฟซีรฉบับย่อและเชิงอรรถที่ตรวจทานครบ 6,236 อายะฮฺ (แก้ไขคำสะกด การเว้นวรรค และเครื่องหมายวรรคตอน)
+
+[EN]
+• Auto-scroll landscape Mushaf to active word/verse on mic + 1-tap "Current" button to return after scrolling or swiping pages
+• Synced completed 6,236-ayah Short Tafsir & footnote audit fixes into offline DB
