@@ -2332,6 +2332,7 @@ class _ReadingScreenState extends State<ReadingScreen> {
                     }
                   },
                   child: Stack(
+                    fit: StackFit.expand,
                     children: [
                       // 1. Full Screen Reading Area
                       Positioned.fill(
@@ -2895,26 +2896,17 @@ class _ReadingScreenState extends State<ReadingScreen> {
                         ),
                       ),
                       // 4. Floating Verse Action Menu / Audio Player Bar
-                      Consumer2<ProgressProvider, MushafAudioProvider>(
-                        builder: (context, progressProv, audioProvider, child) {
-                          final currentIndex = progressProv.lastVerseIndex;
-                          final hasActiveVerse =
-                              verses.isNotEmpty &&
-                              !_isOnIntroPage &&
-                              currentIndex >= 0 &&
-                              currentIndex < verses.length;
-                          final isAudioBarActive =
-                              audioProvider.hasActivePlayback;
-
-                          if (isLandscape) {
-                            if (!isAudioBarActive) {
-                              return const SizedBox.shrink();
-                            }
-                            return Positioned(
-                              bottom: 10,
-                              left: 16,
-                              right: 16,
-                              child: SafeArea(
+                      if (isLandscape)
+                        Positioned(
+                          bottom: 10,
+                          left: 16,
+                          right: 16,
+                          child: Consumer<MushafAudioProvider>(
+                            builder: (context, audioProvider, _) {
+                              if (!audioProvider.hasActivePlayback) {
+                                return const SizedBox.shrink();
+                              }
+                              return SafeArea(
                                 top: false,
                                 child: Align(
                                   alignment: Alignment.bottomCenter,
@@ -2953,93 +2945,128 @@ class _ReadingScreenState extends State<ReadingScreen> {
                                     ),
                                   ),
                                 ),
-                              ),
-                            );
-                          }
+                              );
+                            },
+                          ),
+                        )
+                      else
+                        Positioned(
+                          bottom: 0,
+                          left: 16,
+                          right: 16,
+                          child: Consumer2<ProgressProvider, MushafAudioProvider>(
+                            builder: (
+                              context,
+                              progressProv,
+                              audioProvider,
+                              child,
+                            ) {
+                              final currentIndex = progressProv.lastVerseIndex;
+                              final hasActiveVerse =
+                                  verses.isNotEmpty &&
+                                  !_isOnIntroPage &&
+                                  currentIndex >= 0 &&
+                                  currentIndex < verses.length;
+                              final isAudioBarActive =
+                                  audioProvider.hasActivePlayback;
+                              final showBar =
+                                  hasActiveVerse || isAudioBarActive;
 
-                          final showBar = hasActiveVerse || isAudioBarActive;
-
-                          return AnimatedPositioned(
-                            duration: const Duration(milliseconds: 200),
-                            curve: Curves.easeInOut,
-                            bottom: showBar
-                                ? (_isMenuVisible ? 74 : 10)
-                                : -100,
-                            left: 16,
-                            right: 16,
-                            child: SafeArea(
-                              top: false,
-                              child: IgnorePointer(
+                              return IgnorePointer(
                                 ignoring: !showBar,
-                                child: AnimatedOpacity(
-                                  duration: const Duration(milliseconds: 200),
-                                  opacity: showBar ? 1.0 : 0.0,
-                                  child: Container(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: isAudioBarActive ? 14 : 0,
-                                      vertical: 8,
+                                child: SafeArea(
+                                  top: false,
+                                  child: AnimatedPadding(
+                                    duration: const Duration(milliseconds: 200),
+                                    curve: Curves.easeInOut,
+                                    padding: EdgeInsets.only(
+                                      bottom: _isMenuVisible ? 74 : 10,
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: isAudioBarActive
-                                          ? colors.surface
-                                          : colors.background,
-                                      borderRadius: BorderRadius.circular(16),
-                                      border: Border.all(
-                                        color: isAudioBarActive
-                                            ? colors.borderSoft
-                                            : isDark
-                                            ? Colors.blueGrey.shade800
-                                                  .withValues(alpha: 0.4)
-                                            : Colors.grey.shade200,
-                                        width: 1,
-                                      ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black.withValues(
-                                            alpha: isDark ? 0.3 : 0.06,
-                                          ),
-                                          blurRadius: 10,
-                                          offset: const Offset(0, 4),
-                                        ),
-                                      ],
-                                    ),
-                                    child: AnimatedSwitcher(
+                                    child: AnimatedSlide(
                                       duration: const Duration(
-                                        milliseconds: 220,
+                                        milliseconds: 200,
                                       ),
-                                      switchInCurve: Curves.easeOutCubic,
-                                      switchOutCurve: Curves.easeInCubic,
-                                      child: isAudioBarActive
-                                          ? KeyedSubtree(
-                                              key: const ValueKey(
-                                                'meaning_audio_player',
-                                              ),
-                                              child:
-                                                  _buildMeaningAudioControlBar(
-                                                context,
-                                                colors,
-                                                isDark,
-                                                audioProvider,
-                                              ),
-                                            )
-                                          : KeyedSubtree(
-                                              key: const ValueKey(
-                                                'meaning_action_menu',
-                                              ),
-                                              child: _buildFixedActionMenu(
-                                                context,
-                                                colors,
-                                                isDark,
-                                              ),
+                                      curve: Curves.easeInOut,
+                                      offset: showBar
+                                          ? Offset.zero
+                                          : const Offset(0, 2.0),
+                                      child: AnimatedOpacity(
+                                        duration: const Duration(
+                                          milliseconds: 200,
+                                        ),
+                                        opacity: showBar ? 1.0 : 0.0,
+                                        child: Container(
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal:
+                                                isAudioBarActive ? 14 : 0,
+                                            vertical: 8,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: isAudioBarActive
+                                                ? colors.surface
+                                                : colors.background,
+                                            borderRadius: BorderRadius.circular(
+                                              16,
                                             ),
+                                            border: Border.all(
+                                              color: isAudioBarActive
+                                                  ? colors.borderSoft
+                                                  : isDark
+                                                  ? Colors.blueGrey.shade800
+                                                        .withValues(alpha: 0.4)
+                                                  : Colors.grey.shade200,
+                                              width: 1,
+                                            ),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: Colors.black.withValues(
+                                                  alpha: isDark ? 0.3 : 0.06,
+                                                ),
+                                                blurRadius: 10,
+                                                offset: const Offset(0, 4),
+                                              ),
+                                            ],
+                                          ),
+                                          child: AnimatedSwitcher(
+                                            duration: const Duration(
+                                              milliseconds: 220,
+                                            ),
+                                            switchInCurve: Curves.easeOutCubic,
+                                            switchOutCurve: Curves.easeInCubic,
+                                            child: isAudioBarActive
+                                                ? KeyedSubtree(
+                                                    key: const ValueKey(
+                                                      'meaning_audio_player',
+                                                    ),
+                                                    child:
+                                                        _buildMeaningAudioControlBar(
+                                                      context,
+                                                      colors,
+                                                      isDark,
+                                                      audioProvider,
+                                                    ),
+                                                  )
+                                                : KeyedSubtree(
+                                                    key: const ValueKey(
+                                                      'meaning_action_menu',
+                                                    ),
+                                                    child:
+                                                        _buildFixedActionMenu(
+                                                      context,
+                                                      colors,
+                                                      isDark,
+                                                    ),
+                                                  ),
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
+                              );
+                            },
+                          ),
+                        ),
                       // 24px left-edge horizontal swipe detector for swipe back
                       Positioned(
                         left: 0,
