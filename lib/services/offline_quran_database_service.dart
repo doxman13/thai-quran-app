@@ -7,13 +7,23 @@ import '../data/offline_surah_names.dart';
 
 class OfflineQuranDatabaseService {
   static Database? _database;
+  static Future<Database>? _initFuture;
   static const String _dbName = 'quran_offline.db';
   static const int _targetDbVersion = 51;
 
   static Future<Database> get database async {
-    if (_database != null) return _database!;
-    _database = await _initDatabase();
-    return _database!;
+    if (_database != null && _database!.isOpen) return _database!;
+    final pending = _initFuture;
+    if (pending != null) return pending;
+    final future = _initDatabase().then((db) {
+      _database = db;
+      return db;
+    }).catchError((Object error) {
+      _initFuture = null;
+      throw error;
+    });
+    _initFuture = future;
+    return future;
   }
 
   static Future<Database> _initDatabase() async {
@@ -49,13 +59,19 @@ class OfflineQuranDatabaseService {
         await Directory(dirname(path)).create(recursive: true);
       } catch (_) {}
 
-      // Copy from asset
+      // Copy from asset atomically via temp file so concurrent callers never read partial DB bytes
       final data = await rootBundle.load('assets/$_dbName');
       final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-      await File(path).writeAsBytes(bytes, flush: true);
+      final tmpPath = '$path.tmp';
+      await File(tmpPath).writeAsBytes(bytes, flush: true);
+      await File(tmpPath).rename(path);
     }
 
-    return await openDatabase(path, readOnly: false);
+    final db = await openDatabase(path, readOnly: false);
+    if (shouldCopy) {
+      await db.execute('PRAGMA user_version = $_targetDbVersion;');
+    }
+    return db;
   }
 
   /// Get page line mapping records (15 lines per page)

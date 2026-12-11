@@ -59,6 +59,7 @@ class VerseCardController extends ChangeNotifier {
     bool? hasTafsir,
     bool? isBookmarked,
     bool? isFavorited,
+    bool forceNotify = false,
   }) {
     bool changed = false;
     if (isAudioPlaying != null && this.isAudioPlaying != isAudioPlaying) {
@@ -89,7 +90,7 @@ class VerseCardController extends ChangeNotifier {
       this.isFavorited = isFavorited;
       changed = true;
     }
-    if (changed) {
+    if (changed || forceNotify) {
       notifyListeners();
     }
   }
@@ -321,11 +322,11 @@ class _VerseCardState extends State<VerseCard> {
       };
       widget.controller!.openTadabbur = _openTadabburModal;
 
-      _updateControllerState();
+      _updateControllerState(forceNotify: true);
     }
   }
 
-  void _updateControllerState() {
+  void _updateControllerState({bool forceNotify = false}) {
     if (widget.controller != null) {
       widget.controller!.updateState(
         isAudioPlaying: _isAudioPlaying,
@@ -343,6 +344,7 @@ class _VerseCardState extends State<VerseCard> {
               listen: false,
             ).getNoteObjectForVerse(widget.verse.surahId, widget.verse.id) !=
             null,
+        forceNotify: forceNotify,
       );
     }
   }
