@@ -962,7 +962,7 @@ class _VerseCardState extends State<VerseCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-              if (isLandscapeSplit)
+              if (isLandscapeSplit) ...[
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Row(
@@ -989,6 +989,22 @@ class _VerseCardState extends State<VerseCard> {
                     ],
                   ),
                 ),
+                if (settings.showWordByWord) ...[
+                  WordByWordView(
+                    verseKey: '${widget.verse.surahId}:${widget.verse.id}',
+                    isDarkMode: isDark,
+                  ),
+                  const SizedBox(height: 12),
+                  Divider(
+                    height: 1,
+                    thickness: 0.8,
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.12)
+                        : const Color(0xFFD5CEBE).withValues(alpha: 0.7),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              ],
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1134,6 +1150,7 @@ class _VerseCardState extends State<VerseCard> {
                       arabicStyle: arabicStyle,
                       colorScheme: colorScheme,
                       topSpacing: 0,
+                      includeWordByWord: false,
                     ),
                   ),
                 ),
@@ -1257,6 +1274,7 @@ class _VerseCardState extends State<VerseCard> {
     required TextStyle arabicStyle,
     required ColorScheme colorScheme,
     double topSpacing = 16,
+    bool includeWordByWord = true,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1331,7 +1349,7 @@ class _VerseCardState extends State<VerseCard> {
               ),
             ),
           ),
-        if (settings.showWordByWord) ...[
+        if (includeWordByWord && settings.showWordByWord) ...[
           const SizedBox(height: 14),
           WordByWordView(
             verseKey: '${widget.verse.surahId}:${widget.verse.id}',

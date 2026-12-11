@@ -1,0 +1,30 @@
+Thai Quran App — Release Notes (v1.0.7+29)
+==========================================
+
+==========================================
+1. App Store / TestFlight / Supabase (Short)
+==========================================
+
+[TH]
+• เพิ่มเสียงคำอ่านแปลภาษาไทย โดยคุณอุมัร อภิชาต สุจิตวรรณศรี สามารถเปิดเล่นต่อหลังจบอายะฮฺภาษาอาหรับได้ทันที จับคู่กับนักอ่านอาหรับได้ทุกท่าน
+• เพิ่มตัฟซีรฉบับใคร่ครวญ Tazkirul Quran ครบ 114 ซูเราะฮฺแบบออฟไลน์ พร้อมปรับปรุงขนาดตัวอักษรตัฟซีร และจัดหน้า Meaning Mode แนวนอน (ตัฟซีรเต็มความกว้างด้านล่าง + คำต่อคำเต็มความกว้างด้านบน)
+• เพิ่มตัวเลือกนักอ่านกอรีใหม่ (ขอแนะนำ Dr. Ayman Rushdi Sowaid), ปรับปรุงแถบควบคุมเครื่องเล่นเสียงใน Meaning Mode และแก้ไขการแจ้งเตือนควบคุมเสียงบน Android
+
+[EN]
+• Added spoken Thai translation audio (by Umar Apichart Sujitwansri) that plays seamlessly right after each Arabic ayah, pairable with any Qari
+• Added offline Tazkirul Quran reflective Tafsir across all 114 surahs, larger Tafsir typography, and cleaner Meaning Mode landscape layout (full-width Tafsir below and full-width Word-by-Word above)
+• Added new curated reciters featuring Dr. Ayman Rushdi Sowaid, upgraded the Meaning Mode bottom audio player bar, fixed Android background playback notification controls, and added a 3-slide What's New modal
+
+==========================================
+2. Google Play Console (<= 500 chars each)
+==========================================
+
+[TH - Google Play]
+• เพิ่มเสียงอ่านความหมายภาษาไทย (โดยคุณอุมัร สุจิตวรรณศรี) เล่นต่อจากเสียงอาหรับได้กับทุกกอรี
+• เพิ่มตัฟซีรฉบับใคร่ครวญ Tazkirul Quran ครบ 114 ซูเราะฮฺ พร้อมปรับโหมดแนวนอนและตัวอักษรให้อ่านสบายขึ้น
+• เพิ่มนักอ่านใหม่ (แนะนำ Dr. Ayman Rushdi Sowaid), ปรับแถบเล่นเสียง Meaning Mode และแก้ไขตัวควบคุมเสียงบนแจ้งเตือน Android
+
+[EN - Google Play]
+• Added Thai translation audio pairing with any reciter, plus curated new Qaris featuring Dr. Ayman Rushdi Sowaid
+• Added offline Tazkirul Quran reflective Tafsir for all 114 surahs with enlarged typography and improved landscape layout
+• Added Meaning Mode bottom player bar, full-width landscape Word-by-Word display, and Android media notification controls

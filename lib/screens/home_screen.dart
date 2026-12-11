@@ -50,6 +50,7 @@ import '../widgets/home/home_study_hub_grid.dart';
 import '../widgets/surah_picker_sheet.dart';
 import '../widgets/verse_share_sheet.dart';
 import '../widgets/voice_search_sheet.dart';
+import '../widgets/whats_new_banner.dart';
 import 'package:qcf_quran/qcf_quran.dart' as qcf;
 
 class _DailyQuranQuote {
@@ -504,8 +505,21 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(AppUpdateService.instance.checkAndPromptOnStartup(context));
+      unawaited(_runStartupPrompts());
     });
+  }
+
+  Future<void> _runStartupPrompts() async {
+    await AppUpdateService.instance.checkAndPromptOnStartup(context);
+    if (!mounted) return;
+    final showBanner = await shouldShowWhatsNewBanner();
+    if (!mounted || !showBanner) return;
+    final settings = context.read<SettingsProvider>();
+    await showWhatsNewScreen(
+      context,
+      colors: settings.getAppColors(),
+      isThai: settings.languageCode == 'th',
+    );
   }
 
   Future<void> _loadActiveHifzSession() async {
