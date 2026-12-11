@@ -97,17 +97,18 @@ class VerseActionSheet extends StatelessWidget {
             },
           ),
           
-          if ((verse.shortTafsir != null && verse.shortTafsir!.trim().isNotEmpty) ||
-              (verse.shortTafsirEn != null && verse.shortTafsirEn!.trim().isNotEmpty))
+          if (onTafsirSelected != null)
             ListTile(
               leading: Icon(Icons.menu_book_outlined, color: primaryColor),
               title: Text(
-                'View Short Tafsir',
+                settings.isThai
+                    ? 'ตัฟซีรและคำอธิบาย'
+                    : 'View Tafsir & Commentary',
                 style: GoogleFonts.notoSansThai(fontSize: 14, color: colors.textStrong),
               ),
               onTap: () {
                 Navigator.pop(context);
-                if (onTafsirSelected != null) onTafsirSelected!();
+                onTafsirSelected!();
               },
             ),
 

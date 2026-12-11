@@ -10,9 +10,11 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../providers/progress_provider.dart';
 import '../providers/settings_provider.dart';
+import '../providers/mushaf_audio_provider.dart';
 import '../providers/local_reading_provider.dart';
 import '../providers/translation_manager_provider.dart';
 import '../providers/thai_text_protection_provider.dart';
+import '../models/mushaf_models.dart';
 import '../models/verse.dart';
 import '../widgets/verse_card.dart';
 import '../data/quran_repository.dart';
@@ -108,6 +110,8 @@ class _ReadingScreenState extends State<ReadingScreen> {
   bool _isSurahTransitionInFlight = false;
   Timer? _menuAutoHideTimer;
   DateTime? _lastSurahSwitchTime;
+  MushafAudioProvider? _audioProviderListenerRef;
+  String? _lastSyncedAudioVerseKey;
 
   void _startAutoHideTimer() {
     _menuAutoHideTimer?.cancel();
@@ -152,7 +156,39 @@ class _ReadingScreenState extends State<ReadingScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final audioProv = Provider.of<MushafAudioProvider>(context, listen: false);
+    if (!identical(_audioProviderListenerRef, audioProv)) {
+      _audioProviderListenerRef?.removeListener(_handleAudioVerseChanged);
+      _audioProviderListenerRef = audioProv;
+      _audioProviderListenerRef!.addListener(_handleAudioVerseChanged);
+    }
+  }
+
+  void _handleAudioVerseChanged() {
+    if (!mounted) return;
+    final key = _audioProviderListenerRef?.currentVerseKey;
+    if (key == null) {
+      _lastSyncedAudioVerseKey = null;
+      return;
+    }
+    if (key == _lastSyncedAudioVerseKey || verses.isEmpty) return;
+    _lastSyncedAudioVerseKey = key;
+
+    final targetIndex = verses.indexWhere((v) => '${v.surahId}:${v.id}' == key);
+    if (targetIndex == -1) return;
+    final progress = Provider.of<ProgressProvider>(context, listen: false);
+    if (progress.lastVerseIndex == targetIndex &&
+        _currentPageIndex == _pageIndexForVerseIndex(targetIndex)) {
+      return;
+    }
+    unawaited(_goToVerseIndex(targetIndex, stopAudio: false));
+  }
+
+  @override
   void dispose() {
+    _audioProviderListenerRef?.removeListener(_handleAudioVerseChanged);
     _verseCardController.dispose();
     _versePageController.dispose();
     _menuAutoHideTimer?.cancel();
@@ -632,9 +668,11 @@ class _ReadingScreenState extends State<ReadingScreen> {
     _goToVerseIndex(index);
   }
 
-  Future<void> _goToVerseIndex(int index) async {
+  Future<void> _goToVerseIndex(int index, {bool stopAudio = true}) async {
     if (verses.isEmpty) return;
-    _verseCardController.stopAudio?.call();
+    if (stopAudio) {
+      _verseCardController.stopAudio?.call();
+    }
     final provider = Provider.of<ProgressProvider>(context, listen: false);
     final targetVerseIndex = index.clamp(0, verses.length - 1).toInt();
     final targetPageIndex = _pageIndexForVerseIndex(targetVerseIndex);
@@ -685,7 +723,12 @@ class _ReadingScreenState extends State<ReadingScreen> {
   }
 
   void _handleVersePageChanged(int index, ProgressProvider provider) {
-    _verseCardController.stopAudio?.call();
+    final audioActive =
+        Provider.of<MushafAudioProvider>(context, listen: false)
+            .hasActivePlayback;
+    if (!_isProgrammaticPageMove && !audioActive) {
+      _verseCardController.stopAudio?.call();
+    }
     if (_isMenuVisible) {
       setState(() {
         _isMenuVisible = false;
@@ -1002,6 +1045,24 @@ class _ReadingScreenState extends State<ReadingScreen> {
       useExplicitProgressProfile: true,
       splitLandscape: isLandscape,
       controller: _verseCardController,
+      onPlayFromVerse: () async {
+        final audioProvider = context.read<MushafAudioProvider>();
+        final mushafVerses = verses
+            .map(
+              (v) => MushafVerse(
+                verseKey: '${v.surahId}:${v.id}',
+                surahId: v.surahId,
+                verseId: v.id,
+                words: const [],
+              ),
+            )
+            .toList(growable: false);
+        _lastSyncedAudioVerseKey = '${currentVerse.surahId}:${currentVerse.id}';
+        await audioProvider.playSurahVerses(
+          verses: mushafVerses,
+          startIndex: verseIndex,
+        );
+      },
     );
 
     final verseNumber = int.tryParse(currentVerse.id) ?? -1;
@@ -2833,21 +2894,75 @@ class _ReadingScreenState extends State<ReadingScreen> {
                           ),
                         ),
                       ),
-                      // 4. Floating Verse Action Menu (portrait; landscape moves it into the top row)
-                      if (!isLandscape)
-                      Consumer<ProgressProvider>(
-                        builder: (context, progressProv, child) {
+                      // 4. Floating Verse Action Menu / Audio Player Bar
+                      Consumer2<ProgressProvider, MushafAudioProvider>(
+                        builder: (context, progressProv, audioProvider, child) {
                           final currentIndex = progressProv.lastVerseIndex;
                           final hasActiveVerse =
                               verses.isNotEmpty &&
                               !_isOnIntroPage &&
                               currentIndex >= 0 &&
                               currentIndex < verses.length;
+                          final isAudioBarActive =
+                              audioProvider.hasActivePlayback;
+
+                          if (isLandscape) {
+                            if (!isAudioBarActive) {
+                              return const SizedBox.shrink();
+                            }
+                            return Positioned(
+                              bottom: 10,
+                              left: 16,
+                              right: 16,
+                              child: SafeArea(
+                                top: false,
+                                child: Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 480,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.surface,
+                                        borderRadius: BorderRadius.circular(16),
+                                        border: Border.all(
+                                          color: colors.borderSoft,
+                                          width: 1,
+                                        ),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.black.withValues(
+                                              alpha: isDark ? 0.35 : 0.08,
+                                            ),
+                                            blurRadius: 12,
+                                            offset: const Offset(0, 4),
+                                          ),
+                                        ],
+                                      ),
+                                      child: _buildMeaningAudioControlBar(
+                                        context,
+                                        colors,
+                                        isDark,
+                                        audioProvider,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
+
+                          final showBar = hasActiveVerse || isAudioBarActive;
 
                           return AnimatedPositioned(
                             duration: const Duration(milliseconds: 200),
                             curve: Curves.easeInOut,
-                            bottom: hasActiveVerse
+                            bottom: showBar
                                 ? (_isMenuVisible ? 74 : 10)
                                 : -100,
                             left: 16,
@@ -2855,19 +2970,24 @@ class _ReadingScreenState extends State<ReadingScreen> {
                             child: SafeArea(
                               top: false,
                               child: IgnorePointer(
-                                ignoring: !hasActiveVerse,
+                                ignoring: !showBar,
                                 child: AnimatedOpacity(
                                   duration: const Duration(milliseconds: 200),
-                                  opacity: hasActiveVerse ? 1.0 : 0.0,
+                                  opacity: showBar ? 1.0 : 0.0,
                                   child: Container(
-                                    padding: const EdgeInsets.symmetric(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: isAudioBarActive ? 14 : 0,
                                       vertical: 8,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: colors.background,
+                                      color: isAudioBarActive
+                                          ? colors.surface
+                                          : colors.background,
                                       borderRadius: BorderRadius.circular(16),
                                       border: Border.all(
-                                        color: isDark
+                                        color: isAudioBarActive
+                                            ? colors.borderSoft
+                                            : isDark
                                             ? Colors.blueGrey.shade800
                                                   .withValues(alpha: 0.4)
                                             : Colors.grey.shade200,
@@ -2876,17 +2996,42 @@ class _ReadingScreenState extends State<ReadingScreen> {
                                       boxShadow: [
                                         BoxShadow(
                                           color: Colors.black.withValues(
-                                            alpha: isDark ? 0.3 : 0.05,
+                                            alpha: isDark ? 0.3 : 0.06,
                                           ),
                                           blurRadius: 10,
                                           offset: const Offset(0, 4),
                                         ),
                                       ],
                                     ),
-                                    child: _buildFixedActionMenu(
-                                      context,
-                                      colors,
-                                      isDark,
+                                    child: AnimatedSwitcher(
+                                      duration: const Duration(
+                                        milliseconds: 220,
+                                      ),
+                                      switchInCurve: Curves.easeOutCubic,
+                                      switchOutCurve: Curves.easeInCubic,
+                                      child: isAudioBarActive
+                                          ? KeyedSubtree(
+                                              key: const ValueKey(
+                                                'meaning_audio_player',
+                                              ),
+                                              child:
+                                                  _buildMeaningAudioControlBar(
+                                                context,
+                                                colors,
+                                                isDark,
+                                                audioProvider,
+                                              ),
+                                            )
+                                          : KeyedSubtree(
+                                              key: const ValueKey(
+                                                'meaning_action_menu',
+                                              ),
+                                              child: _buildFixedActionMenu(
+                                                context,
+                                                colors,
+                                                isDark,
+                                              ),
+                                            ),
                                     ),
                                   ),
                                 ),
@@ -2915,6 +3060,174 @@ class _ReadingScreenState extends State<ReadingScreen> {
                 ),
         ),
       ),
+    );
+  }
+
+  Widget _buildMeaningAudioControlBar(
+    BuildContext context,
+    AppThemeColors colors,
+    bool isDark,
+    MushafAudioProvider audioProvider,
+  ) {
+    final settings = context.watch<SettingsProvider>();
+    final isThai = settings.isThai;
+    final currentKey = audioProvider.currentVerseKey ?? '';
+    final parts = currentKey.split(':');
+    final activeSurahId = parts.isNotEmpty && parts[0].isNotEmpty
+        ? parts[0]
+        : _currentSurah;
+    final surahName = widget.repository
+        .getSurahName(activeSurahId, isThai: isThai)
+        .replaceFirst(RegExp(r'^\d+\.\s*'), '');
+    final verseLabel = parts.length > 1
+        ? (isThai ? 'อายะฮฺ ${parts[1]}' : 'Ayah ${parts[1]}')
+        : '';
+
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                verseLabel.isNotEmpty ? '$surahName · $verseLabel' : surahName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.notoSansThai(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textStrong,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Material(
+                color: colors.primaryLight,
+                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                  onTap: () {
+                    _cancelAutoHideTimer();
+                    ReciterPickerSheet.show(context).then((_) {
+                      if (mounted && _isMenuVisible) {
+                        _startAutoHideTimer();
+                      }
+                    });
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                      border: Border.all(
+                        color: colors.primaryLightBorder,
+                        width: 1,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.graphic_eq_rounded,
+                          size: 13,
+                          color: colors.primary,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            settings.reciterDisplayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.notoSansThai(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: colors.primary,
+                            ),
+                          ),
+                        ),
+                        if (settings.playThaiTranslationAudio) ...[
+                          const SizedBox(width: 5),
+                          ThaiTranslationAudioBadge(
+                            colors: colors,
+                            isThai: isThai,
+                            onLightAccent: true,
+                          ),
+                        ],
+                        const SizedBox(width: 2),
+                        Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 14,
+                          color: colors.primary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 4),
+        IconButton(
+          tooltip: isThai ? 'อายะฮฺก่อนหน้า' : 'Previous Ayah',
+          icon: const Icon(Icons.skip_previous_rounded),
+          iconSize: 24,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          padding: EdgeInsets.zero,
+          color: colors.primary,
+          disabledColor: colors.textMuted.withValues(alpha: 0.35),
+          onPressed: audioProvider.hasPreviousVerse
+              ? audioProvider.previousVerse
+              : null,
+        ),
+        IconButton(
+          tooltip: audioProvider.isPlaying
+              ? (isThai ? 'พักเสียง' : 'Pause')
+              : (isThai ? 'เล่นต่อ' : 'Resume'),
+          icon: audioProvider.isLoading
+              ? SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: colors.primary,
+                  ),
+                )
+              : Icon(
+                  audioProvider.isPlaying
+                      ? Icons.pause_circle_filled_rounded
+                      : Icons.play_circle_fill_rounded,
+                ),
+          iconSize: 34,
+          constraints: const BoxConstraints(minWidth: 42, minHeight: 42),
+          padding: EdgeInsets.zero,
+          color: colors.primary,
+          onPressed: audioProvider.togglePlayPause,
+        ),
+        IconButton(
+          tooltip: isThai ? 'อายะฮฺถัดไป' : 'Next Ayah',
+          icon: const Icon(Icons.skip_next_rounded),
+          iconSize: 24,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          padding: EdgeInsets.zero,
+          color: colors.primary,
+          disabledColor: colors.textMuted.withValues(alpha: 0.35),
+          onPressed: audioProvider.hasNextVerse
+              ? audioProvider.nextVerse
+              : null,
+        ),
+        IconButton(
+          tooltip: isThai ? 'หยุดเล่นและกลับเมนูเดิม' : 'Stop Audio',
+          icon: const Icon(Icons.stop_rounded),
+          iconSize: 24,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          padding: EdgeInsets.zero,
+          color: colors.danger,
+          onPressed: audioProvider.stop,
+        ),
+      ],
     );
   }
 
@@ -3097,17 +3410,35 @@ class _ReadingScreenState extends State<ReadingScreen> {
                       color: colors.textStrong,
                     ),
                   ),
-                  subtitle: Text(
-                    Provider.of<SettingsProvider>(
-                      sheetContext,
-                      listen: false,
-                    ).reciterDisplayName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.notoSansThai(
-                      fontSize: 12,
-                      color: colors.textMuted,
-                    ),
+                  subtitle: Builder(
+                    builder: (subCtx) {
+                      final reciterSettings = Provider.of<SettingsProvider>(
+                        subCtx,
+                        listen: false,
+                      );
+                      return Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              reciterSettings.reciterDisplayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.notoSansThai(
+                                fontSize: 12,
+                                color: colors.textMuted,
+                              ),
+                            ),
+                          ),
+                          if (reciterSettings.playThaiTranslationAudio) ...[
+                            const SizedBox(width: 6),
+                            ThaiTranslationAudioBadge(
+                              colors: colors,
+                              isThai: isThaiLang,
+                            ),
+                          ],
+                        ],
+                      );
+                    },
                   ),
                   onTap: () {
                     Navigator.pop(sheetContext);

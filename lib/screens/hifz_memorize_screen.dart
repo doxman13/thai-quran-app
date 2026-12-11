@@ -3647,7 +3647,9 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                               sectionLabel(
                                 isThai ? 'เสียงผู้อ่าน' : 'RECITATION VOICE',
                               ),
-                              const ReciterSelectorTile(),
+                              const ReciterSelectorTile(
+                                showThaiPairingBadge: false,
+                              ),
                               const SizedBox(height: 16),
 
                               // ── 4. General & Session Section ──

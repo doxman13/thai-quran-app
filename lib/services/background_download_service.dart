@@ -13,7 +13,7 @@ Future<void> initializeDownloadService() async {
   return;
 }
 
-Future<bool> requestNotificationPermission() async {
+Future<bool> requestAndroidNotificationPermission() async {
   try {
     final androidPlugin = flutterLocalNotificationsPlugin
         .resolvePlatformSpecificImplementation<
@@ -21,6 +21,20 @@ Future<bool> requestNotificationPermission() async {
     if (androidPlugin != null) {
       final granted = await androidPlugin.requestNotificationsPermission();
       return granted ?? false;
+    }
+  } catch (e) {
+    debugPrint('Error requesting Android notification permission: $e');
+  }
+  return false;
+}
+
+Future<bool> requestNotificationPermission() async {
+  try {
+    final androidPlugin = flutterLocalNotificationsPlugin
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+    if (androidPlugin != null) {
+      return await requestAndroidNotificationPermission();
     }
 
     final iosPlugin = flutterLocalNotificationsPlugin

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:just_audio/just_audio.dart';
@@ -6,8 +7,10 @@ import 'package:just_audio_background/just_audio_background.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/audio/umar_thai_audio.dart';
 import '../data/quran_foundation_repository.dart';
 import '../models/mushaf_models.dart';
+import '../services/background_download_service.dart';
 import 'settings_provider.dart';
 
 class MushafAudioProvider extends ChangeNotifier {
@@ -31,11 +34,16 @@ class MushafAudioProvider extends ChangeNotifier {
 
   final Map<int, Map<String, dynamic>> _chapterDataCache = {};
   int _reciterId = 7;
+  bool _playThaiTranslationAudio = false;
+  bool _includeThaiTranslation = false;
   bool _needsReloadOnPlay = false;
   bool _reciterSyncedFromSettings = false;
+  bool _thaiAudioSyncedFromSettings = false;
+  bool _requestedAudioNotificationPermission = false;
   bool _disposed = false;
 
   int get reciterId => _reciterId;
+  bool get playThaiTranslationAudio => _playThaiTranslationAudio;
 
   ReciterOption get currentReciter {
     return kSupportedReciters.firstWhere(
@@ -108,6 +116,65 @@ class MushafAudioProvider extends ChangeNotifier {
     );
   }
 
+  Future<void> setPlayThaiTranslationAudio(
+    bool enabled, {
+    bool reloadIfActive = true,
+    bool forceReload = false,
+    bool deferNotify = false,
+  }) async {
+    _thaiAudioSyncedFromSettings = true;
+    if (_playThaiTranslationAudio == enabled) {
+      if (forceReload &&
+          _includeThaiTranslation &&
+          !_isPlaying &&
+          _playlist.isNotEmpty &&
+          _playlistIndex >= 0) {
+        await _audioPlayer.play();
+      }
+      return;
+    }
+    _playThaiTranslationAudio = enabled;
+    final wasActive = _isPlaying || _isLoading;
+    final hasLoadedPlaylist =
+        _includeThaiTranslation && _playlist.isNotEmpty && _playlistIndex >= 0;
+
+    if (deferNotify) {
+      scheduleMicrotask(() {
+        if (!_disposed) notifyListeners();
+      });
+    } else {
+      notifyListeners();
+    }
+
+    if ((forceReload || (reloadIfActive && wasActive)) && hasLoadedPlaylist) {
+      final targetIndex = _playlistIndex;
+      _currentIndexSubscription?.cancel();
+      _currentIndexSubscription = null;
+      await _audioPlayer.stop();
+      await _loadAndPlayPlaylist(targetIndex);
+    } else if (hasLoadedPlaylist && _currentVerseKey != null) {
+      _needsReloadOnPlay = true;
+      _currentIndexSubscription?.cancel();
+      _currentIndexSubscription = null;
+      await _audioPlayer.stop();
+    }
+  }
+
+  void syncThaiTranslationFromSettings(bool enabled) {
+    _thaiAudioSyncedFromSettings = true;
+    if (_playThaiTranslationAudio == enabled) return;
+    final inBuild =
+        WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks;
+    unawaited(
+      setPlayThaiTranslationAudio(
+        enabled,
+        reloadIfActive: false,
+        deferNotify: inBuild,
+      ),
+    );
+  }
+
   MushafAudioProvider({QuranFoundationRepository? audioRepository})
       : _audioRepository = audioRepository ?? QuranFoundationRepository() {
     _initPlayerStateListener();
@@ -118,13 +185,23 @@ class MushafAudioProvider extends ChangeNotifier {
   Future<void> _loadReciterPreference() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (_reciterSyncedFromSettings) return;
-      final savedId = prefs.getInt('selected_reciter_id') ?? 7;
-      if (_reciterId != savedId) {
-        _reciterId = savedId;
-        _chapterDataCache.clear();
-        if (!_disposed) notifyListeners();
+      var changed = false;
+      if (!_reciterSyncedFromSettings) {
+        final savedId = prefs.getInt('selected_reciter_id') ?? 7;
+        if (_reciterId != savedId) {
+          _reciterId = savedId;
+          _chapterDataCache.clear();
+          changed = true;
+        }
       }
+      if (!_thaiAudioSyncedFromSettings) {
+        final savedThai = prefs.getBool('play_thai_translation_audio') ?? false;
+        if (_playThaiTranslationAudio != savedThai) {
+          _playThaiTranslationAudio = savedThai;
+          changed = true;
+        }
+      }
+      if (changed && !_disposed) notifyListeners();
     } catch (_) {}
   }
 
@@ -133,6 +210,12 @@ class MushafAudioProvider extends ChangeNotifier {
   // Getters
   bool get isPlaying => _isPlaying;
   bool get isLoading => _isLoading;
+  bool get hasActivePlayback => _currentVerseKey != null;
+  bool get hasPreviousVerse =>
+      _playlistIndex > 0 || (_isContinuous && (_currentPageNumber ?? 0) > 1);
+  bool get hasNextVerse =>
+      (_playlistIndex >= 0 && _playlistIndex + 1 < _playlist.length) ||
+      _isContinuous;
   double get volume => _volume;
   String? get currentVerseKey => _currentVerseKey;
   int? get currentPageNumber => _currentPageNumber;
@@ -220,6 +303,7 @@ class MushafAudioProvider extends ChangeNotifier {
     _playlistIndex = startVerseIndex.clamp(0, verses.length - 1);
     _isContinuous = true;
     _prependBismillah = true;
+    _includeThaiTranslation = true;
     _currentVerseKey = _playlist[_playlistIndex].verseKey;
     _isLoading = true;
     notifyListeners();
@@ -241,6 +325,7 @@ class MushafAudioProvider extends ChangeNotifier {
     _playlist = List.from(pageVerses);
     _isContinuous = continuous;
     _prependBismillah = true;
+    _includeThaiTranslation = true;
 
     final index = _playlist.indexWhere((v) => v.verseKey == verseKey);
     final startIndex = index != -1 ? index : 0;
@@ -253,10 +338,33 @@ class MushafAudioProvider extends ChangeNotifier {
     await _loadAndPlayPlaylist(startIndex);
   }
 
+  Future<void> playSurahVerses({
+    required List<MushafVerse> verses,
+    int startIndex = 0,
+  }) async {
+    if (verses.isEmpty) return;
+
+    _isPreparingPlayback = true;
+    _isContinuous = false;
+    _prependBismillah = true;
+    _includeThaiTranslation = true;
+    _currentPageNumber = null;
+    _mushafId = null;
+    _playlist = List.from(verses);
+    _playlistIndex = startIndex.clamp(0, verses.length - 1);
+    _currentVerseKey = _playlist[_playlistIndex].verseKey;
+    _isLoading = true;
+    notifyListeners();
+
+    await _stopForRestart();
+    await _loadAndPlayPlaylist(_playlistIndex);
+  }
+
   Future<void> playSingleIndependentVerse(String verseKey) async {
     _isPreparingPlayback = true;
     _isContinuous = false;
     _prependBismillah = true;
+    _includeThaiTranslation = true;
     _currentPageNumber = null;
     _mushafId = null;
 
@@ -312,6 +420,7 @@ class MushafAudioProvider extends ChangeNotifier {
     _isPreparingPlayback = true;
     _isContinuous = false;
     _prependBismillah = false;
+    _includeThaiTranslation = false;
     _currentPageNumber = null;
     _mushafId = null;
     _playlist = expanded;
@@ -386,15 +495,26 @@ class MushafAudioProvider extends ChangeNotifier {
     return playlistIdx.clamp(0, sourceCount - 1);
   }
 
+  Future<void> _ensureAudioNotificationPermission() async {
+    if (_requestedAudioNotificationPermission) return;
+    _requestedAudioNotificationPermission = true;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    await requestAndroidNotificationPermission();
+  }
+
   Future<void> _loadAndPlayPlaylist(int startVerseIndex) async {
     _needsReloadOnPlay = false;
     _isLoading = true;
     notifyListeners();
 
+    await _ensureAudioNotificationPermission();
+
     try {
       final built = await _buildAudioSources(
         _playlist,
         prependBismillah: _prependBismillah,
+        includeThaiTranslation:
+            _includeThaiTranslation && _playThaiTranslationAudio,
       );
       if (built.sources.isEmpty) {
         await stop();
@@ -664,8 +784,13 @@ class MushafAudioProvider extends ChangeNotifier {
       buildAudioSourcesForTest(
     List<MushafVerse> verses, {
     required bool prependBismillah,
+    bool includeThaiTranslation = false,
   }) =>
-          _buildAudioSources(verses, prependBismillah: prependBismillah);
+          _buildAudioSources(
+            verses,
+            prependBismillah: prependBismillah,
+            includeThaiTranslation: includeThaiTranslation,
+          );
 
   Future<({AudioSource source, bool fromChapterRecitation})> _resolveVerseSource(
     MushafVerse verse, {
@@ -791,6 +916,7 @@ class MushafAudioProvider extends ChangeNotifier {
       _buildAudioSources(
     List<MushafVerse> verses, {
     bool prependBismillah = false,
+    bool includeThaiTranslation = false,
   }) async {
     final List<AudioSource> sources = [];
     final List<int> sourceToPlaylistIndex = [];
@@ -829,6 +955,26 @@ class MushafAudioProvider extends ChangeNotifier {
 
       sources.add(resolved.source);
       sourceToPlaylistIndex.add(playlistIdx);
+
+      if (includeThaiTranslation) {
+        final thaiUrl = getUmarThaiVerseAudioUrl(surahNumber, verseNumber);
+        if (thaiUrl != null) {
+          sources.add(
+            AudioSource.uri(
+              Uri.parse(thaiUrl),
+              tag: MediaItem(
+                id: '${verse.verseKey}_thai_umar',
+                album: 'Thai Translation · $umarThaiGroupLabel',
+                title:
+                    'Surah ${verse.surahId} - Verse ${verse.verseId} ($umarThaiReciterNameTh)',
+                artist: umarThaiReciterNameTh,
+                artUri: defaultArtUri,
+              ),
+            ),
+          );
+          sourceToPlaylistIndex.add(playlistIdx);
+        }
+      }
     }
     return (
       sources: sources,

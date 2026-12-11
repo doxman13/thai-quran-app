@@ -295,6 +295,25 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  // Thai translation voice pairing (Umar Aphichat Sujitwansri / เพจ ด้วยรักทีวี).
+  // Persisted device-locally in SharedPreferences; not synced to Supabase.
+  static const String _playThaiTranslationAudioKey =
+      'play_thai_translation_audio';
+  bool _playThaiTranslationAudio = false;
+  bool get playThaiTranslationAudio => _playThaiTranslationAudio;
+
+  Future<void> setPlayThaiTranslationAudio(bool value) async {
+    if (_playThaiTranslationAudio == value) return;
+    _playThaiTranslationAudio = value;
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_playThaiTranslationAudioKey, value);
+    } catch (e) {
+      debugPrint('Error saving playThaiTranslationAudio: $e');
+    }
+  }
+
   // New dual-slot getters
   String get primaryTranslationId => _primaryTranslationId;
   String? get secondaryTranslationId => _secondaryTranslationId;
@@ -615,6 +634,8 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
     _translationFontSize = prefs.getDouble('translationFontSize') ?? 16.0;
     _themeColor = _normalizeThemeColor(prefs.getString('themeColor') ?? 'teal');
     _reciterId = prefs.getInt(_reciterIdKey) ?? 7;
+    _playThaiTranslationAudio =
+        prefs.getBool(_playThaiTranslationAudioKey) ?? false;
     _settingsUpdatedAt =
         DateTime.tryParse(prefs.getString('settingsUpdatedAt') ?? '') ??
         DateTime.fromMillisecondsSinceEpoch(0);
@@ -825,18 +846,20 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void setArabicFontSize(double value) async {
-    _arabicFontSize = value;
+    final rounded = value.roundToDouble();
+    _arabicFontSize = rounded;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble('arabicFontSize', value);
+    await prefs.setDouble('arabicFontSize', rounded);
     // Device-local setting: keep in SharedPreferences, do not override desktop web font size
   }
 
   void setTranslationFontSize(double value) async {
-    _translationFontSize = value;
+    final rounded = value.roundToDouble();
+    _translationFontSize = rounded;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setDouble('translationFontSize', value);
+    await prefs.setDouble('translationFontSize', rounded);
     // Device-local setting: keep in SharedPreferences, do not override desktop web font size
   }
 

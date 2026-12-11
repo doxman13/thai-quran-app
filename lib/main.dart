@@ -110,7 +110,10 @@ class ThaiQuranBootstrap extends StatelessWidget {
               create: (_) => MushafAudioProvider(),
               update: (_, settings, audio) =>
                   (audio ?? MushafAudioProvider())
-                    ..syncReciterFromSettings(settings.reciterId),
+                    ..syncReciterFromSettings(settings.reciterId)
+                    ..syncThaiTranslationFromSettings(
+                      settings.playThaiTranslationAudio,
+                    ),
             ),
             ChangeNotifierProvider(create: (_) => RecitationTrackerProvider()),
           ],

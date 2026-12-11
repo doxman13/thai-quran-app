@@ -25,6 +25,7 @@ import 'tadabbur_panel.dart';
 import 'verse_share_sheet.dart';
 import 'word_by_word_strip.dart';
 import 'tajweed_text.dart';
+import 'tafsir_viewer.dart';
 import '../services/footnote_service.dart';
 import '../services/tajweed_service.dart';
 import '../providers/supabase_provider.dart';
@@ -102,6 +103,7 @@ class VerseCard extends StatefulWidget {
   final bool useExplicitProgressProfile;
   final bool splitLandscape;
   final VerseCardController? controller;
+  final Future<void> Function()? onPlayFromVerse;
 
   const VerseCard({
     super.key,
@@ -112,6 +114,7 @@ class VerseCard extends StatefulWidget {
     this.useExplicitProgressProfile = false,
     this.splitLandscape = false,
     this.controller,
+    this.onPlayFromVerse,
   });
 
   @override
@@ -221,23 +224,21 @@ class _VerseCardState extends State<VerseCard> {
   void _bindController() {
     if (widget.controller != null && _isActiveCard()) {
       widget.controller!.toggleTafsir = () {
-        if (_getTafsir() != null) {
-          setState(() {
-            _showTafsirBox = !_showTafsirBox;
-            _showAuditBox = false;
-            _updateControllerState();
+        setState(() {
+          _showTafsirBox = !_showTafsirBox;
+          _showAuditBox = false;
+          _updateControllerState();
+        });
+        if (_showTafsirBox) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_tafsirKey.currentContext != null) {
+              Scrollable.ensureVisible(
+                _tafsirKey.currentContext!,
+                duration: const Duration(milliseconds: 400),
+                curve: Curves.easeInOutCubic,
+              );
+            }
           });
-          if (_showTafsirBox) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (_tafsirKey.currentContext != null) {
-                Scrollable.ensureVisible(
-                  _tafsirKey.currentContext!,
-                  duration: const Duration(milliseconds: 400),
-                  curve: Curves.easeInOutCubic,
-                );
-              }
-            });
-          }
         }
       };
       widget.controller!.toggleAudit = () {
@@ -331,7 +332,7 @@ class _VerseCardState extends State<VerseCard> {
         isAudioLoading: _isAudioLoading,
         showTafsirBox: _showTafsirBox,
         showAuditBox: _showAuditBox,
-        hasTafsir: _getTafsir() != null,
+        hasTafsir: true,
         isBookmarked: Provider.of<LocalReadingProvider>(
           context,
           listen: false,
@@ -802,13 +803,17 @@ class _VerseCardState extends State<VerseCard> {
     final mushafAudio = Provider.of<MushafAudioProvider>(context, listen: false);
     final verseKey = '${widget.verse.surahId}:${widget.verse.id}';
 
-    if (_isAudioPlaying) {
-      await mushafAudio.stop();
+    if (mushafAudio.currentVerseKey == verseKey) {
+      await mushafAudio.togglePlayPause();
       return;
     }
 
     try {
-      await mushafAudio.playSingleIndependentVerse(verseKey);
+      if (widget.onPlayFromVerse != null) {
+        await widget.onPlayFromVerse!();
+      } else {
+        await mushafAudio.playSingleIndependentVerse(verseKey);
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -862,7 +867,6 @@ class _VerseCardState extends State<VerseCard> {
     }
 
     final colors = settings.getAppColors();
-    final themeColor = settings.getPrimaryColor();
     final bodyTextColor = colors.textStrong;
     final arabicTextColor = isDark
         ? const Color(0xFFD7E0EA)
@@ -1083,183 +1087,30 @@ class _VerseCardState extends State<VerseCard> {
                   ),
               ],
 
-              const SizedBox(height: 12),
-
               // Heart (favorite) button row (landscape moves this to the action bar)
-              if (!isLandscapeSplit)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  _buildActionIcon(
-                    tooltip: isFavorited
-                        ? 'Remove from favorites'
-                        : 'Add to favorites',
-                    icon: isFavorited
-                        ? Icons.favorite_rounded
-                        : Icons.favorite_border_rounded,
-                    active: isFavorited,
-                    color: colorScheme.error,
-                    onPressed: () {
-                      final currentNoteObj = notesProv.getNoteObjectForVerse(
-                        widget.verse.surahId,
-                        widget.verse.id,
-                      );
-                      _handleFavoriteTap(notesProv, currentNoteObj);
-                    },
-                  ),
-                ],
-              ),
-
-              // Collapsible Short Tafsir
-              if (_showTafsirBox && _getTafsir() != null) ...[
-                const SizedBox(height: 8),
-                Container(
-                  key: _tafsirKey,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF0F172A)
-                        : const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: isDark
-                          ? Colors.blueGrey.shade800
-                          : Colors.grey.shade200,
+              if (!isLandscapeSplit) ...[
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    _buildActionIcon(
+                      tooltip: isFavorited
+                          ? 'Remove from favorites'
+                          : 'Add to favorites',
+                      icon: isFavorited
+                          ? Icons.favorite_rounded
+                          : Icons.favorite_border_rounded,
+                      active: isFavorited,
+                      color: colorScheme.error,
+                      onPressed: () {
+                        final currentNoteObj = notesProv.getNoteObjectForVerse(
+                          widget.verse.surahId,
+                          widget.verse.id,
+                        );
+                        _handleFavoriteTap(notesProv, currentNoteObj);
+                      },
                     ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Short tafsir',
-                            style: GoogleFonts.notoSansThai(
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              color: themeColor,
-                            ),
-                          ),
-                          Text(
-                            _getTafsirSource() ??
-                                'QuranEnc Thai Mokhtasar',
-                            style: GoogleFonts.notoSansThai(
-                              fontSize: 10,
-                              color: isDark
-                                  ? Colors.blueGrey.shade300
-                                  : Colors.blueGrey.shade500,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _isNonThaiPrimary() 
-                            ? _getTafsir()!
-                            : thaiTextProtection.protect(_getTafsir()!),
-                        locale: _isNonThaiPrimary() ? null : const Locale('th', 'TH'),
-                        style: _isNonThaiPrimary()
-                          ? GoogleFonts.notoSansThai(
-                              fontSize: 15,
-                              height: 1.5,
-                              color: isDark
-                                  ? const Color(0xFFE2E8F0)
-                                  : const Color(0xFF334155),
-                              fontWeight: FontWeight.w400,
-                            )
-                          : GoogleFonts.notoSansThai(
-                              fontSize: 17,
-                              height: 1.7,
-                              color: isDark
-                                  ? const Color(0xFFE2E8F0)
-                                  : const Color(0xFF334155),
-                              fontWeight: FontWeight.w400,
-                            ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-
-              // Collapsible Audit Input
-              if (_showAuditBox) ...[
-                const SizedBox(height: 8),
-                Container(
-                  key: _auditKey,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isDark ? Colors.black26 : Colors.red.shade50,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: Colors.red.withValues(alpha: 0.1),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      TextField(
-                        controller: _auditController,
-                        minLines: 3,
-                        maxLines: 6,
-                        style: GoogleFonts.notoSansThai(fontSize: 15),
-                        decoration: InputDecoration(
-                          hintText: 'Enter audit error report/fix details...',
-                          hintStyle: GoogleFonts.notoSansThai(fontSize: 14),
-                          border: const OutlineInputBorder(),
-                          contentPadding: const EdgeInsets.all(10),
-                          isDense: true,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          TextButton(
-                            onPressed: () => setState(() {
-                              _showAuditBox = false;
-                              _updateControllerState();
-                            }),
-                            child: Text(
-                              'Cancel',
-                              style: GoogleFonts.notoSansThai(
-                                fontSize: 12,
-                                color: Colors.grey,
-                              ),
-                            ),
-                          ),
-                          ElevatedButton(
-                            onPressed: _isSavingAudit
-                                ? null
-                                : _submitAuditComment,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.red.shade700,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 6,
-                              ),
-                            ),
-                            child: _isSavingAudit
-                                ? const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : Text(
-                                    _auditSaved ? 'Saved ✓' : 'Submit Audit',
-                                    style: GoogleFonts.notoSansThai(
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                  ],
                 ),
               ],
                   ],
@@ -1282,13 +1133,119 @@ class _VerseCardState extends State<VerseCard> {
                       isDark: isDark,
                       arabicStyle: arabicStyle,
                       colorScheme: colorScheme,
-                      topSpacing: 8,
+                      topSpacing: 0,
                     ),
                   ),
                 ),
               ],
             ],
           ),
+
+          // Collapsible Dual-Source Tafsir (spans full width in landscape 2-column mode)
+          if (_showTafsirBox) ...[
+            const SizedBox(height: 12),
+            Container(
+              key: _tafsirKey,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(AppTheme.radius),
+                border: Border.all(color: colors.borderSoft),
+              ),
+              child: TafsirViewer(
+                surahId: widget.verse.surahId,
+                surahName: isThai
+                    ? (offlineSurahNamesTh[widget.verse.surahId] ?? '')
+                    : (offlineSurahNamesEn[widget.verse.surahId] ?? ''),
+                verseId: widget.verse.id,
+                shortTafsir: _getTafsir(),
+                shortTafsirSource: _getTafsirSource(),
+                isThai: isThai,
+                allowExpand: true,
+              ),
+            ),
+          ],
+
+          // Collapsible Audit Input (spans full width in landscape 2-column mode)
+          if (_showAuditBox) ...[
+            const SizedBox(height: 8),
+            Container(
+              key: _auditKey,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark ? Colors.black26 : Colors.red.shade50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: Colors.red.withValues(alpha: 0.1),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  TextField(
+                    controller: _auditController,
+                    minLines: 3,
+                    maxLines: 6,
+                    style: GoogleFonts.notoSansThai(fontSize: 15),
+                    decoration: InputDecoration(
+                      hintText: 'Enter audit error report/fix details...',
+                      hintStyle: GoogleFonts.notoSansThai(fontSize: 14),
+                      border: const OutlineInputBorder(),
+                      contentPadding: const EdgeInsets.all(10),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _showAuditBox = false;
+                          _updateControllerState();
+                        }),
+                        child: Text(
+                          'Cancel',
+                          style: GoogleFonts.notoSansThai(
+                            fontSize: 12,
+                            color: Colors.grey,
+                          ),
+                        ),
+                      ),
+                      ElevatedButton(
+                        onPressed: _isSavingAudit
+                            ? null
+                            : _submitAuditComment,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.red.shade700,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 6,
+                          ),
+                        ),
+                        child: _isSavingAudit
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Text(
+                                _auditSaved ? 'Saved ✓' : 'Submit Audit',
+                                style: GoogleFonts.notoSansThai(
+                                  fontSize: 12,
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

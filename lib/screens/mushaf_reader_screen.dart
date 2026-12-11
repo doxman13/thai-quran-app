@@ -34,6 +34,7 @@ import '../providers/supabase_provider.dart';
 import 'reading_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/reciter_picker_sheet.dart';
+import '../widgets/tafsir_viewer.dart';
 import '../widgets/word_by_word_strip.dart';
 
 class MushafReaderScreen extends StatefulWidget {
@@ -4218,6 +4219,14 @@ class _FloatingAudioControlBar extends StatelessWidget {
                                     ),
                                   ),
                                 ),
+                                if (settings.playThaiTranslationAudio) ...[
+                                  const SizedBox(width: 5),
+                                  ThaiTranslationAudioBadge(
+                                    colors: colors,
+                                    isThai: isThai,
+                                    onLightAccent: true,
+                                  ),
+                                ],
                                 const SizedBox(width: 2),
                                 Icon(
                                   Icons.keyboard_arrow_down_rounded,
@@ -5293,51 +5302,24 @@ class _MushafVerseDetailSheetState extends State<_MushafVerseDetailSheet> {
                         ],
                       ),
                     ),
-                    // Short Tafsir Box
-                    if (widget.shortTafsir != null &&
-                        widget.shortTafsir!.trim().isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceMuted,
-                          borderRadius: BorderRadius.circular(AppTheme.radius),
-                          border: Border.all(color: colors.borderSoft),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.auto_stories_rounded,
-                                  size: 14,
-                                  color: Color(0xFFD97706),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  isThai ? 'คำอธิบายอย่างย่อ (Al-Mukhtasar)' : 'Tafsir Al-Mukhtasar',
-                                  style: GoogleFonts.notoSansThai(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: const Color(0xFFD97706),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              widget.shortTafsir!,
-                              style: GoogleFonts.notoSansThai(
-                                fontSize: 14,
-                                height: 1.6,
-                                color: colors.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
+                    // Dual-Source Tafsir Switcher (Al-Mukhtasar & Tazkirul Quran)
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: colors.surface,
+                        borderRadius: BorderRadius.circular(AppTheme.radius),
+                        border: Border.all(color: colors.borderSoft),
                       ),
-                    ],
+                      child: TafsirViewer(
+                        surahId: widget.surahId,
+                        surahName: surahName,
+                        verseId: widget.verseId,
+                        shortTafsir: widget.shortTafsir,
+                        isThai: isThai,
+                        allowExpand: true,
+                      ),
+                    ),
                   ],
                 ),
               ),

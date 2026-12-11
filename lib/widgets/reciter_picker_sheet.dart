@@ -6,6 +6,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:provider/provider.dart';
 
+import '../core/audio/umar_thai_audio.dart';
 import '../providers/mushaf_audio_provider.dart';
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
@@ -46,6 +47,8 @@ class ReciterPickerSheet extends StatefulWidget {
 }
 
 class _ReciterPickerSheetState extends State<ReciterPickerSheet> {
+  static const int _thaiPreviewId = -1;
+
   AudioPlayer? _previewPlayer;
   int? _previewingReciterId;
   int? _loadingPreviewReciterId;
@@ -113,8 +116,40 @@ class _ReciterPickerSheetState extends State<ReciterPickerSheet> {
   }
 
   Future<void> _togglePreview(ReciterOption reciter) async {
-    if (_previewingReciterId == reciter.id ||
-        _loadingPreviewReciterId == reciter.id) {
+    await _startPreviewAudio(
+      previewId: reciter.id,
+      url: reciter.previewAudioUrl,
+      tag: MediaItem(
+        id: 'reciter_preview_${reciter.id}',
+        album: 'Quran Reciter Preview',
+        title: 'Al-Fatihah 1:2',
+        artist: reciter.name,
+      ),
+    );
+  }
+
+  Future<void> _toggleThaiPreview() async {
+    final previewUrl = getUmarThaiVerseAudioUrl(1, 2);
+    if (previewUrl == null) return;
+    await _startPreviewAudio(
+      previewId: _thaiPreviewId,
+      url: previewUrl,
+      tag: const MediaItem(
+        id: 'reciter_preview_thai_umar',
+        album: 'Thai Translation Preview',
+        title: 'Al-Fatihah 1:2 ($umarThaiReciterNameTh)',
+        artist: umarThaiReciterNameTh,
+      ),
+    );
+  }
+
+  Future<void> _startPreviewAudio({
+    required int previewId,
+    required String url,
+    required MediaItem tag,
+  }) async {
+    if (_previewingReciterId == previewId ||
+        _loadingPreviewReciterId == previewId) {
       await _stopPreview();
       return;
     }
@@ -124,7 +159,7 @@ class _ReciterPickerSheetState extends State<ReciterPickerSheet> {
     if (!mounted || token != _previewRequestToken) return;
 
     setState(() {
-      _loadingPreviewReciterId = reciter.id;
+      _loadingPreviewReciterId = previewId;
       _previewingReciterId = null;
     });
 
@@ -146,21 +181,13 @@ class _ReciterPickerSheetState extends State<ReciterPickerSheet> {
 
       final player = _ensurePreviewPlayer();
       await player.setAudioSource(
-        AudioSource.uri(
-          Uri.parse(reciter.previewAudioUrl),
-          tag: MediaItem(
-            id: 'reciter_preview_${reciter.id}',
-            album: 'Quran Reciter Preview',
-            title: 'Al-Fatihah 1:2',
-            artist: reciter.name,
-          ),
-        ),
+        AudioSource.uri(Uri.parse(url), tag: tag),
       );
       if (!mounted || token != _previewRequestToken) return;
 
       setState(() {
         _loadingPreviewReciterId = null;
-        _previewingReciterId = reciter.id;
+        _previewingReciterId = previewId;
       });
       await player.play();
     } catch (e) {
@@ -184,6 +211,182 @@ class _ReciterPickerSheetState extends State<ReciterPickerSheet> {
           ),
         );
     }
+  }
+
+  void _toggleThaiTranslationAudio(bool enabled) {
+    final settings = Provider.of<SettingsProvider>(context, listen: false);
+    MushafAudioProvider? mushafAudio;
+    try {
+      mushafAudio = Provider.of<MushafAudioProvider>(context, listen: false);
+    } catch (_) {
+      mushafAudio = null;
+    }
+
+    unawaited(
+      mushafAudio?.setPlayThaiTranslationAudio(
+            enabled,
+            reloadIfActive: true,
+          ) ??
+          Future<void>.value(),
+    );
+    unawaited(settings.setPlayThaiTranslationAudio(enabled));
+  }
+
+  Widget _buildThaiTranslationCard({
+    required SettingsProvider settings,
+    required AppThemeColors colors,
+    required bool isThai,
+  }) {
+    final enabled = settings.playThaiTranslationAudio;
+    final isLoading = _loadingPreviewReciterId == _thaiPreviewId;
+    final isPlaying = _previewingReciterId == _thaiPreviewId;
+
+    return Container(
+      key: const ValueKey('thai_translation_audio_card'),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        color: enabled ? colors.primaryLight : colors.surfaceMuted,
+        borderRadius: BorderRadius.circular(AppTheme.radius),
+        border: Border.all(
+          color: enabled ? colors.primaryLightBorder : colors.borderSoft,
+          width: 1,
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Tooltip(
+            message: isPlaying || isLoading
+                ? (isThai
+                    ? 'หยุดลองฟังเสียงแปลไทย'
+                    : 'Stop Thai translation preview')
+                : (isThai
+                    ? 'ลองฟังเสียงแปลไทย (อัลฟาติหะฮฺ 1:2)'
+                    : 'Preview Thai narration (1:2)'),
+            child: Material(
+              color: isPlaying
+                  ? colors.primary
+                  : isLoading
+                  ? colors.mushafGoldSoft
+                  : colors.surface,
+              borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+              child: InkWell(
+                key: const ValueKey('thai_translation_preview'),
+                borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                onTap: _toggleThaiPreview,
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(AppTheme.radiusSm),
+                    border: Border.all(
+                      color: isPlaying
+                          ? colors.primary
+                          : isLoading
+                          ? colors.mushafGoldBorder
+                          : colors.borderSoft,
+                      width: 1,
+                    ),
+                  ),
+                  child: Center(
+                    child: isLoading
+                        ? SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: colors.mushafGold,
+                            ),
+                          )
+                        : Icon(
+                            isPlaying
+                                ? Icons.stop_rounded
+                                : Icons.play_arrow_rounded,
+                            size: 18,
+                            color: isPlaying
+                                ? colors.textInverse
+                                : colors.mushafGold,
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _toggleThaiTranslationAudio(!enabled),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      Text(
+                        isThai
+                            ? 'เล่นพร้อมเสียงแปลไทยหลังจบอายะฮฺ'
+                            : 'Play Thai Translation After Each Verse',
+                        style: GoogleFonts.notoSansThai(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textStrong,
+                        ),
+                      ),
+                      if (enabled)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.surface,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: colors.primaryLightBorder,
+                              width: 1,
+                            ),
+                          ),
+                          child: Text(
+                            isThai ? 'เปิดใช้งาน' : 'ON',
+                            style: GoogleFonts.notoSansThai(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: colors.primary,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isThai
+                        ? '$umarThaiReciterNameTh · $umarThaiGroupLabel'
+                        : '$umarThaiReciterNameEn · $umarThaiGroupLabelEn',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 11.5,
+                      color: colors.foreground,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Switch.adaptive(
+            key: const ValueKey('thai_translation_audio_switch'),
+            value: enabled,
+            activeThumbColor: colors.primary,
+            onChanged: _toggleThaiTranslationAudio,
+          ),
+        ],
+      ),
+    );
   }
 
   void _selectReciter(ReciterOption reciter) {
@@ -387,7 +590,13 @@ class _ReciterPickerSheetState extends State<ReciterPickerSheet> {
                       color: colors.textMuted,
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
+                  _buildThaiTranslationCard(
+                    settings: settings,
+                    colors: colors,
+                    isThai: isThai,
+                  ),
+                  const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
@@ -575,14 +784,54 @@ class _ReciterPickerSheetState extends State<ReciterPickerSheet> {
   }
 }
 
+class ThaiTranslationAudioBadge extends StatelessWidget {
+  final AppThemeColors colors;
+  final bool isThai;
+  final bool onLightAccent;
+
+  const ThaiTranslationAudioBadge({
+    super.key,
+    required this.colors,
+    required this.isThai,
+    this.onLightAccent = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: onLightAccent ? colors.surface : colors.primaryLight,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: colors.primaryLightBorder, width: 1),
+      ),
+      child: Text(
+        isThai ? '+ ไทย' : '+ TH',
+        style: GoogleFonts.notoSansThai(
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          height: 1.1,
+          color: colors.primary,
+        ),
+      ),
+    );
+  }
+}
+
 class ReciterSelectorTile extends StatelessWidget {
-  const ReciterSelectorTile({super.key});
+  final bool showThaiPairingBadge;
+
+  const ReciterSelectorTile({
+    super.key,
+    this.showThaiPairingBadge = true,
+  });
 
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final colors = settings.getAppColors();
     final isThai = settings.isThai;
+    final showBadge = showThaiPairingBadge && settings.playThaiTranslationAudio;
 
     return Material(
       color: colors.surfaceMuted,
@@ -627,14 +876,27 @@ class ReciterSelectorTile extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      settings.reciterDisplayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.notoSansThai(
-                        fontSize: 12,
-                        color: colors.textMuted,
-                      ),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            settings.reciterDisplayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.notoSansThai(
+                              fontSize: 12,
+                              color: colors.textMuted,
+                            ),
+                          ),
+                        ),
+                        if (showBadge) ...[
+                          const SizedBox(width: 6),
+                          ThaiTranslationAudioBadge(
+                            colors: colors,
+                            isThai: isThai,
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),

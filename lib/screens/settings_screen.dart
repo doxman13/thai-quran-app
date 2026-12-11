@@ -829,7 +829,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     iconBg: colors.primaryLight,
                     iconColor: colors.primary,
                     title: isThai ? 'เสียงผู้อ่านกุรอาน' : 'Recitation Voice',
-                    subtitle: settings.reciterDisplayName,
+                    subtitle: settings.playThaiTranslationAudio
+                        ? '${settings.reciterDisplayName} · ${isThai ? '+ ไทย' : '+ TH'}'
+                        : settings.reciterDisplayName,
                     onTap: () => _showReciterSheet(
                       context,
                       settings,
