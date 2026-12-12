@@ -35,6 +35,7 @@ class ReciterOption {
   final String style;
   final String everyAyahFolder;
   final ReciterCategory category;
+  final String? avatarAsset;
 
   static const String previewVerseKey = '1:2';
 
@@ -45,6 +46,7 @@ class ReciterOption {
     required this.style,
     required this.everyAyahFolder,
     required this.category,
+    this.avatarAsset,
   });
 
   String get previewAudioUrl =>
@@ -61,6 +63,7 @@ const List<ReciterOption> kSupportedReciters = [
     style: 'Murattal (128 kbps)',
     everyAyahFolder: 'Alafasy_128kbps',
     category: ReciterCategory.murattal,
+    avatarAsset: 'assets/images/reciters/alafasy.webp',
   ),
   ReciterOption(
     id: 159,
@@ -69,6 +72,7 @@ const List<ReciterOption> kSupportedReciters = [
     style: 'Murattal (128 kbps)',
     everyAyahFolder: 'MaherAlMuaiqly128kbps',
     category: ReciterCategory.murattal,
+    avatarAsset: 'assets/images/reciters/muaiqly.webp',
   ),
   ReciterOption(
     id: 174,
@@ -77,6 +81,7 @@ const List<ReciterOption> kSupportedReciters = [
     style: 'Murattal (128 kbps)',
     everyAyahFolder: 'Yasser_Ad-Dussary_128kbps',
     category: ReciterCategory.murattal,
+    avatarAsset: 'assets/images/reciters/dussary.webp',
   ),
   ReciterOption(
     id: 13,
@@ -85,6 +90,7 @@ const List<ReciterOption> kSupportedReciters = [
     style: 'Murattal',
     everyAyahFolder: 'Ghamadi_40kbps',
     category: ReciterCategory.murattal,
+    avatarAsset: 'assets/images/reciters/ghamdi.webp',
   ),
   ReciterOption(
     id: 3,
@@ -93,6 +99,7 @@ const List<ReciterOption> kSupportedReciters = [
     style: 'Murattal (192 kbps)',
     everyAyahFolder: 'Abdurrahmaan_As-Sudais_192kbps',
     category: ReciterCategory.murattal,
+    avatarAsset: 'assets/images/reciters/sudais.webp',
   ),
   ReciterOption(
     id: 10,
@@ -101,6 +108,7 @@ const List<ReciterOption> kSupportedReciters = [
     style: 'Murattal (128 kbps)',
     everyAyahFolder: 'Saood_ash-Shuraym_128kbps',
     category: ReciterCategory.murattal,
+    avatarAsset: 'assets/images/reciters/shuraym.webp',
   ),
   ReciterOption(
     id: 9,
@@ -109,6 +117,7 @@ const List<ReciterOption> kSupportedReciters = [
     style: 'Murattal (128 kbps)',
     everyAyahFolder: 'Minshawy_Murattal_128kbps',
     category: ReciterCategory.murattal,
+    avatarAsset: 'assets/images/reciters/minshawi.webp',
   ),
   ReciterOption(
     id: 2,
@@ -117,6 +126,7 @@ const List<ReciterOption> kSupportedReciters = [
     style: 'Murattal (192 kbps)',
     everyAyahFolder: 'Abdul_Basit_Murattal_192kbps',
     category: ReciterCategory.murattal,
+    avatarAsset: 'assets/images/reciters/abdulbaset.webp',
   ),
   ReciterOption(
     id: 4,
@@ -125,6 +135,7 @@ const List<ReciterOption> kSupportedReciters = [
     style: 'Murattal (128 kbps)',
     everyAyahFolder: 'Abu_Bakr_Ash-Shaatree_128kbps',
     category: ReciterCategory.murattal,
+    avatarAsset: 'assets/images/reciters/shatri.webp',
   ),
   ReciterOption(
     id: 6,
@@ -133,6 +144,7 @@ const List<ReciterOption> kSupportedReciters = [
     style: 'Murattal · Tajweed',
     everyAyahFolder: 'Husary_128kbps',
     category: ReciterCategory.learning,
+    avatarAsset: 'assets/images/reciters/husary.webp',
   ),
   ReciterOption(
     id: 201,
@@ -141,6 +153,7 @@ const List<ReciterOption> kSupportedReciters = [
     style: 'Tajweed (64 kbps)',
     everyAyahFolder: 'Ayman_Sowaid_64kbps',
     category: ReciterCategory.learning,
+    avatarAsset: 'assets/images/reciters/ayman-sowaid.webp',
   ),
   ReciterOption(
     id: 161,
@@ -149,6 +162,7 @@ const List<ReciterOption> kSupportedReciters = [
     style: 'Murattal · Hifz',
     everyAyahFolder: 'khalefa_al_tunaiji_64kbps',
     category: ReciterCategory.learning,
+    avatarAsset: 'assets/images/reciters/tunaiji.webp',
   ),
   ReciterOption(
     id: 12,
@@ -157,6 +171,7 @@ const List<ReciterOption> kSupportedReciters = [
     style: 'Muallim (128 kbps)',
     everyAyahFolder: 'Husary_Muallim_128kbps',
     category: ReciterCategory.learning,
+    avatarAsset: 'assets/images/reciters/husary.webp',
   ),
   ReciterOption(
     id: 168,
@@ -165,6 +180,7 @@ const List<ReciterOption> kSupportedReciters = [
     style: 'Muallim · Kids',
     everyAyahFolder: 'Minshawy_Teacher_128kbps',
     category: ReciterCategory.learning,
+    avatarAsset: 'assets/images/reciters/minshawi.webp',
   ),
 ];
 

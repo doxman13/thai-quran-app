@@ -683,24 +683,11 @@ class _ReciterPickerSheetState extends State<ReciterPickerSheet> {
                                   ),
                                   child: Row(
                                     children: [
-                                      Container(
-                                        width: 40,
-                                        height: 40,
-                                        decoration: BoxDecoration(
-                                          color: isSelected
-                                              ? colors.primaryLight
-                                              : colors.surfaceMuted,
-                                          borderRadius: BorderRadius.circular(
-                                            AppTheme.radiusSm,
-                                          ),
-                                        ),
-                                        child: Icon(
-                                          Icons.graphic_eq_rounded,
-                                          size: 20,
-                                          color: isSelected
-                                              ? colors.primary
-                                              : colors.textMuted,
-                                        ),
+                                      _ReciterAvatar(
+                                        reciter: reciter,
+                                        size: 40,
+                                        isSelected: isSelected,
+                                        colors: colors,
                                       ),
                                       const SizedBox(width: 10),
                                       Expanded(
@@ -784,6 +771,69 @@ class _ReciterPickerSheetState extends State<ReciterPickerSheet> {
   }
 }
 
+class _ReciterAvatar extends StatelessWidget {
+  final ReciterOption reciter;
+  final double size;
+  final bool isSelected;
+  final AppThemeColors colors;
+
+  const _ReciterAvatar({
+    required this.reciter,
+    required this.size,
+    required this.isSelected,
+    required this.colors,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final asset = reciter.avatarAsset;
+    Widget fallback() => Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: isSelected ? colors.primaryLight : colors.surfaceMuted,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: isSelected ? colors.primary : colors.borderSoft,
+          width: isSelected ? 1.5 : 1,
+        ),
+      ),
+      child: Icon(
+        Icons.graphic_eq_rounded,
+        size: size * 0.5,
+        color: isSelected ? colors.primary : colors.textMuted,
+      ),
+    );
+
+    if (asset == null || asset.isEmpty) {
+      return fallback();
+    }
+
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: colors.surfaceMuted,
+        border: Border.all(
+          color: isSelected ? colors.primary : colors.borderSoft,
+          width: isSelected ? 2 : 1,
+        ),
+      ),
+      child: ClipOval(
+        child: Image.asset(
+          asset,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          alignment: const Alignment(0, -0.35),
+          errorBuilder: (_, _, _) => fallback(),
+        ),
+      ),
+    );
+  }
+}
+
 class ThaiTranslationAudioBadge extends StatelessWidget {
   final AppThemeColors colors;
   final bool isThai;
@@ -847,18 +897,11 @@ class ReciterSelectorTile extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: colors.primaryLight,
-                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                ),
-                child: Icon(
-                  Icons.graphic_eq_rounded,
-                  size: 18,
-                  color: colors.primary,
-                ),
+              _ReciterAvatar(
+                reciter: settings.currentReciter,
+                size: 34,
+                isSelected: true,
+                colors: colors,
               ),
               const SizedBox(width: 12),
               Expanded(

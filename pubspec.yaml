@@ -63,6 +63,7 @@ flutter:
     - assets/icons/mipmap-xxxhdpi/
     - assets/images/image_slider1_x.webp
     - assets/images/shortcuts/
+    - assets/images/reciters/
     - assets/quran_arabic.json
     - assets/Bismillah_Calligraphy6.svg
     - assets/logo.svg
