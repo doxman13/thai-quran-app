@@ -734,9 +734,16 @@ class _TadabburAdminScreenState extends State<TadabburAdminScreen> {
                 onPressed: () async {
                   final sId = int.tryParse(surahId) ?? 1;
                   final vId = int.tryParse(verseId) ?? 1;
-                  final page = getMedinaMushafPageNumber(sId, vId);
                   final mushafProvider = context.read<MushafReadingProvider>();
-                  final freeProfile = await mushafProvider.openFreeRead(1);
+                  final targetMushafId = mushafProvider.preferredMedinaMushafId();
+                  final page = getMedinaMushafPageNumber(
+                    sId,
+                    vId,
+                    mushafId: targetMushafId,
+                  );
+                  final freeProfile = await mushafProvider.openFreeRead(
+                    targetMushafId,
+                  );
                   if (!mounted) return;
                   Navigator.push(
                     context,

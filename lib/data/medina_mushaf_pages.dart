@@ -607,9 +607,104 @@ const List<List<Map<String, int>>> medinaMushafPages = [
   [{'surah': 112, 'start': 1, 'end': 4}, {'surah': 113, 'start': 1, 'end': 5}, {'surah': 114, 'start': 1, 'end': 6}],
 ];
 
+bool _isMedinaV2Layout(int? mushafId) => mushafId == 1 || mushafId == 19;
+
+const List<int> _medinaSurahVerseCounts = [
+  7, 286, 200, 176, 120, 165, 206, 75, 129, 109, 123, 111, 43, 52, 99, 128, 111,
+  110, 98, 135, 112, 78, 118, 64, 77, 227, 93, 88, 69, 60, 34, 30, 73, 54, 45,
+  83, 182, 88, 75, 85, 54, 53, 89, 59, 37, 35, 38, 29, 18, 45, 60, 49, 62, 55,
+  78, 96, 29, 22, 24, 13, 14, 11, 11, 18, 12, 12, 30, 52, 52, 44, 28, 28, 20,
+  56, 40, 31, 50, 40, 46, 42, 29, 19, 36, 25, 22, 17, 19, 26, 30, 20, 15, 21,
+  11, 8, 8, 19, 5, 8, 8, 11, 11, 8, 3, 9, 5, 4, 7, 3, 6, 3, 5, 4, 5, 6,
+];
+
+/// First (surah, verse) on each page 1..604 for QCF V2 (1422H) & QCF V4 (1439H+).
+/// Identical between V2 (mushaf=1) and V4 (mushaf=19); differs from V1 on 36 pages.
+const List<(int, int)> medinaV2PageStarts = [
+  (1, 1), (2, 1), (2, 6), (2, 17), (2, 25), (2, 30), (2, 38), (2, 49), (2, 58), (2, 62), (2, 70), (2, 77), (2, 84), (2, 89), (2, 94), (2, 102),
+  (2, 106), (2, 113), (2, 120), (2, 127), (2, 135), (2, 142), (2, 146), (2, 154), (2, 164), (2, 170), (2, 177), (2, 182), (2, 187), (2, 191), (2, 197), (2, 203),
+  (2, 211), (2, 216), (2, 220), (2, 225), (2, 231), (2, 234), (2, 238), (2, 246), (2, 249), (2, 253), (2, 257), (2, 260), (2, 265), (2, 270), (2, 275), (2, 282),
+  (2, 283), (3, 1), (3, 10), (3, 16), (3, 23), (3, 30), (3, 38), (3, 46), (3, 53), (3, 62), (3, 71), (3, 78), (3, 84), (3, 92), (3, 101), (3, 109),
+  (3, 116), (3, 122), (3, 133), (3, 141), (3, 149), (3, 154), (3, 158), (3, 166), (3, 174), (3, 181), (3, 187), (3, 195), (4, 1), (4, 7), (4, 12), (4, 15),
+  (4, 20), (4, 24), (4, 27), (4, 34), (4, 38), (4, 45), (4, 52), (4, 60), (4, 66), (4, 75), (4, 80), (4, 87), (4, 92), (4, 95), (4, 102), (4, 106),
+  (4, 114), (4, 122), (4, 128), (4, 135), (4, 141), (4, 148), (4, 155), (4, 163), (4, 171), (4, 176), (5, 3), (5, 6), (5, 10), (5, 14), (5, 18), (5, 24),
+  (5, 32), (5, 37), (5, 42), (5, 46), (5, 51), (5, 58), (5, 65), (5, 71), (5, 78), (5, 84), (5, 91), (5, 96), (5, 104), (5, 109), (5, 114), (6, 1),
+  (6, 9), (6, 19), (6, 28), (6, 36), (6, 45), (6, 53), (6, 60), (6, 69), (6, 74), (6, 82), (6, 91), (6, 95), (6, 102), (6, 111), (6, 119), (6, 125),
+  (6, 131), (6, 138), (6, 143), (6, 147), (6, 152), (6, 158), (7, 1), (7, 12), (7, 23), (7, 31), (7, 38), (7, 44), (7, 52), (7, 58), (7, 68), (7, 74),
+  (7, 82), (7, 88), (7, 96), (7, 105), (7, 121), (7, 131), (7, 138), (7, 144), (7, 150), (7, 156), (7, 160), (7, 164), (7, 171), (7, 179), (7, 188), (7, 196),
+  (8, 1), (8, 9), (8, 17), (8, 26), (8, 34), (8, 41), (8, 46), (8, 53), (8, 62), (8, 70), (9, 1), (9, 7), (9, 14), (9, 21), (9, 27), (9, 32),
+  (9, 37), (9, 41), (9, 48), (9, 55), (9, 62), (9, 69), (9, 73), (9, 80), (9, 87), (9, 94), (9, 100), (9, 107), (9, 112), (9, 118), (9, 123), (10, 1),
+  (10, 7), (10, 15), (10, 21), (10, 26), (10, 34), (10, 43), (10, 54), (10, 62), (10, 71), (10, 79), (10, 89), (10, 98), (10, 107), (11, 6), (11, 13), (11, 20),
+  (11, 29), (11, 38), (11, 46), (11, 54), (11, 63), (11, 72), (11, 82), (11, 89), (11, 98), (11, 109), (11, 118), (12, 5), (12, 15), (12, 23), (12, 31), (12, 38),
+  (12, 44), (12, 53), (12, 64), (12, 70), (12, 79), (12, 87), (12, 96), (12, 104), (13, 1), (13, 6), (13, 14), (13, 19), (13, 29), (13, 35), (13, 43), (14, 6),
+  (14, 11), (14, 19), (14, 25), (14, 34), (14, 43), (15, 1), (15, 16), (15, 32), (15, 52), (15, 71), (15, 91), (16, 7), (16, 15), (16, 27), (16, 35), (16, 43),
+  (16, 55), (16, 65), (16, 73), (16, 80), (16, 88), (16, 94), (16, 103), (16, 111), (16, 119), (17, 1), (17, 8), (17, 18), (17, 28), (17, 39), (17, 50), (17, 59),
+  (17, 67), (17, 76), (17, 87), (17, 97), (17, 105), (18, 5), (18, 16), (18, 21), (18, 28), (18, 35), (18, 46), (18, 54), (18, 62), (18, 75), (18, 84), (18, 98),
+  (19, 1), (19, 12), (19, 26), (19, 39), (19, 52), (19, 65), (19, 77), (19, 96), (20, 13), (20, 38), (20, 52), (20, 65), (20, 77), (20, 88), (20, 99), (20, 114),
+  (20, 126), (21, 1), (21, 11), (21, 25), (21, 36), (21, 45), (21, 58), (21, 73), (21, 82), (21, 91), (21, 102), (22, 1), (22, 6), (22, 16), (22, 24), (22, 31),
+  (22, 39), (22, 47), (22, 56), (22, 65), (22, 73), (23, 1), (23, 18), (23, 28), (23, 43), (23, 60), (23, 75), (23, 90), (23, 105), (24, 1), (24, 11), (24, 21),
+  (24, 28), (24, 32), (24, 37), (24, 44), (24, 54), (24, 59), (24, 62), (25, 3), (25, 12), (25, 21), (25, 33), (25, 44), (25, 56), (25, 68), (26, 1), (26, 20),
+  (26, 40), (26, 61), (26, 84), (26, 112), (26, 137), (26, 160), (26, 184), (26, 207), (27, 1), (27, 14), (27, 23), (27, 36), (27, 45), (27, 56), (27, 64), (27, 77),
+  (27, 89), (28, 6), (28, 14), (28, 22), (28, 29), (28, 36), (28, 44), (28, 51), (28, 60), (28, 71), (28, 78), (28, 85), (29, 7), (29, 15), (29, 24), (29, 31),
+  (29, 39), (29, 46), (29, 53), (29, 64), (30, 6), (30, 16), (30, 25), (30, 33), (30, 42), (30, 51), (31, 1), (31, 12), (31, 20), (31, 29), (32, 1), (32, 12),
+  (32, 21), (33, 1), (33, 7), (33, 16), (33, 23), (33, 31), (33, 36), (33, 44), (33, 51), (33, 55), (33, 63), (34, 1), (34, 8), (34, 15), (34, 23), (34, 32),
+  (34, 40), (34, 49), (35, 4), (35, 12), (35, 19), (35, 31), (35, 39), (35, 45), (36, 13), (36, 28), (36, 41), (36, 55), (36, 71), (37, 1), (37, 25), (37, 52),
+  (37, 77), (37, 103), (37, 127), (37, 154), (38, 1), (38, 17), (38, 27), (38, 43), (38, 62), (38, 84), (39, 6), (39, 11), (39, 22), (39, 32), (39, 41), (39, 48),
+  (39, 57), (39, 68), (39, 75), (40, 8), (40, 17), (40, 26), (40, 34), (40, 41), (40, 50), (40, 59), (40, 67), (40, 78), (41, 1), (41, 12), (41, 21), (41, 30),
+  (41, 39), (41, 47), (42, 1), (42, 11), (42, 16), (42, 23), (42, 32), (42, 45), (42, 52), (43, 11), (43, 23), (43, 34), (43, 48), (43, 61), (43, 74), (44, 1),
+  (44, 19), (44, 40), (45, 1), (45, 14), (45, 23), (45, 33), (46, 6), (46, 15), (46, 21), (46, 29), (47, 1), (47, 12), (47, 20), (47, 30), (48, 1), (48, 10),
+  (48, 16), (48, 24), (48, 29), (49, 5), (49, 12), (50, 1), (50, 16), (50, 36), (51, 7), (51, 31), (51, 52), (52, 15), (52, 32), (53, 1), (53, 27), (53, 45),
+  (54, 7), (54, 28), (54, 50), (55, 19), (55, 42), (55, 70), (56, 17), (56, 51), (56, 77), (57, 4), (57, 12), (57, 19), (57, 25), (58, 1), (58, 7), (58, 12),
+  (58, 22), (59, 4), (59, 10), (59, 17), (60, 1), (60, 6), (60, 12), (61, 6), (62, 1), (62, 9), (63, 5), (64, 1), (64, 10), (65, 1), (65, 6), (66, 1),
+  (66, 8), (67, 1), (67, 13), (67, 27), (68, 17), (68, 43), (69, 9), (69, 36), (70, 11), (70, 41), (71, 11), (72, 1), (72, 14), (73, 1), (73, 20), (74, 19),
+  (74, 48), (75, 20), (76, 6), (76, 26), (77, 20), (78, 1), (78, 31), (79, 17), (80, 1), (80, 41), (82, 1), (83, 5), (83, 34), (84, 25), (86, 1), (87, 11),
+  (88, 23), (89, 23), (90, 19), (92, 10), (94, 3), (96, 13), (98, 6), (100, 6), (103, 1), (106, 1), (109, 1), (112, 1),
+];
+
+(int, int) _pageStartForMushaf(int page, int? mushafId) {
+  final clampedPage = page.clamp(1, 604);
+  if (_isMedinaV2Layout(mushafId)) {
+    return medinaV2PageStarts[clampedPage - 1];
+  }
+  final first = medinaMushafPages[clampedPage - 1].first;
+  return (first['surah']!, first['start']!);
+}
+
+/// Returns `(surah, endVerseOrSentinel)` representing the last verse on [pageNumber]
+/// in [mushafId] (`999` acts as end-of-surah sentinel for binary search lookup).
+(int, int) getMushafPageEndVerse(int pageNumber, {int? mushafId}) {
+  final p = pageNumber.clamp(1, 604);
+  if (p >= 604) return (114, 999);
+  final (nextSurah, nextVerse) = _pageStartForMushaf(p + 1, mushafId);
+  return nextVerse > 1 ? (nextSurah, nextVerse - 1) : ((nextSurah - 1).clamp(1, 114), 999);
+}
+
+int _binarySearchMedinaV2Page(int surah, int ayah) {
+  final s = surah.clamp(1, 114);
+  final v = ayah < 1 ? 1 : ayah;
+  var low = 0;
+  var high = medinaV2PageStarts.length - 1;
+  var bestPage = 1;
+
+  while (low <= high) {
+    final mid = (low + high) >> 1;
+    final (ms, mv) = medinaV2PageStarts[mid];
+    if (ms < s || (ms == s && mv <= v)) {
+      bestPage = mid + 1;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return bestPage.clamp(1, 604);
+}
+
 /// Returns the 1-indexed Medina Mushaf page number (1..604) for a given [surah] and [ayah].
-/// Perfectly aligned with King Fahd Complex 604-page Medina Mushaf and assets/qcf_v1_pages.
-int getMedinaMushafPageNumber(int surah, int ayah) {
+/// Supports 1405H (V1, default) and 1422H / 1439H+ (V2 / V4 via [mushafId]).
+int getMedinaMushafPageNumber(int surah, int ayah, {int? mushafId}) {
+  if (_isMedinaV2Layout(mushafId)) {
+    return _binarySearchMedinaV2Page(surah, ayah);
+  }
   for (int p = 0; p < medinaMushafPages.length; p++) {
     final portions = medinaMushafPages[p];
     for (final portion in portions) {
@@ -635,14 +730,27 @@ int getMedinaMushafPageNumber(int surah, int ayah) {
 }
 
 /// Returns the surah and ayah ranges for a given 1-indexed [page] (1..604).
-List<Map<String, int>> getMedinaMushafPageData(int page) {
+List<Map<String, int>> getMedinaMushafPageData(int page, {int? mushafId}) {
   if (page < 1 || page > medinaMushafPages.length) return const [];
-  return medinaMushafPages[page - 1];
+  if (!_isMedinaV2Layout(mushafId)) {
+    return medinaMushafPages[page - 1];
+  }
+  final (firstSurah, firstVerse) = medinaV2PageStarts[page - 1];
+  final (endSurah, rawEndVerse) = getMushafPageEndVerse(page, mushafId: mushafId);
+  final result = <Map<String, int>>[];
+  for (var s = firstSurah; s <= endSurah; s++) {
+    final start = s == firstSurah ? firstVerse : 1;
+    final end = (s == endSurah && rawEndVerse != 999)
+        ? rawEndVerse
+        : _medinaSurahVerseCounts[s - 1];
+    result.add({'surah': s, 'start': start, 'end': end});
+  }
+  return result;
 }
 
 /// Returns the distinct Surah numbers appearing on a 1-indexed Medina [page].
-List<int> getSurahsOnMedinaPage(int page) {
-  final portions = getMedinaMushafPageData(page);
+List<int> getSurahsOnMedinaPage(int page, {int? mushafId}) {
+  final portions = getMedinaMushafPageData(page, mushafId: mushafId);
   final seen = <int>{};
   final surahs = <int>[];
   for (final portion in portions) {
@@ -655,8 +763,11 @@ List<int> getSurahsOnMedinaPage(int page) {
 }
 
 /// Returns the 1-indexed starting page (1..604) of [surahNumber] in the Medina Mushaf.
-int getMedinaMushafStartPageForSurah(int surahNumber) {
+int getMedinaMushafStartPageForSurah(int surahNumber, {int? mushafId}) {
   final s = surahNumber.clamp(1, 114);
+  if (_isMedinaV2Layout(mushafId)) {
+    return getMedinaMushafPageNumber(s, 1, mushafId: mushafId);
+  }
   for (int p = 0; p < medinaMushafPages.length; p++) {
     for (final portion in medinaMushafPages[p]) {
       if (portion['surah'] == s) {
@@ -668,8 +779,16 @@ int getMedinaMushafStartPageForSurah(int surahNumber) {
 }
 
 /// Returns the 1-indexed ending page (1..604) of [surahNumber] in the Medina Mushaf.
-int getMedinaMushafEndPageForSurah(int surahNumber) {
+int getMedinaMushafEndPageForSurah(int surahNumber, {int? mushafId}) {
   final s = surahNumber.clamp(1, 114);
+  if (_isMedinaV2Layout(mushafId)) {
+    if (s >= 114) return 604;
+    final startPage = getMedinaMushafStartPageForSurah(s, mushafId: mushafId);
+    final nextStartPage = getMedinaMushafStartPageForSurah(s + 1, mushafId: mushafId);
+    if (nextStartPage <= startPage) return startPage;
+    final (nextTopSurah, _) = medinaV2PageStarts[nextStartPage - 1];
+    return nextTopSurah <= s ? nextStartPage : nextStartPage - 1;
+  }
   int lastPage = getMedinaMushafStartPageForSurah(s);
   for (int p = lastPage - 1; p < medinaMushafPages.length; p++) {
     for (final portion in medinaMushafPages[p]) {
@@ -682,24 +801,109 @@ int getMedinaMushafEndPageForSurah(int surahNumber) {
 }
 
 /// Returns both start and end pages for [surahNumber] in the Medina 604-page Mushaf.
-({int startPage, int endPage}) getMedinaSurahPageRange(int surahNumber) {
+({int startPage, int endPage}) getMedinaSurahPageRange(int surahNumber, {int? mushafId}) {
   return (
-    startPage: getMedinaMushafStartPageForSurah(surahNumber),
-    endPage: getMedinaMushafEndPageForSurah(surahNumber),
+    startPage: getMedinaMushafStartPageForSurah(surahNumber, mushafId: mushafId),
+    endPage: getMedinaMushafEndPageForSurah(surahNumber, mushafId: mushafId),
   );
 }
 
 /// Resolves the primary Surah for [page], preferring [preferredSurahId] when present on that page.
-int getPrimarySurahOnMedinaPage(int page, {int? preferredSurahId}) {
-  final surahs = getSurahsOnMedinaPage(page);
+int getPrimarySurahOnMedinaPage(
+  int page, {
+  int? preferredSurahId,
+  int? mushafId,
+}) {
+  final surahs = getSurahsOnMedinaPage(page, mushafId: mushafId);
   if (preferredSurahId != null && surahs.contains(preferredSurahId)) {
     return preferredSurahId;
   }
   final clampedPage = page.clamp(1, 604);
   for (final s in surahs) {
-    if (getMedinaMushafStartPageForSurah(s) == clampedPage) {
+    if (getMedinaMushafStartPageForSurah(s, mushafId: mushafId) == clampedPage) {
       return s;
     }
   }
   return surahs.first;
+}
+
+/// Goals are always stored in canonical 1405H (V1) page coordinates (`startPage..targetPage`).
+/// Maps those canonical bounds into the display page range for [activeMushafId] (`V1`, `V2`, or `V4`)
+/// so no opening or closing verses of the goal are ever clipped or skipped.
+({int startPage, int targetPage}) resolveMushafGoalDisplayRange(
+  int canonicalStartPage,
+  int canonicalTargetPage, {
+  int? activeMushafId,
+}) {
+  final canonStart = canonicalStartPage.clamp(1, 604);
+  final canonTarget = canonicalTargetPage.clamp(canonStart, 604);
+
+  if (!_isMedinaV2Layout(activeMushafId)) {
+    return (startPage: canonStart, targetPage: canonTarget);
+  }
+
+  final (startSurah, startVerse) = _pageStartForMushaf(canonStart, 2);
+  final (endSurah, endVerse) = getMushafPageEndVerse(canonTarget, mushafId: 2);
+  final displayStart = getMedinaMushafPageNumber(startSurah, startVerse, mushafId: activeMushafId);
+  final rawDisplayTarget = getMedinaMushafPageNumber(endSurah, endVerse, mushafId: activeMushafId);
+  final displayTarget = rawDisplayTarget < displayStart ? displayStart : rawDisplayTarget;
+  return (startPage: displayStart, targetPage: displayTarget);
+}
+
+/// Maps a canonical 1405H page inside `[canonicalStartPage, canonicalTargetPage]`
+/// to the corresponding display page in [activeMushafId].
+int mapCanonicalGoalPageToDisplay(
+  int canonicalPage,
+  int canonicalStartPage,
+  int canonicalTargetPage, {
+  int? activeMushafId,
+}) {
+  final range = resolveMushafGoalDisplayRange(
+    canonicalStartPage,
+    canonicalTargetPage,
+    activeMushafId: activeMushafId,
+  );
+  final canonStart = canonicalStartPage.clamp(1, 604);
+  final canonTarget = canonicalTargetPage.clamp(canonStart, 604);
+  final clampedCanon = canonicalPage.clamp(canonStart, canonTarget);
+
+  if (!_isMedinaV2Layout(activeMushafId)) {
+    return clampedCanon;
+  }
+  if (clampedCanon <= canonStart) return range.startPage;
+
+  final (startSurah, startVerse) = _pageStartForMushaf(clampedCanon, 2);
+  final mapped = getMedinaMushafPageNumber(startSurah, startVerse, mushafId: activeMushafId);
+  return mapped.clamp(range.startPage, range.targetPage);
+}
+
+/// Maps a display page read under [activeMushafId] back into canonical 1405H coordinates
+/// clamped within `[canonicalStartPage, canonicalTargetPage]` for unified progress storage.
+int mapDisplayGoalPageToCanonical(
+  int displayPage,
+  int canonicalStartPage,
+  int canonicalTargetPage, {
+  int? activeMushafId,
+}) {
+  final canonStart = canonicalStartPage.clamp(1, 604);
+  final canonTarget = canonicalTargetPage.clamp(canonStart, 604);
+
+  if (!_isMedinaV2Layout(activeMushafId)) {
+    return displayPage.clamp(canonStart, canonTarget);
+  }
+
+  final range = resolveMushafGoalDisplayRange(
+    canonStart,
+    canonTarget,
+    activeMushafId: activeMushafId,
+  );
+  final clampedDisplay = displayPage.clamp(range.startPage, range.targetPage);
+
+  if (clampedDisplay >= range.targetPage) return canonTarget;
+  if (clampedDisplay <= range.startPage) return canonStart;
+
+  final (endSurah, endVerse) = getMushafPageEndVerse(clampedDisplay, mushafId: activeMushafId);
+  final mappedCanon = getMedinaMushafPageNumber(endSurah, endVerse, mushafId: 2);
+  final maxBeforeEnd = canonTarget > canonStart ? canonTarget - 1 : canonStart;
+  return mappedCanon.clamp(canonStart, maxBeforeEnd);
 }

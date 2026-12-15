@@ -19,6 +19,7 @@ import '../shared/shared.dart';
 import '../theme/app_theme.dart';
 import '../widgets/support_dialog.dart';
 import '../widgets/tajweed_color_guide_sheet.dart';
+import '../widgets/offline_mushaf_sheet.dart';
 import '../widgets/translation_download_dialog.dart';
 import '../widgets/auth_bottom_sheet.dart';
 import '../widgets/reciter_picker_sheet.dart';
@@ -891,6 +892,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _buildGroupCard(
                 colors: colors,
                 children: [
+                  _RevealListTile(
+                    icon: Icons.download_for_offline_outlined,
+                    iconBg: colors.primaryLight,
+                    iconColor: colors.primary,
+                    title: isThai
+                        ? 'ดาวน์โหลดมุศหัฟออฟไลน์'
+                        : 'Offline Mushaf Editions',
+                    subtitle: isThai
+                        ? 'ดาวน์โหลดฉบับ 1439H+ และ 1422H ไว้อ่านไม่ใช้เน็ต'
+                        : 'Download 1439H+ & 1422H for offline use',
+                    onTap: () => OfflineMushafSheet.show(
+                      context,
+                      colors: colors,
+                    ),
+                  ),
                   _RevealListTile(
                     icon: Icons.restart_alt_rounded,
                     iconBg: const Color(0xFFF3F4F6),

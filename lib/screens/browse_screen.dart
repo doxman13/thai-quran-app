@@ -166,7 +166,8 @@ class BrowseScreenState extends State<BrowseScreen> {
       return;
     }
     final mushafProvider = context.read<MushafReadingProvider>();
-    final profile = mushafProvider.freeReadProfileForMushaf(1);
+    final targetMushafId = mushafProvider.preferredMedinaMushafId();
+    final profile = mushafProvider.freeReadProfileForMushaf(targetMushafId);
     unawaited(mushafProvider.openUnifiedFreeRead());
     if (!mounted) return;
     Navigator.push(
@@ -437,15 +438,20 @@ class BrowseScreenState extends State<BrowseScreen> {
   void _openMushafForVerse(String surahId, String verseId) {
     final sId = int.tryParse(surahId) ?? 1;
     final vId = int.tryParse(verseId) ?? 1;
-    final pageNumber = getMedinaMushafPageNumber(sId, vId);
+    final mushafProvider = context.read<MushafReadingProvider>();
+    final targetMushafId = mushafProvider.preferredMedinaMushafId();
+    final pageNumber = getMedinaMushafPageNumber(
+      sId,
+      vId,
+      mushafId: targetMushafId,
+    );
 
     if (widget.onOpenMushafPage != null) {
       widget.onOpenMushafPage!(pageNumber, highlightVerseKey: '$sId:$vId');
       return;
     }
 
-    final mushafProvider = context.read<MushafReadingProvider>();
-    final profile = mushafProvider.freeReadProfileForMushaf(1);
+    final profile = mushafProvider.freeReadProfileForMushaf(targetMushafId);
     unawaited(mushafProvider.openUnifiedFreeRead());
     if (!mounted) return;
     Navigator.push(
@@ -1186,6 +1192,8 @@ class BrowseScreenState extends State<BrowseScreen> {
         .toSet();
 
     // Build surah list with optional translation search and filter
+    final preferredMushafId =
+        context.watch<MushafReadingProvider>().preferredMedinaMushafId();
     final surahs = [
       for (var id = 1; id <= 114; id++)
         (
@@ -1196,7 +1204,11 @@ class BrowseScreenState extends State<BrowseScreen> {
           nameTh: offlineSurahNamesTh[id.toString()] ?? '',
           arabic: offlineSurahNamesAr[id.toString()] ?? '',
           count: widget.repository.getSurahVerses(id.toString()).length,
-          startPage: getMedinaMushafPageNumber(id, 1),
+          startPage: getMedinaMushafPageNumber(
+            id,
+            1,
+            mushafId: preferredMushafId,
+          ),
         ),
     ].where((surah) {
       if (isSearching) {
@@ -1218,9 +1230,18 @@ class BrowseScreenState extends State<BrowseScreen> {
           final end = BrowseScreenState.getJuzEnd(index);
           final eSurah = end != null ? end[0] : 114;
           final eAyah = end != null ? end[1] : 6;
-          final startPage = getMedinaMushafPageNumber(sSurah, sAyah);
+          final startPage = getMedinaMushafPageNumber(
+            sSurah,
+            sAyah,
+            mushafId: preferredMushafId,
+          );
           final endPage = index < 29
-              ? getMedinaMushafPageNumber(BrowseScreenState._juzStarts[index + 1][0], BrowseScreenState._juzStarts[index + 1][1]) - 1
+              ? getMedinaMushafPageNumber(
+                    BrowseScreenState._juzStarts[index + 1][0],
+                    BrowseScreenState._juzStarts[index + 1][1],
+                    mushafId: preferredMushafId,
+                  ) -
+                  1
               : 604;
           return (
             id: index + 1,

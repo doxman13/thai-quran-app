@@ -373,23 +373,36 @@ class _TafsirViewerState extends State<TafsirViewer> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              _buildTabButton(
-                id: TafsirSourceId.mukhtasar,
-                shortType: widget.isThai ? 'ตัฟซีรสั้น' : 'Short',
-                bookName: widget.isThai ? 'อัลมุคตะศ็อร' : 'Al-Mukhtasar',
-                activeSource: activeSource,
-                colors: colors,
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      _buildTabButton(
+                        id: TafsirSourceId.mukhtasar,
+                        shortType: widget.isThai ? 'ตัฟซีรสั้น' : 'Short',
+                        bookName:
+                            widget.isThai ? 'อัลมุคตะศ็อร' : 'Al-Mukhtasar',
+                        activeSource: activeSource,
+                        colors: colors,
+                      ),
+                      const SizedBox(width: 14),
+                      _buildTabButton(
+                        id: TafsirSourceId.tazkirul,
+                        shortType:
+                            widget.isThai ? 'แบบใคร่ครวญ' : 'Reflective',
+                        bookName:
+                            widget.isThai ? 'ตัซกีรุลกุรอาน' : 'Tazkirul Quran',
+                        activeSource: activeSource,
+                        colors: colors,
+                      ),
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(width: 14),
-              _buildTabButton(
-                id: TafsirSourceId.tazkirul,
-                shortType: widget.isThai ? 'แบบใคร่ครวญ' : 'Reflective',
-                bookName: widget.isThai ? 'ตัซกีรุลกุรอาน' : 'Tazkirul Quran',
-                activeSource: activeSource,
-                colors: colors,
-              ),
-              const Spacer(),
-              if (widget.allowExpand)
+              if (widget.allowExpand) ...[
+                const SizedBox(width: 8),
                 TextButton.icon(
                   onPressed: () => _openExpandedModal(context),
                   style: TextButton.styleFrom(
@@ -410,6 +423,7 @@ class _TafsirViewerState extends State<TafsirViewer> {
                     ),
                   ),
                 ),
+              ],
             ],
           ),
         ),

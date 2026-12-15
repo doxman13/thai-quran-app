@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -92,11 +94,46 @@ class QuranFoundationException implements Exception {
 }
 
 class QuranFoundationRepository {
-  static const _cachePrefix = 'quran_foundation_cache_v5';
+  static const _cachePrefix = 'quran_foundation_cache_v7';
+  static const _r2CdnBaseUrl = 'https://thai-quran-assets.doxman13.workers.dev';
+  static final Map<String, MushafPage> _memoryPageCache = {};
+  static final Map<String, Future<MushafPage>> _inFlightPageFetches = {};
+  static final Map<String, String> _fetchStages = {};
   final http.Client _client;
 
+  static http.Client createConfiguredHttpClient({int maxConnections = 4}) {
+    if (kIsWeb) return http.Client();
+    final io = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 6)
+      ..idleTimeout = const Duration(seconds: 4)
+      ..maxConnectionsPerHost = maxConnections;
+    return IOClient(io);
+  }
+
   QuranFoundationRepository({http.Client? client})
-    : _client = client ?? http.Client();
+    : _client = client ?? createConfiguredHttpClient(maxConnections: 4);
+
+  String? lastFetchStage(
+    int mushafId,
+    int pageNumber, {
+    bool isDark = false,
+    bool v4Tajweed = false,
+  }) {
+    final pageStage = _fetchStages['$mushafId:$pageNumber'];
+    final fontStage = DynamicFontLoader.lastFontStage(
+      getFontFamily(
+        mushafId,
+        pageNumber,
+        isDark: isDark,
+        v4Tajweed: v4Tajweed,
+      ),
+    );
+    if (pageStage == null && fontStage == null) return null;
+    if (pageStage != null && fontStage != null) {
+      return '$pageStage font=$fontStage';
+    }
+    return pageStage ?? 'font=$fontStage';
+  }
 
   Future<QuranSearchResult> searchQuran({
     required String query,
@@ -171,22 +208,244 @@ class QuranFoundationRepository {
 
   int _contentMushafId(int mushafId) {
     if (mushafId == qcfPackageMushafId) return 1;
-    if (mushafId == 19) return 4;
     return mushafId;
+  }
+
+  Future<Map<String, dynamic>?> _fetchR2PageJson(
+    int mushafId,
+    int safePage, {
+    http.Client? client,
+  }) async {
+    final folder = mushafId == 19
+        ? 'qcf_v4_pages'
+        : mushafId == 1
+        ? 'qcf_v2_pages'
+        : null;
+    if (folder == null) return null;
+    final uri = Uri.parse('$_r2CdnBaseUrl/mushaf/$folder/page_$safePage.json');
+    for (var attempt = 0; attempt < 2; attempt++) {
+      http.Client? freshClient;
+      try {
+        final activeClient = attempt == 0
+            ? (client ?? _client)
+            : (freshClient = createConfiguredHttpClient(maxConnections: 2));
+        final response = await activeClient
+            .get(uri, headers: {'accept': 'application/json'})
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode == 200) {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map<String, dynamic> &&
+              decoded['verses'] is List &&
+              (decoded['verses'] as List).isNotEmpty) {
+            return decoded;
+          }
+        }
+        if (attempt == 0) continue;
+      } catch (e) {
+        debugPrint('R2 mushaf $mushafId page $safePage fetch failed (try ${attempt + 1}): $e');
+      } finally {
+        freshClient?.close();
+      }
+    }
+    return null;
+  }
+
+  MushafPage? getCachedPageSync({
+    required int mushafId,
+    required int pageNumber,
+    bool isDark = false,
+    bool v4Tajweed = false,
+  }) {
+    final resolvedMushafId = _contentMushafId(mushafId);
+    final pageCount = mushafTypeById(resolvedMushafId).pageCount;
+    final safePage = _clampInt(pageNumber, 1, pageCount);
+    final cached = _memoryPageCache['$mushafId:$safePage'];
+    if (cached == null) return null;
+    if (mushafId == qcfPackageMushafId || mushafId == 11 || mushafId == 21) {
+      return cached;
+    }
+    final fontFamily = getFontFamily(
+      mushafId,
+      safePage,
+      isDark: isDark,
+      v4Tajweed: v4Tajweed,
+    );
+    return DynamicFontLoader.isFontLoaded(fontFamily) ? cached : null;
+  }
+
+  void prefetchAdjacent({
+    required int mushafId,
+    required int pageNumber,
+    bool isDark = false,
+    bool v4Tajweed = false,
+  }) {
+    if (mushafId == qcfPackageMushafId) return;
+    final resolvedMushafId = _contentMushafId(mushafId);
+    final pageCount = mushafTypeById(resolvedMushafId).pageCount;
+    unawaited(() async {
+      for (final delta in const [1, -1, 2]) {
+        final target = pageNumber + delta;
+        if (target < 1 || target > pageCount) continue;
+        if (getCachedPageSync(
+              mushafId: mushafId,
+              pageNumber: target,
+              isDark: isDark,
+              v4Tajweed: v4Tajweed,
+            ) !=
+            null) {
+          continue;
+        }
+        try {
+          await _fetchPageWithOptions(
+            mushafId: mushafId,
+            pageNumber: target,
+            isDark: isDark,
+            v4Tajweed: v4Tajweed,
+            prefetchNeighbors: false,
+          );
+        } catch (_) {}
+      }
+    }());
   }
 
   Future<MushafPage> fetchPage({
     required int mushafId,
     required int pageNumber,
+    bool isDark = false,
+    bool v4Tajweed = false,
+  }) => _fetchPageWithOptions(
+    mushafId: mushafId,
+    pageNumber: pageNumber,
+    isDark: isDark,
+    v4Tajweed: v4Tajweed,
+    prefetchNeighbors: true,
+  );
+
+  Future<MushafPage> _fetchPageWithOptions({
+    required int mushafId,
+    required int pageNumber,
+    bool isDark = false,
+    bool v4Tajweed = false,
+    bool prefetchNeighbors = true,
   }) async {
     final resolvedMushafId = _contentMushafId(mushafId);
     final pageCount = mushafTypeById(resolvedMushafId).pageCount;
     final safePage = _clampInt(pageNumber, 1, pageCount);
 
+    final syncHit = getCachedPageSync(
+      mushafId: mushafId,
+      pageNumber: safePage,
+      isDark: isDark,
+      v4Tajweed: v4Tajweed,
+    );
+    if (syncHit != null) {
+      if (prefetchNeighbors) {
+        prefetchAdjacent(
+          mushafId: mushafId,
+          pageNumber: safePage,
+          isDark: isDark,
+          v4Tajweed: v4Tajweed,
+        );
+      }
+      return syncHit;
+    }
+
+    final inFlightKey = '$mushafId:$safePage:$isDark:$v4Tajweed';
+    final existingFuture = _inFlightPageFetches[inFlightKey];
+    if (existingFuture != null) {
+      if (prefetchNeighbors) {
+        unawaited(
+          existingFuture.then(
+            (_) => prefetchAdjacent(
+              mushafId: mushafId,
+              pageNumber: safePage,
+              isDark: isDark,
+              v4Tajweed: v4Tajweed,
+            ),
+            onError: (_) {},
+          ),
+        );
+      }
+      return existingFuture;
+    }
+
+    final fetchFuture = _fetchPageImpl(
+      mushafId: mushafId,
+      resolvedMushafId: resolvedMushafId,
+      safePage: safePage,
+      isDark: isDark,
+      v4Tajweed: v4Tajweed,
+      prefetchNeighbors: prefetchNeighbors,
+    )
+        .timeout(
+          const Duration(seconds: 20),
+          onTimeout: () {
+            final stage = lastFetchStage(
+              mushafId,
+              safePage,
+              isDark: isDark,
+              v4Tajweed: v4Tajweed,
+            );
+            throw QuranFoundationException(
+              'หมดเวลาในการโหลดหน้านี้ (กรุณาตรวจสอบอินเทอร์เน็ต หรือสลับเป็นมุศหัฟ 1405H)'
+              '${stage != null ? '\n[$stage]' : ''}',
+            );
+          },
+        )
+        .whenComplete(() {
+      _inFlightPageFetches.remove(inFlightKey);
+    });
+    _inFlightPageFetches[inFlightKey] = fetchFuture;
+
+    return fetchFuture;
+  }
+
+  Never _throwFontLoadFailed(
+    int mushafId,
+    int safePage,
+    bool isDark, {
+    bool v4Tajweed = false,
+  }) {
+    final stage = lastFetchStage(
+      mushafId,
+      safePage,
+      isDark: isDark,
+      v4Tajweed: v4Tajweed,
+    );
+    throw QuranFoundationException(
+      'ไม่สามารถโหลดฟอนต์ของหน้านี้ได้ (กรุณาเชื่อมต่ออินเทอร์เน็ต หรือสลับเป็นมุศหัฟ 1405H)'
+      '${stage != null ? '\n[$stage]' : ''}',
+    );
+  }
+
+  Future<MushafPage> _fetchPageImpl({
+    required int mushafId,
+    required int resolvedMushafId,
+    required int safePage,
+    required bool isDark,
+    bool v4Tajweed = false,
+    bool prefetchNeighbors = false,
+  }) async {
     if (mushafId == 11 || mushafId == 21) {
-      final basePage = await fetchPage(mushafId: 2, pageNumber: safePage);
+      final basePage = await _fetchPageWithOptions(
+        mushafId: 2,
+        pageNumber: safePage,
+        prefetchNeighbors: false,
+      );
       await TajweedService.load(mushafId: mushafId);
-      return TajweedService.augmentMushafPage(basePage, targetMushafId: mushafId);
+      final augmented = TajweedService.augmentMushafPage(
+        basePage,
+        targetMushafId: mushafId,
+      );
+      _rememberPage(mushafId, safePage, augmented);
+      if (prefetchNeighbors) {
+        prefetchAdjacent(
+          mushafId: mushafId,
+          pageNumber: safePage,
+          isDark: isDark,
+        );
+      }
+      return augmented;
     }
 
     if (mushafId == qcfPackageMushafId) {
@@ -209,31 +468,51 @@ class QuranFoundationRepository {
       } catch (e) {
         debugPrint('Error generating local QCF page data: $e');
       }
-      return MushafPage(
+      final generated = MushafPage(
         mushafId: mushafId,
         pageNumber: safePage,
         verses: verses,
         lines: [],
       );
+      _rememberPage(mushafId, safePage, generated);
+      return generated;
     }
 
     final cacheKey = '$_cachePrefix:page:$mushafId:$resolvedMushafId:$safePage';
+    final requiresRemoteFont = mushafId == 1 || mushafId == 19;
+    final stageKey = '$mushafId:$safePage';
+    _fetchStages[stageKey] = 'start(m=$mushafId,p=$safePage,dark=$isDark)';
 
     final fontLoadFuture = loadFontForPage(
       mushafId: mushafId,
       pageNumber: safePage,
+      isDark: isDark,
+      v4Tajweed: v4Tajweed,
     );
 
-    if (safePage < pageCount) {
-      loadFontForPage(mushafId: mushafId, pageNumber: safePage + 1);
-    }
-    if (safePage > 1) {
-      loadFontForPage(mushafId: mushafId, pageNumber: safePage - 1);
+    final memoryHit = _memoryPageCache['$mushafId:$safePage'];
+    if (memoryHit != null && memoryHit.lines.isNotEmpty) {
+      _fetchStages[stageKey] = 'memHit->awaitFont';
+      final fontOk = await fontLoadFuture;
+      if (requiresRemoteFont && !fontOk) {
+        _throwFontLoadFailed(mushafId, safePage, isDark, v4Tajweed: v4Tajweed);
+      }
+      _fetchStages[stageKey] = 'done:mem';
+      if (prefetchNeighbors) {
+        prefetchAdjacent(
+          mushafId: mushafId,
+          pageNumber: safePage,
+          isDark: isDark,
+          v4Tajweed: v4Tajweed,
+        );
+      }
+      return memoryHit;
     }
 
     // Try to load QCF V1 page layout from local assets first
     if (mushafId == 2) {
       try {
+        _fetchStages[stageKey] = 'v1Asset';
         final localPath = 'assets/qcf_v1_pages/page_$safePage.json';
         final jsonStr = await rootBundle.loadString(localPath);
         final Map<String, dynamic> jsonMap = jsonDecode(jsonStr);
@@ -242,13 +521,51 @@ class QuranFoundationRepository {
           mushafId: mushafId,
           pageNumber: safePage,
         );
+        _fetchStages[stageKey] = 'v1Asset->awaitFont';
         await fontLoadFuture;
+        _fetchStages[stageKey] = 'done:v1Asset';
+        _rememberPage(mushafId, safePage, parsed);
+        if (prefetchNeighbors) {
+          prefetchAdjacent(
+            mushafId: mushafId,
+            pageNumber: safePage,
+            isDark: isDark,
+            v4Tajweed: v4Tajweed,
+          );
+        }
         return parsed;
       } catch (e) {
         debugPrint('Failed to load local asset for page $safePage: $e');
       }
     }
 
+    _fetchStages[stageKey] = 'readDisk';
+    final diskCached = await _readDiskPageJson(mushafId, safePage);
+    if (diskCached != null) {
+      final parsed = _parsePage(
+        diskCached,
+        mushafId: mushafId,
+        pageNumber: safePage,
+      );
+      _fetchStages[stageKey] = 'diskHit->awaitFont';
+      final fontOk = await fontLoadFuture;
+      if (requiresRemoteFont && !fontOk) {
+        _throwFontLoadFailed(mushafId, safePage, isDark, v4Tajweed: v4Tajweed);
+      }
+      _fetchStages[stageKey] = 'done:disk';
+      _rememberPage(mushafId, safePage, parsed);
+      if (prefetchNeighbors) {
+        prefetchAdjacent(
+          mushafId: mushafId,
+          pageNumber: safePage,
+          isDark: isDark,
+          v4Tajweed: v4Tajweed,
+        );
+      }
+      return parsed;
+    }
+
+    _fetchStages[stageKey] = 'readPrefs';
     final cached = await _readCachedJson(cacheKey);
     if (cached != null) {
       final parsed = _parsePage(
@@ -256,27 +573,249 @@ class QuranFoundationRepository {
         mushafId: mushafId,
         pageNumber: safePage,
       );
-      await fontLoadFuture;
+      _fetchStages[stageKey] = 'prefsHit->awaitFont';
+      final fontOk = await fontLoadFuture;
+      if (requiresRemoteFont && !fontOk) {
+        _throwFontLoadFailed(mushafId, safePage, isDark, v4Tajweed: v4Tajweed);
+      }
+      _fetchStages[stageKey] = 'done:prefs';
+      _rememberPage(mushafId, safePage, parsed);
+      if (prefetchNeighbors) {
+        prefetchAdjacent(
+          mushafId: mushafId,
+          pageNumber: safePage,
+          isDark: isDark,
+          v4Tajweed: v4Tajweed,
+        );
+      }
       return parsed;
     }
 
+    // For 1422H (V2) & 1439H+ (V4), prefer our R2 static CDN page JSON first to avoid QF quota limits.
+    if (requiresRemoteFont) {
+      _fetchStages[stageKey] = 'r2Json';
+      final r2Json = await _fetchR2PageJson(mushafId, safePage);
+      if (r2Json != null) {
+        await _writeDiskPageJson(mushafId, safePage, r2Json);
+        final parsed = _parsePage(
+          r2Json,
+          mushafId: mushafId,
+          pageNumber: safePage,
+        );
+        _fetchStages[stageKey] = 'r2Hit->awaitFont';
+        final fontOk = await fontLoadFuture;
+        if (!fontOk) {
+          _throwFontLoadFailed(mushafId, safePage, isDark, v4Tajweed: v4Tajweed);
+        }
+        _fetchStages[stageKey] = 'done:r2';
+        _rememberPage(mushafId, safePage, parsed);
+        if (prefetchNeighbors) {
+          prefetchAdjacent(
+            mushafId: mushafId,
+            pageNumber: safePage,
+            isDark: isDark,
+            v4Tajweed: v4Tajweed,
+          );
+        }
+        return parsed;
+      }
+    }
+
+    _fetchStages[stageKey] = 'qfApi';
     final config = await _resolveConfig();
     final uri = _uri('/verses/by_page/$safePage', {
       'mushaf': resolvedMushafId.toString(),
       'words': 'true',
       'include_words': 'true',
-      if (mushafId == 11 || mushafId == 19) 'fields': 'text_uthmani_tajweed',
+      if (mushafId == 11) 'fields': 'text_uthmani_tajweed',
       'word_fields':
           'code,code_v1,code_v2,text_uthmani,text_indopak,text_qpc_hafs,text,text_uthmani_tajweed',
     }, config);
     final json = await _getJson(uri, config);
-    await _writeCachedJson(cacheKey, json);
+    await _writeDiskPageJson(mushafId, safePage, json);
     final parsed = _parsePage(json, mushafId: mushafId, pageNumber: safePage);
-    await fontLoadFuture;
+    _fetchStages[stageKey] = 'qfHit->awaitFont';
+    final fontOk = await fontLoadFuture;
+    if (requiresRemoteFont && !fontOk) {
+      _throwFontLoadFailed(mushafId, safePage, isDark, v4Tajweed: v4Tajweed);
+    }
+    _fetchStages[stageKey] = 'done:qf';
+    _rememberPage(mushafId, safePage, parsed);
+    if (prefetchNeighbors) {
+      prefetchAdjacent(
+        mushafId: mushafId,
+        pageNumber: safePage,
+        isDark: isDark,
+        v4Tajweed: v4Tajweed,
+      );
+    }
     return parsed;
   }
 
-  String getFontFamily(int mushafId, int pageNumber) {
+  void _rememberPage(int mushafId, int safePage, MushafPage page) {
+    if (_memoryPageCache.length > 240) {
+      _memoryPageCache.remove(_memoryPageCache.keys.first);
+    }
+    _memoryPageCache['$mushafId:$safePage'] = page;
+  }
+
+  Future<int> countOfflinePages({
+    required int mushafId,
+    bool isDark = false,
+  }) async {
+    if (mushafId == 2 || mushafId == 11 || mushafId == 21) return 604;
+    if (kIsWeb) return 0;
+    try {
+      final supportDir = await getApplicationSupportDirectory();
+      final jsonDir = Directory('${supportDir.path}/mushaf_pages/$mushafId');
+      final fontsDir = Directory('${supportDir.path}/fonts');
+      if (!await jsonDir.exists() || !await fontsDir.exists()) return 0;
+      final jsonFiles = <String>{};
+      await for (final entity in jsonDir.list(followLinks: false)) {
+        if (entity is File) {
+          jsonFiles.add(entity.uri.pathSegments.last);
+        }
+      }
+      final fontFiles = <String>{};
+      await for (final entity in fontsDir.list(followLinks: false)) {
+        if (entity is File) {
+          fontFiles.add(entity.uri.pathSegments.last);
+        }
+      }
+      var ready = 0;
+      for (var p = 1; p <= 604; p++) {
+        if (!jsonFiles.contains('p$p.json')) continue;
+        if (fontFiles.contains(getDiskFontFileName(mushafId, p))) {
+          ready++;
+        }
+      }
+      return ready;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<({int completed, int failed})> downloadFullMushaf({
+    required int mushafId,
+    bool isDark = false,
+    void Function(int completed, int total)? onProgress,
+    bool Function()? isCancelled,
+  }) async {
+    if (mushafId != 1 && mushafId != 19) {
+      return (completed: 604, failed: 0);
+    }
+    if (kIsWeb) return (completed: 0, failed: 0);
+
+    final supportDir = await getApplicationSupportDirectory();
+    final jsonDir = Directory('${supportDir.path}/mushaf_pages/$mushafId');
+    final fontsDir = Directory('${supportDir.path}/fonts');
+    if (!await jsonDir.exists()) await jsonDir.create(recursive: true);
+    if (!await fontsDir.exists()) await fontsDir.create(recursive: true);
+
+    var completed = 0;
+    var failed = 0;
+    var nextPage = 1;
+    // Keep background pack concurrency modest + isolated from active reader HTTP client.
+    const concurrency = 2;
+    final downloadClient = createConfiguredHttpClient(maxConnections: 2);
+
+    Future<void> worker() async {
+      while (true) {
+        if (isCancelled != null && isCancelled()) return;
+        if (nextPage > 604) return;
+        final page = nextPage++;
+
+        final jFile = File('${jsonDir.path}/p$page.json');
+        var pageOk = true;
+        if (!await jFile.exists()) {
+          final r2 = await _fetchR2PageJson(
+            mushafId,
+            page,
+            client: downloadClient,
+          );
+          if (r2 != null) {
+            await jFile.writeAsString(jsonEncode(r2));
+          } else {
+            pageOk = false;
+          }
+        }
+
+        if (isCancelled != null && isCancelled()) return;
+        final diskFileName = getDiskFontFileName(mushafId, page);
+        final fontUrl = getFontUrl(mushafId, page, isDark: isDark);
+        final fFile = File('${fontsDir.path}/$diskFileName');
+        if (fontUrl != null && !await fFile.exists()) {
+          final fontOk = await DynamicFontLoader.downloadFontToDiskOnly(
+            diskFileName: diskFileName,
+            url: fontUrl,
+            client: downloadClient,
+          );
+          if (!fontOk) pageOk = false;
+        }
+
+        if (pageOk) {
+          completed++;
+        } else {
+          failed++;
+        }
+        onProgress?.call(completed + failed, 604);
+      }
+    }
+
+    try {
+      await Future.wait(List.generate(concurrency, (_) => worker()));
+    } finally {
+      downloadClient.close();
+    }
+    return (completed: completed, failed: failed);
+  }
+
+  Future<void> deleteOfflineMushaf(int mushafId) async {
+    if (mushafId != 1 && mushafId != 19) return;
+    _memoryPageCache.removeWhere((k, _) => k.startsWith('$mushafId:'));
+    if (kIsWeb) return;
+    try {
+      final supportDir = await getApplicationSupportDirectory();
+      final jsonDir = Directory('${supportDir.path}/mushaf_pages/$mushafId');
+      if (await jsonDir.exists()) {
+        await jsonDir.delete(recursive: true);
+      }
+      final fontsDir = Directory('${supportDir.path}/fonts');
+      if (await fontsDir.exists()) {
+        for (var p = 1; p <= 604; p++) {
+          final file = File('${fontsDir.path}/${getDiskFontFileName(mushafId, p)}');
+          if (await file.exists()) {
+            await file.delete();
+          }
+          if (mushafId == 19) {
+            for (final legacyName in [
+              'p$p-v4-light.ttf',
+              'p$p-v4-dark.ttf',
+            ]) {
+              final legacyFile = File('${fontsDir.path}/$legacyName');
+              if (await legacyFile.exists()) {
+                await legacyFile.delete();
+              }
+            }
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('Failed clearing offline mushaf $mushafId: $e');
+    }
+  }
+
+  String getDiskFontFileName(int mushafId, int pageNumber) {
+    if (mushafId == 19) return 'p$pageNumber-v4.ttf';
+    return '${getFontFamily(mushafId, pageNumber)}.ttf';
+  }
+
+  String getFontFamily(
+    int mushafId,
+    int pageNumber, {
+    bool isDark = false,
+    bool v4Tajweed = false,
+  }) {
     if (mushafId == 1) {
       return 'qcf_v2_p$pageNumber';
     } else if (mushafId == 2) {
@@ -284,7 +823,7 @@ class QuranFoundationRepository {
     } else if (mushafId == 11 || mushafId == 21) {
       return 'Tajweed';
     } else if (mushafId == 19) {
-      return 'p$pageNumber-v4';
+      return 'p$pageNumber-v4-${v4Tajweed ? 'tajweed' : 'plain'}-${isDark ? 'dark' : 'light'}';
     } else if (mushafId == 3 || mushafId == 6 || mushafId == 7) {
       return 'IndoPakNastaleeq';
     } else {
@@ -292,7 +831,7 @@ class QuranFoundationRepository {
     }
   }
 
-  String? getFontUrl(int mushafId, int pageNumber) {
+  String? getFontUrl(int mushafId, int pageNumber, {bool isDark = false}) {
     if (mushafId == 1) {
       return 'https://verses.quran.foundation/fonts/quran/hafs/v2/ttf/p$pageNumber.ttf';
     } else if (mushafId == 2) {
@@ -300,23 +839,44 @@ class QuranFoundationRepository {
     } else if (mushafId == 11 || mushafId == 21) {
       return null;
     } else if (mushafId == 19) {
-      return 'https://verses.quran.foundation/fonts/quran/hafs/v4/colrv1/ttf/p$pageNumber.ttf';
+      return '$_r2CdnBaseUrl/fonts/qcf_v4_plain_light/p$pageNumber.ttf';
     } else if (mushafId == 3 || mushafId == 6 || mushafId == 7) {
       return 'https://verses.quran.foundation/fonts/quran/hafs/nastaleeq/indopak/indopak-nastaleeq-waqf-lazim-v4.2.1.ttf';
     }
     return null;
   }
 
-  Future<void> loadFontForPage({
+  Future<bool> loadFontForPage({
     required int mushafId,
     required int pageNumber,
+    bool isDark = false,
+    bool v4Tajweed = false,
   }) async {
-    if (mushafId == qcfPackageMushafId) return;
-    final fontFamily = getFontFamily(mushafId, pageNumber);
-    final fontUrl = getFontUrl(mushafId, pageNumber);
-    if (fontUrl == null) return;
+    if (mushafId == qcfPackageMushafId) return true;
+    final fontFamily = getFontFamily(
+      mushafId,
+      pageNumber,
+      isDark: isDark,
+      v4Tajweed: v4Tajweed,
+    );
+    final fontUrl = getFontUrl(mushafId, pageNumber, isDark: isDark);
+    if (fontUrl == null) return true;
 
-    await DynamicFontLoader.loadFont(fontFamily: fontFamily, url: fontUrl);
+    final List<int>? cpalPalette0 = mushafId == 19
+        ? switch ((v4Tajweed, isDark)) {
+            (false, false) => DynamicFontLoader.v4PlainLightPalette,
+            (false, true) => DynamicFontLoader.v4PlainDarkPalette,
+            (true, false) => DynamicFontLoader.v4TajweedLightPalette,
+            (true, true) => DynamicFontLoader.v4TajweedDarkPalette,
+          }
+        : null;
+
+    return DynamicFontLoader.loadFont(
+      fontFamily: fontFamily,
+      url: fontUrl,
+      diskFileName: getDiskFontFileName(mushafId, pageNumber),
+      cpalPalette0: cpalPalette0,
+    );
   }
 
   Future<MushafPageRange> lookupBySurah({
@@ -361,9 +921,17 @@ class QuranFoundationRepository {
     if (mushafTypeById(mushafId).pageCount == 604) {
       if (cacheSuffix.startsWith('surah:')) {
         final surahNumber = int.parse(cacheSuffix.substring(6));
-        final startPage = getMedinaMushafPageNumber(surahNumber, 1);
+        final startPage = getMedinaMushafPageNumber(
+          surahNumber,
+          1,
+          mushafId: mushafId,
+        );
         final totalVerses = qcf.getVerseCount(surahNumber);
-        final endPage = getMedinaMushafPageNumber(surahNumber, totalVerses);
+        final endPage = getMedinaMushafPageNumber(
+          surahNumber,
+          totalVerses,
+          mushafId: mushafId,
+        );
         return MushafPageRange(startPage: startPage, endPage: endPage);
       } else if (cacheSuffix.startsWith('juz:')) {
         final juzNumber = int.parse(cacheSuffix.substring(4));
@@ -382,8 +950,16 @@ class QuranFoundationRepository {
           final fromVerse = int.parse(parts[1]);
           final toSurah = int.parse(parts[2]);
           final toVerse = int.parse(parts[3]);
-          final startPage = getMedinaMushafPageNumber(fromSurah, fromVerse);
-          final endPage = getMedinaMushafPageNumber(toSurah, toVerse);
+          final startPage = getMedinaMushafPageNumber(
+            fromSurah,
+            fromVerse,
+            mushafId: mushafId,
+          );
+          final endPage = getMedinaMushafPageNumber(
+            toSurah,
+            toVerse,
+            mushafId: mushafId,
+          );
           return MushafPageRange(startPage: startPage, endPage: endPage);
         }
       }
@@ -566,15 +1142,17 @@ class QuranFoundationRepository {
       utf8.encode('${config.clientId}:${config.authToken}'),
     );
 
-    final response = await _client.post(
-      uri,
-      headers: {
-        'accept': 'application/json',
-        'content-type': 'application/x-www-form-urlencoded',
-        'authorization': 'Basic $credentials',
-      },
-      body: {'grant_type': 'client_credentials', 'scope': 'content'},
-    );
+    final response = await _client
+        .post(
+          uri,
+          headers: {
+            'accept': 'application/json',
+            'content-type': 'application/x-www-form-urlencoded',
+            'authorization': 'Basic $credentials',
+          },
+          body: {'grant_type': 'client_credentials', 'scope': 'content'},
+        )
+        .timeout(const Duration(seconds: 12));
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw QuranFoundationException(
@@ -626,14 +1204,16 @@ class QuranFoundationRepository {
 
     final token = await _getOrFetchToken(config);
 
-    var response = await _client.get(
-      uri,
-      headers: {
-        'accept': 'application/json',
-        'x-client-id': config.clientId,
-        'x-auth-token': token,
-      },
-    );
+    var response = await _client
+        .get(
+          uri,
+          headers: {
+            'accept': 'application/json',
+            'x-client-id': config.clientId,
+            'x-auth-token': token,
+          },
+        )
+        .timeout(const Duration(seconds: 12));
 
     if (response.statusCode == 401 ||
         (response.statusCode == 400 &&
@@ -644,14 +1224,16 @@ class QuranFoundationRepository {
         await prefs.remove(cacheKey);
 
         final newToken = await _getOrFetchToken(config);
-        response = await _client.get(
-          uri,
-          headers: {
-            'accept': 'application/json',
-            'x-client-id': config.clientId,
-            'x-auth-token': newToken,
-          },
-        );
+        response = await _client
+            .get(
+              uri,
+              headers: {
+                'accept': 'application/json',
+                'x-client-id': config.clientId,
+                'x-auth-token': newToken,
+              },
+            )
+            .timeout(const Duration(seconds: 12));
       } catch (retryError) {
         debugPrint('Retry token fetch failed: $retryError');
       }
@@ -739,6 +1321,50 @@ class QuranFoundationRepository {
     }
   }
 
+  Future<Map<String, dynamic>?> _readDiskPageJson(
+    int mushafId,
+    int safePage,
+  ) async {
+    if (kIsWeb) return null;
+    try {
+      final supportDir = await getApplicationSupportDirectory();
+      final file = File(
+        '${supportDir.path}/mushaf_pages/$mushafId/p$safePage.json',
+      );
+      if (!await file.exists()) return null;
+      final decoded = jsonDecode(await file.readAsString());
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeDiskPageJson(
+    int mushafId,
+    int safePage,
+    Map<String, dynamic> json,
+  ) async {
+    if (kIsWeb) {
+      final resolvedMushafId = _contentMushafId(mushafId);
+      await _writeCachedJson(
+        '$_cachePrefix:page:$mushafId:$resolvedMushafId:$safePage',
+        json,
+      );
+      return;
+    }
+    try {
+      final supportDir = await getApplicationSupportDirectory();
+      final dir = Directory('${supportDir.path}/mushaf_pages/$mushafId');
+      if (!await dir.exists()) {
+        await dir.create(recursive: true);
+      }
+      final file = File('${dir.path}/p$safePage.json');
+      await file.writeAsString(jsonEncode(json));
+    } catch (error) {
+      debugPrint('Mushaf disk cache write failed: $error');
+    }
+  }
+
   Future<Map<String, dynamic>?> _readCachedJson(String key) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -782,11 +1408,11 @@ class QuranFoundationRepository {
           ? parts.last
           : _stringValue(verseMap, ['verse_number', 'verse_id', 'id']);
       final rawWords = _wordList(verseMap);
-      final textUthmaniTajweed = mushafId == 11 || mushafId == 19
+      final textUthmaniTajweed = mushafId == 11
           ? _stringValue(verseMap, ['text_uthmani_tajweed'])
           : '';
       if (kDebugMode &&
-          (mushafId == 11 || mushafId == 19) &&
+          mushafId == 11 &&
           textUthmaniTajweed.isNotEmpty) {
         _debugTajweedText(mushafId, verseKey, textUthmaniTajweed);
       }
@@ -821,9 +1447,7 @@ class QuranFoundationRepository {
             : const <MushafTajweedPart>[];
         wordIndex++;
 
-        if (kDebugMode &&
-            (mushafId == 11 || mushafId == 19) &&
-            verseKey == '1:7') {
+        if (kDebugMode && mushafId == 11 && verseKey == '1:7') {
           _debugCleanTajweedParts(mushafId, wordVerseKey, text, tajweedParts);
         }
 
@@ -1188,17 +1812,16 @@ class QuranFoundationRepository {
           'text_uthmani',
           'text',
         ]);
-      } else if (mushafId == 11 || mushafId == 19) {
-        if (mushafId == 19) {
-          return _stringValue(map, [
-            'code',
-            'code_v2',
-            'code_v1',
-            'text_qpc_hafs',
-            'text_uthmani',
-            'text',
-          ]);
-        }
+      } else if (mushafId == 19) {
+        return _stringValue(map, [
+          'code_v2',
+          'code',
+          'code_v1',
+          'text_qpc_hafs',
+          'text_uthmani',
+          'text',
+        ]);
+      } else if (mushafId == 11) {
         return _stringValue(map, [
           'text_uthmani',
           'text',
@@ -1383,12 +2006,459 @@ int _clampInt(int value, int min, int max) {
 
 class DynamicFontLoader {
   static final Set<String> _loadedFonts = {};
+  static final Map<String, Future<bool>> _inFlightLoads = {};
+  static final Map<String, String> _fontStages = {};
+  static final http.Client _sharedClient =
+      QuranFoundationRepository.createConfiguredHttpClient(maxConnections: 4);
 
-  static Future<void> loadFont({
+  @visibleForTesting
+  static Future<void> Function(String fontFamily, ByteData fontData)?
+      registerFontOverride;
+
+  @visibleForTesting
+  static Future<Directory> Function()? supportDirOverride;
+
+  @visibleForTesting
+  static void resetForTest() {
+    _loadedFonts.clear();
+    _inFlightLoads.clear();
+    _fontStages.clear();
+    registerFontOverride = null;
+    supportDirOverride = null;
+  }
+
+  static Future<void> _registerFontBytes(String fontFamily, ByteData fontData) {
+    final override = registerFontOverride;
+    if (override != null) {
+      return override(fontFamily, fontData);
+    }
+    final fontLoader = FontLoader(fontFamily);
+    fontLoader.addFont(Future.value(fontData));
+    return fontLoader.load();
+  }
+
+  static Future<Directory> _getSupportDir() {
+    final override = supportDirOverride;
+    if (override != null) return override();
+    return getApplicationSupportDirectory();
+  }
+
+  static bool isFontLoaded(String fontFamily) => _loadedFonts.contains(fontFamily);
+
+  static String? lastFontStage(String fontFamily) => _fontStages[fontFamily];
+
+  static const int _tagColr = 0x434F4C52; // 'COLR'
+  static const int _tagCpal = 0x4350414C; // 'CPAL'
+  static const int _tagHead = 0x68656164; // 'head'
+
+  /// Strips OpenType color font tables (`COLR`, `CPAL`) from an SFNT font so
+  /// Android Impeller's runtime `FontLoader` renders the complete monochrome
+  /// `glyf` outlines without deadlocking on color-font decoding.
+  static Uint8List stripColorFontTables(Uint8List data) {
+    if (data.length < 12) return data;
+    final view = ByteData.sublistView(data);
+    final sfntVersion = view.getUint32(0, Endian.big);
+    if (sfntVersion != 0x00010000 && sfntVersion != 0x4F54544F) {
+      return data;
+    }
+    final numTables = view.getUint16(4, Endian.big);
+    if (numTables == 0 || data.length < 12 + numTables * 16) {
+      return data;
+    }
+
+    var hasColorTables = false;
+    final kept = <({int tag, int checkSum, int offset, int length})>[];
+    for (var i = 0; i < numTables; i++) {
+      final recOffset = 12 + i * 16;
+      final tag = view.getUint32(recOffset, Endian.big);
+      final checkSum = view.getUint32(recOffset + 4, Endian.big);
+      final offset = view.getUint32(recOffset + 8, Endian.big);
+      final length = view.getUint32(recOffset + 12, Endian.big);
+      if (offset > data.length || length > data.length - offset) {
+        return data;
+      }
+      if (tag == _tagColr || tag == _tagCpal) {
+        hasColorTables = true;
+        continue;
+      }
+      kept.add((tag: tag, checkSum: checkSum, offset: offset, length: length));
+    }
+
+    if (!hasColorTables || kept.isEmpty) {
+      return data;
+    }
+
+    kept.sort((a, b) => a.tag.compareTo(b.tag));
+
+    final n = kept.length;
+    final maxPow2 = 1 << (n.bitLength - 1);
+    final searchRange = maxPow2 * 16;
+    final entrySelector = maxPow2.bitLength - 1;
+    final rangeShift = n * 16 - searchRange;
+
+    final headerSize = 12 + n * 16;
+    var totalSize = headerSize;
+    for (final rec in kept) {
+      totalSize += (rec.length + 3) & ~3;
+    }
+
+    final out = Uint8List(totalSize);
+    final outView = ByteData.sublistView(out);
+    outView.setUint32(0, sfntVersion, Endian.big);
+    outView.setUint16(4, n, Endian.big);
+    outView.setUint16(6, searchRange, Endian.big);
+    outView.setUint16(8, entrySelector, Endian.big);
+    outView.setUint16(10, rangeShift, Endian.big);
+
+    int? headOffset;
+    var writeOffset = headerSize;
+    for (var i = 0; i < n; i++) {
+      final rec = kept[i];
+      out.setRange(writeOffset, writeOffset + rec.length, data, rec.offset);
+      if (rec.tag == _tagHead && rec.length >= 12) {
+        headOffset = writeOffset;
+        outView.setUint32(writeOffset + 8, 0, Endian.big);
+      }
+
+      final paddedLen = (rec.length + 3) & ~3;
+      var tableSum = 0;
+      for (var pos = 0; pos < paddedLen; pos += 4) {
+        tableSum =
+            (tableSum + outView.getUint32(writeOffset + pos, Endian.big)) &
+            0xFFFFFFFF;
+      }
+
+      final recOut = 12 + i * 16;
+      outView.setUint32(recOut, rec.tag, Endian.big);
+      outView.setUint32(recOut + 4, tableSum, Endian.big);
+      outView.setUint32(recOut + 8, writeOffset, Endian.big);
+      outView.setUint32(recOut + 12, rec.length, Endian.big);
+
+      writeOffset += paddedLen;
+    }
+
+    if (headOffset != null) {
+      var totalSum = 0;
+      for (var pos = 0; pos < totalSize; pos += 4) {
+        totalSum = (totalSum + outView.getUint32(pos, Endian.big)) & 0xFFFFFFFF;
+      }
+      final adjustment = (0xB1B0AFBA - totalSum) & 0xFFFFFFFF;
+      outView.setUint32(headOffset + 8, adjustment, Endian.big);
+    }
+
+    return out;
+  }
+
+  static const List<int> v4PlainLightPalette = [
+    0xFF020617,
+    0xFF020617,
+    0xFF020617,
+    0xFF020617,
+    0xFF020617,
+    0xFF020617,
+    0xFF020617,
+    0xFF020617,
+    0xFF020617,
+    0xFF020617,
+    0xFF0E5A4A,
+    0xFF8A6530,
+    0xFFEAF2EE,
+    0xFF020617,
+    0xFF020617,
+    0xFF020617,
+  ];
+
+  static const List<int> v4PlainDarkPalette = [
+    0xFFF8FAFC,
+    0xFFF8FAFC,
+    0xFFF8FAFC,
+    0xFFF8FAFC,
+    0xFFF8FAFC,
+    0xFFF8FAFC,
+    0xFFF8FAFC,
+    0xFFF8FAFC,
+    0xFFF8FAFC,
+    0xFFF8FAFC,
+    0xFF5CD6C1,
+    0xFFF0B94E,
+    0xFF1E2924,
+    0xFFF8FAFC,
+    0xFFF8FAFC,
+    0xFFF8FAFC,
+  ];
+
+  static const List<int> v4TajweedLightPalette = [
+    0xFF020617,
+    0xFF9E988E,
+    0xFF9E988E,
+    0xFFA11D2D,
+    0xFFC93B3B,
+    0xFFC93B3B,
+    0xFF2B8A3E,
+    0xFF020617,
+    0xFF3B66A8,
+    0xFFC93B3B,
+    0xFF0E5A4A,
+    0xFF8A6530,
+    0xFFEAF2EE,
+    0xFF020617,
+    0xFF020617,
+    0xFF9E988E,
+  ];
+
+  static const List<int> v4TajweedDarkPalette = [
+    0xFFF8FAFC,
+    0xFFA8A49A,
+    0xFFA8A49A,
+    0xFFFF9494,
+    0xFFF27D7D,
+    0xFFF27D7D,
+    0xFF7EE07E,
+    0xFFF8FAFC,
+    0xFF8CB4F0,
+    0xFFF27D7D,
+    0xFF5CD6C1,
+    0xFFF0B94E,
+    0xFF1E2924,
+    0xFFF8FAFC,
+    0xFFF8FAFC,
+    0xFFA8A49A,
+  ];
+
+  /// Patches `CPAL` palette 0 BGRA color entries in an SFNT font in-memory,
+  /// updating the `CPAL` table checksum and `head.checkSumAdjustment`.
+  static Uint8List patchCpalPalette0(Uint8List data, List<int> argbColors) {
+    if (data.length < 12 || argbColors.isEmpty) return data;
+    final view = ByteData.sublistView(data);
+    final sfntVersion = view.getUint32(0, Endian.big);
+    if (sfntVersion != 0x00010000 && sfntVersion != 0x4F54544F) {
+      return data;
+    }
+    final numTables = view.getUint16(4, Endian.big);
+    if (numTables == 0 || data.length < 12 + numTables * 16) {
+      return data;
+    }
+
+    int? cpalRecOffset;
+    int cpalOffset = 0;
+    int cpalLength = 0;
+    int? headOffset;
+    int headLength = 0;
+
+    for (var i = 0; i < numTables; i++) {
+      final recOffset = 12 + i * 16;
+      final tag = view.getUint32(recOffset, Endian.big);
+      final offset = view.getUint32(recOffset + 8, Endian.big);
+      final length = view.getUint32(recOffset + 12, Endian.big);
+      if (offset > data.length || length > data.length - offset) {
+        return data;
+      }
+      if (tag == _tagCpal) {
+        cpalRecOffset = recOffset;
+        cpalOffset = offset;
+        cpalLength = length;
+      } else if (tag == _tagHead) {
+        headOffset = offset;
+        headLength = length;
+      }
+    }
+
+    if (cpalRecOffset == null || cpalLength < 12) {
+      return data;
+    }
+
+    final numPaletteEntries = view.getUint16(cpalOffset + 2, Endian.big);
+    final numPalettes = view.getUint16(cpalOffset + 4, Endian.big);
+    final numColorRecords = view.getUint16(cpalOffset + 6, Endian.big);
+    final firstColorRecordOffset = view.getUint32(cpalOffset + 8, Endian.big);
+
+    if (numPalettes == 0 ||
+        numPaletteEntries == 0 ||
+        numColorRecords < numPaletteEntries ||
+        firstColorRecordOffset > cpalLength) {
+      return data;
+    }
+
+    final count = numPaletteEntries < argbColors.length
+        ? numPaletteEntries
+        : argbColors.length;
+    if (count * 4 > cpalLength - firstColorRecordOffset) {
+      return data;
+    }
+
+    final out = Uint8List.fromList(data);
+    final outView = ByteData.sublistView(out);
+    final recordsStart = cpalOffset + firstColorRecordOffset;
+    for (var i = 0; i < count; i++) {
+      final argb = argbColors[i];
+      final p = recordsStart + i * 4;
+      out[p] = argb & 0xFF; // B
+      out[p + 1] = (argb >> 8) & 0xFF; // G
+      out[p + 2] = (argb >> 16) & 0xFF; // R
+      out[p + 3] = (argb >> 24) & 0xFF; // A
+    }
+
+    var cpalSum = 0;
+    final fullCpalWords = cpalLength & ~3;
+    for (var pos = 0; pos < fullCpalWords; pos += 4) {
+      cpalSum =
+          (cpalSum + outView.getUint32(cpalOffset + pos, Endian.big)) &
+          0xFFFFFFFF;
+    }
+    final cpalRem = cpalLength - fullCpalWords;
+    if (cpalRem > 0) {
+      var tail = 0;
+      for (var k = 0; k < cpalRem; k++) {
+        tail |= out[cpalOffset + fullCpalWords + k] << (24 - k * 8);
+      }
+      cpalSum = (cpalSum + tail) & 0xFFFFFFFF;
+    }
+    outView.setUint32(cpalRecOffset + 4, cpalSum, Endian.big);
+
+    if (headOffset != null && headLength >= 12) {
+      outView.setUint32(headOffset + 8, 0, Endian.big);
+      var totalSum = 0;
+      final fullFileWords = out.length & ~3;
+      for (var pos = 0; pos < fullFileWords; pos += 4) {
+        totalSum = (totalSum + outView.getUint32(pos, Endian.big)) & 0xFFFFFFFF;
+      }
+      final fileRem = out.length - fullFileWords;
+      if (fileRem > 0) {
+        var tail = 0;
+        for (var k = 0; k < fileRem; k++) {
+          tail |= out[fullFileWords + k] << (24 - k * 8);
+        }
+        totalSum = (totalSum + tail) & 0xFFFFFFFF;
+      }
+      outView.setUint32(
+        headOffset + 8,
+        (0xB1B0AFBA - totalSum) & 0xFFFFFFFF,
+        Endian.big,
+      );
+    }
+
+    return out;
+  }
+
+  static Future<Uint8List?> _downloadBytesWithRetry(
+    String url, {
+    http.Client? client,
+  }) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      http.Client? freshClient;
+      try {
+        final activeClient = attempt == 0
+            ? (client ?? _sharedClient)
+            : (freshClient = QuranFoundationRepository.createConfiguredHttpClient(
+                maxConnections: 2,
+              ));
+        final response = await activeClient
+            .get(Uri.parse(url))
+            .timeout(const Duration(seconds: 10));
+        if (response.statusCode == 200 && response.bodyBytes.length > 512) {
+          return response.bodyBytes;
+        }
+      } catch (e) {
+        debugPrint('Font download error (try ${attempt + 1}) for $url: $e');
+      } finally {
+        freshClient?.close();
+      }
+    }
+    return null;
+  }
+
+  static Future<bool> downloadFontToDiskOnly({
+    required String diskFileName,
+    required String url,
+    http.Client? client,
+  }) async {
+    if (kIsWeb) return false;
+    try {
+      final supportDir = await _getSupportDir();
+      final fontsDir = Directory('${supportDir.path}/fonts');
+      if (!await fontsDir.exists()) {
+        await fontsDir.create(recursive: true);
+      }
+      final localFile = File('${fontsDir.path}/$diskFileName');
+      if (await localFile.exists()) {
+        final len = await localFile.length();
+        if (len > 512) return true;
+        await localFile.delete();
+      }
+      final bytes = await _downloadBytesWithRetry(url, client: client);
+      if (bytes != null) {
+        await localFile.writeAsBytes(bytes);
+        return true;
+      }
+      return false;
+    } catch (e) {
+      debugPrint('Offline font cache failed for $diskFileName: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> loadFont({
     required String fontFamily,
     required String url,
+    String? diskFileName,
+    List<int>? cpalPalette0,
+  }) {
+    if (_loadedFonts.contains(fontFamily)) return Future.value(true);
+    final existing = _inFlightLoads[fontFamily];
+    if (existing != null) return existing;
+
+    final future = _loadFontImpl(
+      fontFamily: fontFamily,
+      url: url,
+      diskFileName: diskFileName,
+      cpalPalette0: cpalPalette0,
+    ).whenComplete(
+      () {
+        _inFlightLoads.remove(fontFamily);
+      },
+    );
+    _inFlightLoads[fontFamily] = future;
+    return future;
+  }
+
+  static Future<void> _registerWithOptionalCpal(
+    String fontFamily,
+    Uint8List rawBytes,
+    List<int>? cpalPalette0,
+  ) async {
+    if (cpalPalette0 == null) {
+      await _registerFontBytes(
+        fontFamily,
+        ByteData.sublistView(rawBytes),
+      ).timeout(const Duration(seconds: 6));
+      return;
+    }
+    final patched = patchCpalPalette0(rawBytes, cpalPalette0);
+    try {
+      await _registerFontBytes(
+        fontFamily,
+        ByteData.sublistView(patched),
+      ).timeout(const Duration(seconds: 6));
+    } catch (e) {
+      debugPrint(
+        'CPAL font registration failed for $fontFamily, falling back to monochrome strip: $e',
+      );
+      final stripped = stripColorFontTables(rawBytes);
+      await _registerFontBytes(
+        fontFamily,
+        ByteData.sublistView(stripped),
+      ).timeout(const Duration(seconds: 6));
+    }
+  }
+
+  static Future<bool> _loadFontImpl({
+    required String fontFamily,
+    required String url,
+    String? diskFileName,
+    List<int>? cpalPalette0,
   }) async {
-    if (_loadedFonts.contains(fontFamily)) return;
+    if (_loadedFonts.contains(fontFamily)) return true;
+    _fontStages[fontFamily] = 'start';
 
     try {
       // Try to load QCF V1 font from local assets first
@@ -1396,66 +2466,90 @@ class DynamicFontLoader {
         final pageNum = fontFamily.substring(8);
         final assetPath = 'assets/qcf_v1_fonts/p$pageNum.ttf';
         try {
+          _fontStages[fontFamily] = 'asset:load';
           final fontData = await rootBundle.load(assetPath);
-          final fontLoader = FontLoader(fontFamily);
-          fontLoader.addFont(Future.value(fontData));
-          await fontLoader.load();
+          _fontStages[fontFamily] = 'asset:register';
+          await _registerFontBytes(fontFamily, fontData)
+              .timeout(const Duration(seconds: 6));
           _loadedFonts.add(fontFamily);
-          return;
+          _fontStages[fontFamily] = 'asset:done';
+          return true;
+        } on TimeoutException catch (e) {
+          _fontStages[fontFamily] = 'asset:timeout';
+          debugPrint('Asset font load timed out for $fontFamily: $e');
+          return false;
         } catch (e) {
+          _fontStages[fontFamily] = 'asset:err';
           debugPrint('Failed to load local asset font for $fontFamily: $e');
         }
       }
 
       if (kIsWeb) {
-        final response = await http.get(Uri.parse(url));
-        if (response.statusCode == 200) {
-          final fontData = ByteData.view(response.bodyBytes.buffer);
-          final fontLoader = FontLoader(fontFamily);
-          fontLoader.addFont(Future.value(fontData));
-          await fontLoader.load();
+        _fontStages[fontFamily] = 'web:download';
+        final bytes = await _downloadBytesWithRetry(url);
+        if (bytes != null) {
+          _fontStages[fontFamily] = 'web:register';
+          await _registerWithOptionalCpal(fontFamily, bytes, cpalPalette0);
           _loadedFonts.add(fontFamily);
-        } else {
-          debugPrint(
-            'Failed to load font $fontFamily from $url: ${response.statusCode}',
-          );
+          _fontStages[fontFamily] = 'web:done';
+          return true;
         }
-        return;
+        _fontStages[fontFamily] = 'web:downloadFailed';
+        return false;
       }
 
-      final supportDir = await getApplicationSupportDirectory();
+      final supportDir = await _getSupportDir();
       final fontsDir = Directory('${supportDir.path}/fonts');
       if (!await fontsDir.exists()) {
         await fontsDir.create(recursive: true);
       }
 
       final fileExtension = url.split('.').last.split('?').first;
-      final localFile = File('${fontsDir.path}/$fontFamily.$fileExtension');
+      final resolvedFileName = diskFileName ?? '$fontFamily.$fileExtension';
+      final localFile = File('${fontsDir.path}/$resolvedFileName');
 
-      ByteData fontData;
       if (await localFile.exists()) {
+        _fontStages[fontFamily] = 'disk:read';
         final bytes = await localFile.readAsBytes();
-        fontData = ByteData.view(bytes.buffer);
-      } else {
-        final response = await http.get(Uri.parse(url));
-        if (response.statusCode == 200) {
-          final bytes = response.bodyBytes;
-          await localFile.writeAsBytes(bytes);
-          fontData = ByteData.view(bytes.buffer);
-        } else {
-          debugPrint(
-            'Failed to load font $fontFamily from $url: ${response.statusCode}',
-          );
-          return;
+        if (bytes.length > 512) {
+          try {
+            _fontStages[fontFamily] = 'disk:register';
+            await _registerWithOptionalCpal(fontFamily, bytes, cpalPalette0);
+            _loadedFonts.add(fontFamily);
+            _fontStages[fontFamily] = 'disk:done';
+            return true;
+          } on TimeoutException catch (e) {
+            _fontStages[fontFamily] = 'disk:timeout';
+            debugPrint('Cached font $fontFamily registration timed out: $e');
+            return false;
+          } catch (e) {
+            _fontStages[fontFamily] = 'disk:err';
+            debugPrint('Cached font $fontFamily invalid, re-downloading: $e');
+          }
         }
+        await localFile.delete();
       }
 
-      final fontLoader = FontLoader(fontFamily);
-      fontLoader.addFont(Future.value(fontData));
-      await fontLoader.load();
+      _fontStages[fontFamily] = 'net:download';
+      final bytes = await _downloadBytesWithRetry(url);
+      if (bytes == null) {
+        _fontStages[fontFamily] = 'net:downloadFailed';
+        return false;
+      }
+      await localFile.writeAsBytes(bytes);
+      _fontStages[fontFamily] = 'net:register';
+      await _registerWithOptionalCpal(fontFamily, bytes, cpalPalette0);
       _loadedFonts.add(fontFamily);
+      _fontStages[fontFamily] = 'net:done';
+      return true;
+    } on TimeoutException catch (e) {
+      _fontStages[fontFamily] = '${_fontStages[fontFamily] ?? 'load'}:timeout';
+      debugPrint('Font load timed out for $fontFamily from $url: $e');
+      return false;
     } catch (e) {
+      _fontStages[fontFamily] = '${_fontStages[fontFamily] ?? 'load'}:err';
       debugPrint('Error loading font $fontFamily from $url: $e');
+      return false;
     }
   }
 }

@@ -1181,7 +1181,8 @@ class _HomeScreenState extends State<HomeScreen> {
     String? highlightedVerseKey,
   }) async {
     final mushafProvider = context.read<MushafReadingProvider>();
-    final targetMushafId = mushafId ?? 1;
+    final targetMushafId =
+        mushafId ?? mushafProvider.preferredMedinaMushafId();
     final profile = mushafProvider.freeReadProfileForMushaf(targetMushafId);
     unawaited(mushafProvider.openFreeRead(targetMushafId));
     if (!mounted) return;
@@ -1312,16 +1313,18 @@ class _HomeScreenState extends State<HomeScreen> {
     return latest;
   }
 
-  ({int pageNumber, String? profileId, DateTime at})? _latestMushafLastRead(
-    MushafReadingProvider provider,
-  ) {
-    ({int pageNumber, String? profileId, DateTime at})? latest;
+  ({int pageNumber, int mushafId, int? surahId, String? profileId, DateTime at})?
+  _latestMushafLastRead(MushafReadingProvider provider) {
+    ({int pageNumber, int mushafId, int? surahId, String? profileId, DateTime at})?
+    latest;
 
     for (final reading in provider.recentReadings) {
       final normalizedUpdatedAt = _normalizeDate(reading.updatedAt);
       if (latest == null || normalizedUpdatedAt.isAfter(latest.at)) {
         latest = (
           pageNumber: reading.pageNumber,
+          mushafId: reading.mushafId,
+          surahId: reading.surahId,
           profileId: reading.profileId,
           at: normalizedUpdatedAt,
         );
@@ -1336,8 +1339,12 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       final normalizedUpdatedAt = _normalizeDate(profile.updatedAt);
       if (latest == null || normalizedUpdatedAt.isAfter(latest.at)) {
+        final mapped = provider.displayPagesForProfile(profile);
+        final effMushaf = provider.effectiveMushafIdForProfile(profile);
         latest = (
-          pageNumber: profile.lastViewedPage,
+          pageNumber: mapped.lastViewedPage,
+          mushafId: effMushaf,
+          surahId: null,
           profileId: profile.id,
           at: normalizedUpdatedAt,
         );
@@ -1369,9 +1376,17 @@ class _HomeScreenState extends State<HomeScreen> {
           resolved != null && !resolved.isArchived && isInside ? resolved : null;
       final isGoal = profile != null && !profile.isFreeRead;
       if (isGoal) {
-        await _navigateToMushafProfile(profile, initialPage: page);
+        final mapped = mushafReading.displayPagesForProfile(profile);
+        await _navigateToMushafProfile(
+          profile,
+          initialPage: mapped.lastViewedPage,
+        );
       } else {
-        await _navigateToMushafFreeReadPage(page);
+        await _navigateToMushafFreeReadPage(
+          page,
+          mushafId: mushafRecent.mushafId,
+          surahContext: mushafRecent.surahId,
+        );
       }
       return;
     }
@@ -1499,7 +1514,11 @@ class _HomeScreenState extends State<HomeScreen> {
   }) async {
     final surah = int.tryParse(surahId) ?? 1;
     final verse = int.tryParse(verseId) ?? 1;
-    final pageNumber = getMedinaMushafPageNumber(surah, verse);
+    final pageNumber = getMedinaMushafPageNumber(
+      surah,
+      verse,
+      mushafId: context.read<MushafReadingProvider>().preferredMedinaMushafId(),
+    );
 
     final destination = await _showReadingModeSheet(pageNumber: pageNumber);
     if (!mounted || destination == null) return;
@@ -2529,24 +2548,33 @@ class _HomeScreenState extends State<HomeScreen> {
     if (showMushaf) {
       final profile = mushafReadingProvider.profileById(mushafRecent.profileId);
       final rel = formatRelativeReadTime(mushafRecent.at, isThai: isThai);
-      final pageData = getMedinaMushafPageData(mushafRecent.pageNumber);
-      final sNum = pageData.isNotEmpty ? (pageData.first['surah'] ?? 1) : 1;
-      final sId = sNum.toString();
-      final arBare = offlineSurahNamesAr[sId] ?? '';
       final isCustomMushafGoal = profile != null &&
           !profile.isFreeRead &&
           profile.name.trim().toLowerCase() != 'free read';
+      final displayMushafId = isCustomMushafGoal
+          ? mushafReadingProvider.effectiveMushafIdForProfile(profile)
+          : mushafRecent.mushafId;
+      final displayPage = isCustomMushafGoal
+          ? mushafReadingProvider.displayPagesForProfile(profile).lastViewedPage
+          : mushafRecent.pageNumber;
+      final pageData = getMedinaMushafPageData(
+        displayPage,
+        mushafId: displayMushafId,
+      );
+      final sNum = pageData.isNotEmpty ? (pageData.first['surah'] ?? 1) : 1;
+      final sId = sNum.toString();
+      final arBare = offlineSurahNamesAr[sId] ?? '';
       modeBadge = isThai ? 'อ่านต่อจากเดิม' : 'Continue Reading';
       contextTag = isCustomMushafGoal
           ? (isThai ? 'มุศหัฟ · ${profile.name}' : 'Mushaf · ${profile.name}')
           : (isThai ? 'มุศหัฟ' : 'Mushaf');
       mainTitle = isThai
-          ? 'หน้า ${mushafRecent.pageNumber}'
-          : 'Page ${mushafRecent.pageNumber}';
+          ? 'หน้า $displayPage'
+          : 'Page $displayPage';
       subDetail = isThai ? 'จาก 604 หน้า · $rel' : 'of 604 pages · $rel';
       arabicSurahName = arBare.isNotEmpty ? 'سورة $arBare' : '';
       surahNameLabel = surahDisplayName(sId, isThai: isThai);
-      progressFraction = (mushafRecent.pageNumber / 604).clamp(0.0, 1.0);
+      progressFraction = (displayPage / 604).clamp(0.0, 1.0);
     } else if (verseRecent != null) {
       final sId = verseRecent.verse.surahId;
       final vId = verseRecent.verse.verseId;
@@ -2611,11 +2639,24 @@ class _HomeScreenState extends State<HomeScreen> {
       onSwitchMode: hasHistory
           ? () {
               if (showMushaf) {
-                final pageData =
-                    getMedinaMushafPageData(mushafRecent.pageNumber);
+                final profile =
+                    mushafReadingProvider.profileById(mushafRecent.profileId);
+                final isCustomGoal = profile != null && !profile.isFreeRead;
+                final displayMushafId = isCustomGoal
+                    ? mushafReadingProvider.effectiveMushafIdForProfile(profile)
+                    : mushafRecent.mushafId;
+                final displayPage = isCustomGoal
+                    ? mushafReadingProvider
+                        .displayPagesForProfile(profile)
+                        .lastViewedPage
+                    : mushafRecent.pageNumber;
+                final pageData = getMedinaMushafPageData(
+                  displayPage,
+                  mushafId: displayMushafId,
+                );
                 final first = pageData.isNotEmpty ? pageData.first : null;
                 final sId = first?['surah'] ?? 1;
-                final vId = first?['ayah_start'] ?? 1;
+                final vId = first?['start'] ?? first?['ayah_start'] ?? 1;
                 _navigateToReading(
                   context,
                   sId.toString(),
@@ -2625,7 +2666,11 @@ class _HomeScreenState extends State<HomeScreen> {
               } else if (verseRecent != null) {
                 final sId = int.tryParse(verseRecent.verse.surahId) ?? 1;
                 final vId = int.tryParse(verseRecent.verse.verseId) ?? 1;
-                final page = getMedinaMushafPageNumber(sId, vId);
+                final page = getMedinaMushafPageNumber(
+                  sId,
+                  vId,
+                  mushafId: mushafReadingProvider.preferredMedinaMushafId(),
+                );
                 unawaited(_navigateToMushafFreeReadPage(page));
               }
             }
@@ -2694,9 +2739,10 @@ class _HomeScreenState extends State<HomeScreen> {
       } else {
         final profile = mushafById[entry.id];
         if (profile == null) continue;
-        final total = (profile.targetPage - profile.startPage + 1).clamp(1, 604);
+        final mapped = mushafReading.displayPagesForProfile(profile);
+        final total = (mapped.targetPage - mapped.startPage + 1).clamp(1, 604);
         final done =
-            (profile.furthestUnreadPage - profile.startPage + 1).clamp(0, total);
+            (mapped.currentPage - mapped.startPage + 1).clamp(0, total);
         final remaining = (total - done).clamp(0, 604);
         final progress = (done / total).clamp(0.0, 1.0);
         items.add(
@@ -2705,12 +2751,12 @@ class _HomeScreenState extends State<HomeScreen> {
             isMushaf: true,
             title: profile.name,
             subtitle: isThai
-                ? 'ถึงหน้า ${profile.furthestUnreadPage} · เหลือ $remaining หน้า'
-                : 'At Page ${profile.furthestUnreadPage} · $remaining left',
+                ? 'ถึงหน้า ${mapped.currentPage} · เหลือ $remaining หน้า'
+                : 'At Page ${mapped.currentPage} · $remaining left',
             progress: progress,
             onTap: () => _navigateToMushafProfile(
               profile,
-              initialPage: profile.furthestUnreadPage,
+              initialPage: mapped.lastViewedPage,
             ),
           ),
         );
@@ -2920,7 +2966,7 @@ class _HomeScreenState extends State<HomeScreen> {
             saveToFreeReadOnly: saveToFreeReadOnly,
           );
         },
-        onOpenMushaf: (pageNumber, {profile, highlightedVerseKey}) async {},
+        onOpenMushaf: (pageNumber, {profile, mushafId, highlightedVerseKey}) async {},
       ),
     );
   }
@@ -2935,12 +2981,13 @@ class _HomeScreenState extends State<HomeScreen> {
         repository: widget.repository,
         foundationRepository: _foundationRepository,
         onOpenMeaning: (surahId, verseId, {goalProfileId, saveToFreeReadOnly = true}) async {},
-        onOpenMushaf: (pageNumber, {profile, highlightedVerseKey}) async {
+        onOpenMushaf: (pageNumber, {profile, mushafId, highlightedVerseKey}) async {
           if (profile != null) {
             await _navigateToMushafProfile(profile, initialPage: pageNumber);
           } else {
             await _navigateToMushafFreeReadPage(
               pageNumber,
+              mushafId: mushafId,
               highlightedVerseKey: highlightedVerseKey,
             );
           }
@@ -3058,7 +3105,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (mode == 'mushaf') {
       final mushafProvider = context.read<MushafReadingProvider>();
-      final startPage = getMedinaMushafStartPageForSurah(link.surahNumber);
+      final startPage = getMedinaMushafStartPageForSurah(
+        link.surahNumber,
+        mushafId: mushafProvider.preferredMedinaMushafId(),
+      );
       final recent = mushafProvider.latestRecentForSurah(link.surahNumber);
 
       if (recent == null) {
@@ -3169,7 +3219,10 @@ class _HomeScreenState extends State<HomeScreen> {
       link.surahNumber.toString(),
       isThai: isThai,
     );
-    final startPage = getMedinaMushafStartPageForSurah(link.surahNumber);
+    final startPage = getMedinaMushafStartPageForSurah(
+      link.surahNumber,
+      mushafId: context.read<MushafReadingProvider>().preferredMedinaMushafId(),
+    );
 
     final destination = await _showReadingModeSheet(
       pageNumber: startPage,
@@ -3846,6 +3899,7 @@ class _ReaderHubSheet extends StatefulWidget {
   final Future<void> Function(
     int pageNumber, {
     MushafProfile? profile,
+    int? mushafId,
     String? highlightedVerseKey,
   }) onOpenMushaf;
 
@@ -3874,7 +3928,10 @@ class _ReaderHubSheetState extends State<_ReaderHubSheet> {
           ? mushafReading.recentReadings.first
           : null;
       if (recent != null) {
-        final surahs = getSurahsOnMedinaPage(recent.pageNumber);
+        final surahs = getSurahsOnMedinaPage(
+          recent.pageNumber,
+          mushafId: recent.mushafId,
+        );
         _selectedSurah = surahs.isNotEmpty ? surahs.first : 1;
         _selectedAyah = 1;
       } else {
@@ -3922,7 +3979,14 @@ class _ReaderHubSheetState extends State<_ReaderHubSheet> {
 
     final totalVerses = qcf.getVerseCount(_selectedSurah);
     final surahName = surahDisplayName(_selectedSurah.toString(), isThai: isThai);
-    final resolvedPage = getMedinaMushafPageNumber(_selectedSurah, _selectedAyah);
+    final resolvedPage = getMedinaMushafPageNumber(
+      _selectedSurah,
+      _selectedAyah,
+      mushafId: mushafReadingProvider.preferredMedinaMushafId(),
+    );
+    final mappedMushafGoal = mushafGoal != null
+        ? mushafReadingProvider.displayPagesForProfile(mushafGoal)
+        : null;
 
     final bool hasGoal = widget.isMushaf ? mushafGoal != null : meaningGoal != null;
 
@@ -4085,10 +4149,10 @@ class _ReaderHubSheetState extends State<_ReaderHubSheet> {
                             const SizedBox(height: 2),
                             Text(
                               widget.isMushaf
-                                  ? (mushafGoal != null
+                                  ? (mappedMushafGoal != null
                                       ? (isThai
-                                          ? 'ถึงหน้าที่ ${mushafGoal.furthestUnreadPage} (เป้า ${mushafGoal.startPage}–${mushafGoal.targetPage})'
-                                          : 'At page ${mushafGoal.furthestUnreadPage} (Target ${mushafGoal.startPage}–${mushafGoal.targetPage})')
+                                          ? 'ถึงหน้าที่ ${mappedMushafGoal.currentPage} (เป้า ${mappedMushafGoal.startPage}–${mappedMushafGoal.targetPage})'
+                                          : 'At page ${mappedMushafGoal.currentPage} (Target ${mappedMushafGoal.startPage}–${mappedMushafGoal.targetPage})')
                                       : '')
                                   : (meaningGoal != null
                                       ? '${surahDisplayName(meaningGoal.furthestUnread.surahId, isThai: isThai)} • ${isThai ? 'อายะฮฺ' : 'Ayah'} ${meaningGoal.furthestUnread.verseId}'
@@ -4114,8 +4178,13 @@ class _ReaderHubSheetState extends State<_ReaderHubSheet> {
                         ),
                         onPressed: () {
                           Navigator.pop(context);
-                          if (widget.isMushaf && mushafGoal != null) {
-                            widget.onOpenMushaf(mushafGoal.furthestUnreadPage, profile: mushafGoal);
+                          if (widget.isMushaf &&
+                              mushafGoal != null &&
+                              mappedMushafGoal != null) {
+                            widget.onOpenMushaf(
+                              mappedMushafGoal.lastViewedPage,
+                              profile: mushafGoal,
+                            );
                           } else if (!widget.isMushaf && meaningGoal != null) {
                             widget.onOpenMeaning(
                               meaningGoal.furthestUnread.surahId,
@@ -4161,7 +4230,10 @@ class _ReaderHubSheetState extends State<_ReaderHubSheet> {
                         ? recentMushaf.asMap().entries.map((entry) {
                             final idx = entry.key;
                             final r = entry.value;
-                            final surahs = getSurahsOnMedinaPage(r.pageNumber);
+                            final surahs = getSurahsOnMedinaPage(
+                              r.pageNumber,
+                              mushafId: r.mushafId,
+                            );
                             final sName = surahs.isNotEmpty
                                 ? surahDisplayName(surahs.first.toString(), isThai: isThai)
                                 : '';
@@ -4209,7 +4281,10 @@ class _ReaderHubSheetState extends State<_ReaderHubSheet> {
                                   ),
                                   onTap: () {
                                     Navigator.pop(context);
-                                    widget.onOpenMushaf(r.pageNumber);
+                                    widget.onOpenMushaf(
+                                      r.pageNumber,
+                                      mushafId: r.mushafId,
+                                    );
                                   },
                                 ),
                               ],

@@ -104,7 +104,7 @@ class AppThemeColors {
   }
 }
 
-/// Canonical 6-hue muted Tajweed palette matching `src/lib/tajweedService.ts` in thai-quran-web.
+/// Canonical 4-color brightened Tajweed palette matching `src/lib/tajweedService.ts` in thai-quran-web.
 class TajweedPalette {
   static Color? getColor(String className, {required bool isDark}) {
     final sanitized = className
@@ -113,32 +113,34 @@ class TajweedPalette {
         .trim()
         .toLowerCase();
     switch (sanitized) {
+      // Group 1 — Emerald Green: Ghunnah, Idgham (with Ghunnah), Ikhfa, Iqlab
       case 'ghunnah':
-        return isDark ? const Color(0xFFD9AB63) : const Color(0xFF8A6530);
       case 'idgham':
       case 'idgham_ghunnah':
       case 'idgham_shafawi':
       case 'idgham_muthamaasilayn':
-        return isDark ? const Color(0xFF6FB3A8) : const Color(0xFF2E6E6A);
       case 'ikhfa':
       case 'ikhafa':
       case 'ikhfa_shafawi':
       case 'ikhafa_shafawi':
-        return isDark ? const Color(0xFF8FBF7F) : const Color(0xFF3F6B3A);
       case 'iqlab':
-        return isDark ? const Color(0xFFC08FB4) : const Color(0xFF7A4A6B);
+        return isDark ? const Color(0xFF7EE07E) : const Color(0xFF2B8A3E);
+      // Group 2 — Blue: Qalqalah
       case 'qalqalah':
       case 'qalaqah':
-        return isDark ? const Color(0xFF9AA6C8) : const Color(0xFF4A5578);
+        return isDark ? const Color(0xFF8CB4F0) : const Color(0xFF3B66A8);
+      // Group 3 — Red: Madd 2–5 Harakat
       case 'madda_normal':
       case 'madda_permissible':
       case 'madda_obligatory':
       case 'madda_obligatory_monfasel':
       case 'madda_obligatory_mottasel':
       case 'madd':
-        return isDark ? const Color(0xFFE08A8A) : const Color(0xFF9B3D3D);
+        return isDark ? const Color(0xFFF27D7D) : const Color(0xFFC93B3B);
+      // Group 3b — Deep Crimson: Madd Lazim 6 Harakat
       case 'madda_necessary':
-        return isDark ? const Color(0xFFF0B4B4) : const Color(0xFF6E2A2A);
+        return isDark ? const Color(0xFFFF9494) : const Color(0xFFA11D2D);
+      // Group 4 — Neutral Grey: Silent & Assimilated without Ghunnah
       case 'ham_wasl':
       case 'laam_shamsiyah':
       case 'silent':
@@ -146,7 +148,7 @@ class TajweedPalette {
       case 'idgham_wo_ghunnah':
       case 'idgham_mutajanisayn':
       case 'idgham_mutaqaribayn':
-        return isDark ? const Color(0xFFA8A49A) : const Color(0xFF8A857B);
+        return isDark ? const Color(0xFFA8A49A) : const Color(0xFF9E988E);
       default:
         return null;
     }

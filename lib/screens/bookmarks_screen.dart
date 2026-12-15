@@ -191,10 +191,11 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
     // Archived goals are history only. Never reactivate them from a recent
     // reading; continue on the shared Free Read mushaf instead.
     if (profile != null && !profile.isArchived && !profile.isFreeRead) {
+      final mapped = provider.displayPagesForProfile(profile);
       _openMushaf(
         reading.profileId,
-        reading.mushafId,
-        pageNumber: reading.pageNumber,
+        provider.effectiveMushafIdForProfile(profile),
+        pageNumber: mapped.lastViewedPage,
         surahContext: reading.surahId,
       );
       return;
@@ -934,7 +935,11 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
           final sName = widget.repository.getSurahName(reading.verse.surahId).replaceFirst(RegExp(r'^\d+\.\s*'), '');
           final sNum = int.tryParse(reading.verse.surahId) ?? 1;
           final vNum = int.tryParse(reading.verse.verseId) ?? 1;
-          final pageNum = getMedinaMushafPageNumber(sNum, vNum);
+          final pageNum = getMedinaMushafPageNumber(
+            sNum,
+            vNum,
+            mushafId: mushafReading.preferredMedinaMushafId(),
+          );
           final arName = offlineSurahNamesAr[reading.verse.surahId] ?? '';
           final snippet = _getVerseSnippet(reading.verse.surahId, reading.verse.verseId, settings);
 
@@ -981,13 +986,19 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
               reading.pageNumber <= 604;
           final resolvedSurahId =
               reading.surahId ??
-              (isMedina ? getPrimarySurahOnMedinaPage(reading.pageNumber) : 1);
+              (isMedina
+                  ? getPrimarySurahOnMedinaPage(
+                      reading.pageNumber,
+                      mushafId: reading.mushafId,
+                    )
+                  : 1);
           final sId = resolvedSurahId.toString();
           final surahName = reading.surahId != null
               ? surahDisplayName(sId, isThai: isThai)
               : getSurahNameForPage(
                   reading.pageNumber,
                   widget.repository,
+                  mushafId: reading.mushafId,
                 );
           final profile = reading.profileId != null
               ? mushafReading.profileById(reading.profileId!)
@@ -1052,7 +1063,11 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
           final sName = widget.repository.getSurahName(rawSurahId).replaceFirst(RegExp(r'^\d+\.\s*'), '');
           final sNum = int.tryParse(rawSurahId) ?? 1;
           final vNum = int.tryParse(rawVerseId) ?? 1;
-          final pageNum = getMedinaMushafPageNumber(sNum, vNum);
+          final pageNum = getMedinaMushafPageNumber(
+            sNum,
+            vNum,
+            mushafId: mushafReading.preferredMedinaMushafId(),
+          );
           final arName = offlineSurahNamesAr[rawSurahId] ?? '';
           final snippet = _getVerseSnippet(rawSurahId, rawVerseId, settings);
 

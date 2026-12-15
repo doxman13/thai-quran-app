@@ -69,6 +69,8 @@ class _FakeQuranFoundationRepository extends QuranFoundationRepository {
   Future<MushafPage> fetchPage({
     required int mushafId,
     required int pageNumber,
+    bool isDark = false,
+    bool v4Tajweed = false,
   }) async {
     final segments = getMedinaMushafPageData(pageNumber);
     final verses = <MushafVerse>[];

@@ -40,6 +40,8 @@ class _MultiLineVerseFakeRepository extends QuranFoundationRepository {
   Future<MushafPage> fetchPage({
     required int mushafId,
     required int pageNumber,
+    bool isDark = false,
+    bool v4Tajweed = false,
   }) async {
     final segments = getMedinaMushafPageData(pageNumber);
     final surah = segments.isNotEmpty ? segments.first['surah']! : 2;
@@ -87,6 +89,8 @@ class _FifteenLineFakeRepository extends QuranFoundationRepository {
   Future<MushafPage> fetchPage({
     required int mushafId,
     required int pageNumber,
+    bool isDark = false,
+    bool v4Tajweed = false,
   }) async {
     final segments = getMedinaMushafPageData(pageNumber);
     final surah = segments.isNotEmpty ? segments.first['surah']! : 2;
