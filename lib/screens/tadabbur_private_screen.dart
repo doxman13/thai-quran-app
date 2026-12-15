@@ -189,10 +189,14 @@ class _TadabburPrivateScreenState extends State<TadabburPrivateScreen> {
   Future<void> _openMushaf(String surahId, String verseId) async {
     final sId = int.tryParse(surahId) ?? 1;
     final vId = int.tryParse(verseId) ?? 1;
-    final pageNumber = getMedinaMushafPageNumber(sId, vId);
-    final freeProfile = await context.read<MushafReadingProvider>().openFreeRead(
-      1,
+    final mushafProvider = context.read<MushafReadingProvider>();
+    final targetMushafId = mushafProvider.preferredMedinaMushafId();
+    final pageNumber = getMedinaMushafPageNumber(
+      sId,
+      vId,
+      mushafId: targetMushafId,
     );
+    final freeProfile = await mushafProvider.openFreeRead(targetMushafId);
     if (!mounted) return;
 
     Navigator.push(

@@ -45,15 +45,19 @@ class _FakeMushafFoundationRepository extends QuranFoundationRepository {
   _FakeMushafFoundationRepository(this.page3);
 
   @override
-  Future<void> loadFontForPage({
+  Future<bool> loadFontForPage({
     required int mushafId,
     required int pageNumber,
-  }) async {}
+    bool isDark = false,
+    bool v4Tajweed = false,
+  }) async => true;
 
   @override
   Future<MushafPage> fetchPage({
     required int mushafId,
     required int pageNumber,
+    bool isDark = false,
+    bool v4Tajweed = false,
   }) async {
     return page3;
   }

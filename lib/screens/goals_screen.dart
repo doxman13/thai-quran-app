@@ -431,10 +431,19 @@ class _GoalsScreenState extends State<GoalsScreen> {
   }
 
   ({int done, int total, int percent}) _calculateMushafProgress(
-    MushafProfile profile,
-  ) {
-    final total = (profile.targetPage - profile.startPage + 1).clamp(1, 604);
-    final done = (profile.furthestUnreadPage - profile.startPage + 1).clamp(
+    MushafProfile profile, {
+    MushafReadingProvider? mushafProv,
+  }) {
+    final mapped = mushafProv != null
+        ? mushafProv.displayPagesForProfile(profile)
+        : (
+            startPage: profile.startPage,
+            targetPage: profile.targetPage,
+            currentPage: profile.currentPage,
+            lastViewedPage: profile.lastViewedPage,
+          );
+    final total = (mapped.targetPage - mapped.startPage + 1).clamp(1, 604);
+    final done = (mapped.currentPage - mapped.startPage + 1).clamp(
       0,
       total,
     );
@@ -487,6 +496,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
     final mushafProv = context.read<MushafReadingProvider>();
     await mushafProv.setActiveProfile(profile.id);
     if (!mounted) return;
+    final mapped = mushafProv.displayPagesForProfile(profile);
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -494,7 +504,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
           quranRepository: widget.repository,
           foundationRepository: widget.foundationRepository,
           profileId: profile.id,
-          initialPage: page ?? profile.lastViewedPage,
+          initialPage: page ?? mapped.lastViewedPage,
         ),
       ),
     );
@@ -559,9 +569,9 @@ class _GoalsScreenState extends State<GoalsScreen> {
     String meaningTargetVerse = editingMeaningProfile?.target?.verseId ?? '6';
     int meaningAyatCount = 50;
 
-    // Mushaf fields
-    final int mushafId =
-        editingMushafProfile?.mushafId ?? mushafProv.displayMushafId;
+    // Custom Mushaf goals are stored canonically in 1405H (mushafId = 2) and
+    // mapped dynamically at read time to the device's active Mushaf edition.
+    final int mushafId = editingMushafProfile?.mushafId ?? 2;
     final int maxPages = mushafTypeById(mushafId).pageCount;
     String mushafPlanMode = switch (editingMushafProfile?.planMode ??
         initialPreset?.mushafPlanMode) {
@@ -2684,7 +2694,8 @@ class _GoalsScreenState extends State<GoalsScreen> {
     required AppThemeColors colors,
     required MushafReadingProvider mushafProv,
   }) {
-    final progress = _calculateMushafProgress(profile);
+    final progress = _calculateMushafProgress(profile, mushafProv: mushafProv);
+    final mappedRange = mushafProv.displayPagesForProfile(profile);
     const amber = Color(0xFF8A6530);
     final isActive = mushafProv.primaryGoal?.id == profile.id;
 
@@ -2744,7 +2755,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${isThai ? 'หน้า' : 'Pages'} ${profile.startPage} – ${profile.targetPage}',
+                  '${isThai ? 'หน้า' : 'Pages'} ${mappedRange.startPage} – ${mappedRange.targetPage}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.notoSansThai(

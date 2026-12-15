@@ -160,8 +160,14 @@ class _RootVersesScreenState extends State<RootVersesScreen> {
                     final surahNum = int.tryParse(parts.first) ?? 1;
                     final ayahNum =
                         int.tryParse(parts.length > 1 ? parts[1] : '1') ?? 1;
-                    final pageNum =
-                        getMedinaMushafPageNumber(surahNum, ayahNum);
+                    final preferredMushafId = context
+                        .watch<MushafReadingProvider>()
+                        .preferredMedinaMushafId();
+                    final pageNum = getMedinaMushafPageNumber(
+                      surahNum,
+                      ayahNum,
+                      mushafId: preferredMushafId,
+                    );
 
                     return Container(
                       decoration: BoxDecoration(
@@ -355,7 +361,9 @@ class _RootVersesScreenState extends State<RootVersesScreen> {
                                     final mushafProvider =
                                         context.read<MushafReadingProvider>();
                                     final freeProfile =
-                                        await mushafProvider.openFreeRead(1);
+                                        await mushafProvider.openFreeRead(
+                                      preferredMushafId,
+                                    );
                                     if (!context.mounted) return;
                                     Navigator.push(
                                       context,

@@ -22,7 +22,10 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
   String? _activeProfileId;
   String? _primaryGoalId;
   int _displayMushafId = 2;
+  bool _v4TajweedEnabled = false;
   bool _isLoaded = false;
+
+  static const _v4TajweedPrefKey = 'mushaf_v4_tajweed_enabled';
 
   StreamSubscription<AuthState>? _authSubscription;
   Timer? _recentReadingSyncTimer;
@@ -143,6 +146,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     return goals.first;
   }
   int get displayMushafId => _displayMushafId;
+  bool get v4TajweedEnabled => _v4TajweedEnabled;
   bool get canCreateProfile =>
       activeCustomProfiles.length < maxActiveMushafProfiles;
 
@@ -204,6 +208,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
+    _v4TajweedEnabled = prefs.getBool(_v4TajweedPrefKey) ?? false;
     final raw = prefs.getString(mushafStoreKey);
     if (raw == null || raw.isEmpty) {
       _ensureDefaultProfile();
@@ -323,16 +328,22 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  Future<MushafProfile> openFreeRead(int mushafId) async {
+  Future<MushafProfile> openFreeRead(
+    int mushafId, {
+    bool updateDisplay = true,
+  }) async {
     final profile = freeReadProfileForMushaf(mushafId);
     _activeProfileId = profile.id;
+    if (updateDisplay && visibleMushafTypeIds.contains(mushafId)) {
+      _displayMushafId = mushafId;
+    }
     await _save();
     notifyListeners();
     return profile;
   }
 
   Future<MushafProfile> openUnifiedFreeRead() async {
-    return openFreeRead(1);
+    return openFreeRead(preferredMedinaMushafId());
   }
 
   void _normalizeFreeReadProfiles() {
@@ -358,6 +369,14 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     _displayMushafId = mushafId;
     await _save();
     notifyListeners();
+  }
+
+  Future<void> setV4TajweedEnabled(bool enabled) async {
+    if (_v4TajweedEnabled == enabled) return;
+    _v4TajweedEnabled = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_v4TajweedPrefKey, enabled);
   }
 
   Future<void> setActiveProfile(String profileId) async {
@@ -388,6 +407,89 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
   int preferredMedinaMushafId() {
     final current = mushafTypeById(_displayMushafId);
     return current.pageCount == 604 ? _displayMushafId : 2;
+  }
+
+  int effectiveMushafIdForProfile(MushafProfile profile) {
+    if (profile.isFreeRead) return profile.mushafId;
+    return mushafTypeById(profile.mushafId).pageCount == 604
+        ? preferredMedinaMushafId()
+        : profile.mushafId;
+  }
+
+  ({int startPage, int targetPage, int currentPage, int lastViewedPage})
+  displayPagesForProfile(
+    MushafProfile profile, {
+    int? overrideDisplayMushafId,
+  }) {
+    if (profile.isFreeRead ||
+        mushafTypeById(profile.mushafId).pageCount != 604) {
+      return (
+        startPage: profile.startPage,
+        targetPage: profile.targetPage,
+        currentPage: profile.currentPage,
+        lastViewedPage: profile.lastViewedPage,
+      );
+    }
+    final displayMushaf = overrideDisplayMushafId ?? preferredMedinaMushafId();
+    final range = resolveMushafGoalDisplayRange(
+      profile.startPage,
+      profile.targetPage,
+      activeMushafId: displayMushaf,
+    );
+    return (
+      startPage: range.startPage,
+      targetPage: range.targetPage,
+      currentPage: mapCanonicalGoalPageToDisplay(
+        profile.currentPage,
+        profile.startPage,
+        profile.targetPage,
+        activeMushafId: displayMushaf,
+      ),
+      lastViewedPage: mapCanonicalGoalPageToDisplay(
+        profile.lastViewedPage,
+        profile.startPage,
+        profile.targetPage,
+        activeMushafId: displayMushaf,
+      ),
+    );
+  }
+
+  int canonicalPageFromDisplay(
+    MushafProfile profile,
+    int displayPage, {
+    int? overrideDisplayMushafId,
+  }) {
+    if (profile.isFreeRead ||
+        mushafTypeById(profile.mushafId).pageCount != 604) {
+      return _clampInt(displayPage, profile.startPage, profile.targetPage);
+    }
+    final displayMushaf = overrideDisplayMushafId ?? preferredMedinaMushafId();
+    return mapDisplayGoalPageToCanonical(
+      displayPage,
+      profile.startPage,
+      profile.targetPage,
+      activeMushafId: displayMushaf,
+    );
+  }
+
+  Future<void> updateDisplayProgress({
+    required String profileId,
+    required int displayPageNumber,
+    required int displayMushafId,
+    int? surahId,
+  }) async {
+    final profile = profileById(profileId);
+    if (profile == null) return;
+    final canonicalPage = canonicalPageFromDisplay(
+      profile,
+      displayPageNumber,
+      overrideDisplayMushafId: displayMushafId,
+    );
+    await updateProgress(
+      profileId: profileId,
+      pageNumber: canonicalPage,
+      surahId: surahId,
+    );
   }
 
   Future<void> updateProgress({
@@ -850,8 +952,8 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _ensureDefaultProfile() {
-    freeReadProfileForMushaf(1);
-    _activeProfileId ??= 'mushaf-free-1';
+    freeReadProfileForMushaf(2);
+    _activeProfileId ??= 'mushaf-free-2';
   }
 
   List<MushafProfile> _deduplicateProfiles(List<MushafProfile> profiles) {
@@ -919,7 +1021,10 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
             explicitSurahId ??
             (parsed != null && parsed >= 1 && parsed <= 114
                 ? parsed
-                : getPrimarySurahOnMedinaPage(item.pageNumber));
+                : getPrimarySurahOnMedinaPage(
+                    item.pageNumber,
+                    mushafId: item.mushafId,
+                  ));
         return (
           isFree: true,
           surahId: resolvedSurah,
@@ -943,7 +1048,11 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
 
     if (isFree) {
       final resolvedSurah =
-          explicitSurahId ?? getPrimarySurahOnMedinaPage(item.pageNumber);
+          explicitSurahId ??
+          getPrimarySurahOnMedinaPage(
+            item.pageNumber,
+            mushafId: item.mushafId,
+          );
       return (
         isFree: true,
         surahId: resolvedSurah,
@@ -990,7 +1099,11 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     final int? resolvedPreferredSurah = !isFree
         ? null
         : isMedina
-        ? getPrimarySurahOnMedinaPage(page, preferredSurahId: preferredSurahId)
+        ? getPrimarySurahOnMedinaPage(
+            page,
+            preferredSurahId: preferredSurahId,
+            mushafId: profile.mushafId,
+          )
         : preferredSurahId;
 
     final draft = MushafRecentReading(

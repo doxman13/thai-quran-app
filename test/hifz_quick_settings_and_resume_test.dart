@@ -28,6 +28,8 @@ class _RecordingQuranFoundationRepository extends QuranFoundationRepository {
   Future<MushafPage> fetchPage({
     required int mushafId,
     required int pageNumber,
+    bool isDark = false,
+    bool v4Tajweed = false,
   }) async {
     fetchedPages.add(pageNumber);
     final segments = getMedinaMushafPageData(pageNumber);

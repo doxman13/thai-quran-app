@@ -52,9 +52,9 @@ class MushafType {
 const mushafTypes = [
   MushafType(
     id: 1,
-    name: 'QCF V2',
+    name: 'Mushaf Al Madinah (1422H)',
     pageCount: 604,
-    description: 'Medina Mushaf, Quran Complex Font V2',
+    description: 'Medina Mushaf revised layout printed in 1421H–1422H (QCF V2)',
   ),
   MushafType(
     id: 2,
@@ -100,9 +100,9 @@ const mushafTypes = [
   ),
   MushafType(
     id: 19,
-    name: 'Mushaf Al Madinah (1421H) Tajweed',
+    name: 'Mushaf Al Madinah (1439H+)',
     pageCount: 604,
-    description: 'Medina Tajweed Mushaf printed in 1421H',
+    description: 'New Medina Mushaf layout printed in 1439H–1441H (QCF V4)',
   ),
   MushafType(
     id: qcfPackageMushafId,
@@ -118,12 +118,11 @@ const mushafTypes = [
   ),
 ];
 
-const visibleMushafTypeIds = {2, 21};
+const visibleMushafOrder = [2, 1, 19, 21];
+const visibleMushafTypeIds = {2, 1, 19, 21};
 
 List<MushafType> get visibleMushafTypes {
-  return mushafTypes
-      .where((type) => visibleMushafTypeIds.contains(type.id))
-      .toList();
+  return visibleMushafOrder.map(mushafTypeById).toList(growable: false);
 }
 
 MushafType mushafTypeById(int id) {
