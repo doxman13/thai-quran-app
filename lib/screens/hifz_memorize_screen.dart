@@ -7482,7 +7482,13 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
         if (tracker.isListening) {
           tracker.setExpectedAyah(startAyah);
         }
-        _handleRoundRestartOrStepChange(_hifzProvider.currentSurahNumber, startAyah);
+        // Use the resolved bounds' surah number rather than currentSurahNumber.
+        // In byPage review, steps carry no surahNumber, so currentSurahNumber
+        // falls back to 1 and the mushaf would jump to page 1 on every tally.
+        _handleRoundRestartOrStepChange(
+          bounds?.surahNumber ?? _hifzProvider.currentSurahNumber,
+          startAyah,
+        );
       }
     }
 
