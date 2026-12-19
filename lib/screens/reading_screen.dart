@@ -24,6 +24,7 @@ import '../services/tajweed_service.dart';
 import '../theme/app_theme.dart';
 import '../shared/shared.dart';
 import '../widgets/reciter_picker_sheet.dart';
+import '../widgets/audio_playback_settings_sheet.dart';
 import '../widgets/translation_download_dialog.dart';
 
 /// Returns `-1` to jump to the previous Surah or `1` to advance to the next
@@ -3244,6 +3245,15 @@ class _ReadingScreenState extends State<ReadingScreen> {
           onPressed: audioProvider.hasNextVerse
               ? audioProvider.nextVerse
               : null,
+        ),
+        IconButton(
+          tooltip: isThai ? 'ตั้งค่าเสียงอ่าน' : 'Audio Settings',
+          icon: const Icon(Icons.tune_rounded),
+          iconSize: 24,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          padding: EdgeInsets.zero,
+          color: colors.primary,
+          onPressed: () => AudioPlaybackSettingsSheet.show(context),
         ),
         IconButton(
           tooltip: isThai ? 'หยุดเล่นและกลับเมนูเดิม' : 'Stop Audio',

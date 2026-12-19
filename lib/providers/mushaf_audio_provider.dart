@@ -5,11 +5,13 @@ import 'package:flutter/scheduler.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:audio_service/audio_service.dart';
+import 'package:qcf_quran/qcf_quran.dart' as qcf;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/audio/umar_thai_audio.dart';
 import '../data/quran_foundation_repository.dart';
 import '../models/mushaf_models.dart';
+import '../models/playback_settings.dart';
 import '../services/background_download_service.dart';
 import 'settings_provider.dart';
 
@@ -24,6 +26,25 @@ class MushafAudioProvider extends ChangeNotifier {
   int? _mushafId;
   bool _isContinuous = false;
   bool _prependBismillah = false;
+
+  // Playback mode / speed / repeat settings (device-level preferences).
+  PlaybackMode _playbackMode = kDefaultPlaybackMode;
+  double _playbackSpeed = kDefaultPlaybackSpeed;
+  int _repeatCount = kInfiniteRepeatCount;
+  PlaybackRange? _playbackRange;
+  bool _autoAdvanceLoop = false;
+
+  // The mode actually in force for the currently loaded playlist. Defaults to
+  // the user's saved mode, but single-verse previews and Hifz ranges override
+  // it to a one-shot behaviour.
+  PlaybackMode _activePlaybackMode = kDefaultPlaybackMode;
+
+  // Base context of the active playback, used to re-apply settings live.
+  List<MushafVerse>? _baseVerses;
+  int _baseStartIndex = 0;
+  int? _baseMushafId;
+  int? _basePageNumber;
+  bool _baseForceOnce = false;
 
   List<MushafVerse> _playlist = [];
   List<int> _sourceToPlaylistIndex = [];
@@ -180,6 +201,7 @@ class MushafAudioProvider extends ChangeNotifier {
     _initPlayerStateListener();
     _loadSavedVolume();
     _loadReciterPreference();
+    _loadPlaybackPreferences();
   }
 
   Future<void> _loadReciterPreference() async {
@@ -213,9 +235,19 @@ class MushafAudioProvider extends ChangeNotifier {
   bool get hasActivePlayback => _currentVerseKey != null;
   bool get hasPreviousVerse =>
       _playlistIndex > 0 || (_isContinuous && (_currentPageNumber ?? 0) > 1);
-  bool get hasNextVerse =>
-      (_playlistIndex >= 0 && _playlistIndex + 1 < _playlist.length) ||
-      _isContinuous;
+  bool get hasNextVerse {
+    if (_playlistIndex >= 0 && _playlistIndex + 1 < _playlist.length) {
+      return true;
+    }
+    if (!_isContinuous) return false;
+    // Mushaf page context: another page follows (unless already at the end).
+    if (_currentPageNumber != null) {
+      return _currentPageNumber! < mushafTypeById(_mushafId ?? 2).pageCount;
+    }
+    // Meaning mode: only continuous-next-surah advances past the surah end.
+    return _activePlaybackMode == PlaybackMode.continuousNextSurah &&
+        (currentSurahNumber ?? 0) < 114;
+  }
   double get volume => _volume;
   String? get currentVerseKey => _currentVerseKey;
   int? get currentPageNumber => _currentPageNumber;
@@ -223,6 +255,20 @@ class MushafAudioProvider extends ChangeNotifier {
   bool get isContinuous => _isContinuous;
   List<MushafVerse> get playlist => _playlist;
   int get playlistIndex => _playlistIndex;
+
+  PlaybackMode get playbackMode => _playbackMode;
+  double get playbackSpeed => _playbackSpeed;
+  int get repeatCount => _repeatCount;
+  PlaybackRange? get playbackRange => _playbackRange;
+  bool get autoAdvanceLoop => _autoAdvanceLoop;
+
+  /// Resolves the surah number of the currently playing verse, if any.
+  int? get currentSurahNumber {
+    final parts = _currentVerseKey?.split(':');
+    return parts != null && parts.length == 2
+        ? int.tryParse(parts[0])
+        : null;
+  }
 
   Future<void> _loadSavedVolume() async {
     try {
@@ -251,6 +297,160 @@ class MushafAudioProvider extends ChangeNotifier {
     }
   }
 
+  static const String _playbackModeKey = 'quran_playback_mode';
+  static const String _playbackSpeedKey = 'quran_playback_speed';
+  static const String _playbackRepeatCountKey = 'quran_playback_repeat_count';
+  static const String _autoAdvanceLoopKey = 'quran_playback_auto_advance';
+
+  Future<void> _loadPlaybackPreferences() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final mode = normalizePlaybackMode(prefs.getString(_playbackModeKey));
+      final speed = normalizePlaybackSpeed(prefs.getDouble(_playbackSpeedKey));
+      final repeat = normalizeRepeatCount(prefs.getInt(_playbackRepeatCountKey));
+      final autoAdvance = prefs.getBool(_autoAdvanceLoopKey) ?? false;
+      if (_playbackMode != mode ||
+          _playbackSpeed != speed ||
+          _repeatCount != repeat ||
+          _autoAdvanceLoop != autoAdvance) {
+        _playbackMode = mode;
+        _playbackSpeed = speed;
+        _repeatCount = repeat;
+        _autoAdvanceLoop = autoAdvance;
+        await _audioPlayer.setSpeed(_playbackSpeed);
+        if (!_disposed) notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  /// Re-applies the active playback with the current settings when a setting
+  /// changes mid-play (mode / repeat count / range / auto-advance). Speed is
+  /// handled separately (applied instantly without a restart).
+  void _restartActivePlayback() {
+    final base = _baseVerses;
+    if (base == null || base.isEmpty || _currentVerseKey == null) return;
+    final key = _currentVerseKey!;
+    final idx = base.indexWhere((v) => v.verseKey == key);
+    final startIndex = idx >= 0 ? idx : _baseStartIndex;
+    unawaited(_startShapedPlayback(
+      baseVerses: base,
+      startIndex: startIndex,
+      mushafId: _baseMushafId,
+      pageNumber: _basePageNumber,
+      forceOnce: _baseForceOnce,
+    ));
+  }
+
+  Future<void> setPlaybackMode(PlaybackMode mode, {bool deferNotify = false}) async {
+    if (_playbackMode == mode) return;
+    _playbackMode = mode;
+    if (deferNotify) {
+      scheduleMicrotask(() {
+        if (!_disposed) notifyListeners();
+      });
+    } else {
+      notifyListeners();
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_playbackModeKey, mode.name);
+    } catch (e) {
+      debugPrint('Error saving playback mode: $e');
+    }
+    _restartActivePlayback();
+  }
+
+  Future<void> setPlaybackSpeed(double speed, {bool deferNotify = false}) async {
+    final normalized = normalizePlaybackSpeed(speed);
+    if (_playbackSpeed == normalized) return;
+    _playbackSpeed = normalized;
+    if (deferNotify) {
+      scheduleMicrotask(() {
+        if (!_disposed) notifyListeners();
+      });
+    } else {
+      notifyListeners();
+    }
+    try {
+      await _audioPlayer.setSpeed(_playbackSpeed);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_playbackSpeedKey, _playbackSpeed);
+    } catch (e) {
+      debugPrint('Error setting playback speed: $e');
+    }
+  }
+
+  Future<void> setRepeatCount(int count, {bool deferNotify = false}) async {
+    final normalized = normalizeRepeatCount(count);
+    if (_repeatCount == normalized) return;
+    _repeatCount = normalized;
+    if (deferNotify) {
+      scheduleMicrotask(() {
+        if (!_disposed) notifyListeners();
+      });
+    } else {
+      notifyListeners();
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_playbackRepeatCountKey, _repeatCount);
+    } catch (e) {
+      debugPrint('Error saving repeat count: $e');
+    }
+    _restartActivePlayback();
+  }
+
+  /// Sets the repeat range (session-only, not persisted).
+  void setPlaybackRange(PlaybackRange? range) {
+    if (_playbackRange == range) return;
+    _playbackRange = range;
+    notifyListeners();
+    if (_activePlaybackMode == PlaybackMode.repeatRange) {
+      _restartActivePlayback();
+    }
+  }
+
+  Future<void> setAutoAdvanceLoop(bool enabled, {bool deferNotify = false}) async {
+    if (_autoAdvanceLoop == enabled) return;
+    _autoAdvanceLoop = enabled;
+    if (deferNotify) {
+      scheduleMicrotask(() {
+        if (!_disposed) notifyListeners();
+      });
+    } else {
+      notifyListeners();
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_autoAdvanceLoopKey, enabled);
+    } catch (e) {
+      debugPrint('Error saving auto-advance loop: $e');
+    }
+    if (isLoopPlaybackMode(_activePlaybackMode)) {
+      _restartActivePlayback();
+    }
+  }
+
+  Future<void> resetPlaybackSettings() async {
+    _playbackMode = kDefaultPlaybackMode;
+    _playbackSpeed = kDefaultPlaybackSpeed;
+    _repeatCount = kInfiniteRepeatCount;
+    _playbackRange = null;
+    _autoAdvanceLoop = false;
+    notifyListeners();
+    try {
+      await _audioPlayer.setSpeed(_playbackSpeed);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_playbackModeKey, kDefaultPlaybackMode.name);
+      await prefs.setDouble(_playbackSpeedKey, kDefaultPlaybackSpeed);
+      await prefs.setInt(_playbackRepeatCountKey, kInfiniteRepeatCount);
+      await prefs.setBool(_autoAdvanceLoopKey, false);
+    } catch (e) {
+      debugPrint('Error resetting playback settings: $e');
+    }
+    _restartActivePlayback();
+  }
+
   bool _isTransitioningPage = false;
   bool _isPreparingPlayback = false;
 
@@ -270,14 +470,61 @@ class MushafAudioProvider extends ChangeNotifier {
   }
 
   void _handlePlaybackCompleted() {
-    if (_isContinuous && !_isTransitioningPage) {
-      _isTransitioningPage = true;
-      _loadAndPlayNextPage().whenComplete(() {
-        _isTransitioningPage = false;
-      });
-    } else if (!_isContinuous) {
-      stop();
+    switch (_activePlaybackMode) {
+      case PlaybackMode.once:
+      case PlaybackMode.repeatAyah:
+      case PlaybackMode.repeatSurah:
+      case PlaybackMode.repeatRange:
+        // Finite repeats are pre-expanded into the source list, so completion
+        // here means the selected count finished (infinite loops never emit
+        // completed). Stop cleanly.
+        stop();
+        break;
+      case PlaybackMode.continuous:
+        _handleContinuousCompleted();
+        break;
+      case PlaybackMode.continuousNextSurah:
+        _handleContinuousNextSurahCompleted();
+        break;
     }
+  }
+
+  /// `continuous` = advance until the end of the current surah, then stop.
+  void _handleContinuousCompleted() {
+    if (_isTransitioningPage) return;
+    // Meaning mode (whole-surah playlist) always ends at a surah boundary.
+    if (_mushafId == null || _currentPageNumber == null) {
+      stop();
+      return;
+    }
+    // Mushaf page context: stop only when the page's closing verse is the
+    // current surah's final ayah; otherwise continue onto the next page.
+    final lastKey = _playlist.isNotEmpty ? _playlist.last.verseKey : null;
+    final parts = lastKey?.split(':');
+    final surah = parts != null && parts.length == 2 ? int.tryParse(parts[0]) : null;
+    final verse = parts != null && parts.length == 2 ? int.tryParse(parts[1]) : null;
+    if (surah != null && verse != null && verse >= qcf.getVerseCount(surah)) {
+      stop();
+      return;
+    }
+    _isTransitioningPage = true;
+    _loadAndPlayNextPage().whenComplete(() {
+      _isTransitioningPage = false;
+    });
+  }
+
+  /// `continuous-next-surah` = advance across surah / page boundaries forever.
+  void _handleContinuousNextSurahCompleted() {
+    if (_isTransitioningPage) return;
+    if (_mushafId == null || _currentPageNumber == null) {
+      // Meaning mode: move on to the next surah.
+      _loadAndPlayNextSurah();
+      return;
+    }
+    _isTransitioningPage = true;
+    _loadAndPlayNextPage().whenComplete(() {
+      _isTransitioningPage = false;
+    });
   }
 
   Future<void> _stopForRestart() async {
@@ -295,21 +542,12 @@ class MushafAudioProvider extends ChangeNotifier {
     int startVerseIndex = 0,
   }) async {
     if (verses.isEmpty) return;
-
-    _isPreparingPlayback = true;
-    _mushafId = mushafId;
-    _currentPageNumber = pageNumber;
-    _playlist = List.from(verses);
-    _playlistIndex = startVerseIndex.clamp(0, verses.length - 1);
-    _isContinuous = true;
-    _prependBismillah = true;
-    _includeThaiTranslation = true;
-    _currentVerseKey = _playlist[_playlistIndex].verseKey;
-    _isLoading = true;
-    notifyListeners();
-
-    await _stopForRestart();
-    await _loadAndPlayPlaylist(_playlistIndex);
+    await _startShapedPlayback(
+      baseVerses: verses,
+      startIndex: startVerseIndex,
+      mushafId: mushafId,
+      pageNumber: pageNumber,
+    );
   }
 
   Future<void> playVerse({
@@ -319,23 +557,14 @@ class MushafAudioProvider extends ChangeNotifier {
     required List<MushafVerse> pageVerses,
     bool continuous = true,
   }) async {
-    _isPreparingPlayback = true;
-    _mushafId = mushafId;
-    _currentPageNumber = pageNumber;
-    _playlist = List.from(pageVerses);
-    _isContinuous = continuous;
-    _prependBismillah = true;
-    _includeThaiTranslation = true;
-
-    final index = _playlist.indexWhere((v) => v.verseKey == verseKey);
-    final startIndex = index != -1 ? index : 0;
-    _playlistIndex = startIndex;
-    _currentVerseKey = _playlist[_playlistIndex].verseKey;
-    _isLoading = true;
-    notifyListeners();
-
-    await _stopForRestart();
-    await _loadAndPlayPlaylist(startIndex);
+    final index = pageVerses.indexWhere((v) => v.verseKey == verseKey);
+    await _startShapedPlayback(
+      baseVerses: pageVerses,
+      startIndex: index != -1 ? index : 0,
+      mushafId: mushafId,
+      pageNumber: pageNumber,
+      forceOnce: !continuous,
+    );
   }
 
   Future<void> playSurahVerses({
@@ -343,49 +572,29 @@ class MushafAudioProvider extends ChangeNotifier {
     int startIndex = 0,
   }) async {
     if (verses.isEmpty) return;
-
-    _isPreparingPlayback = true;
-    _isContinuous = false;
-    _prependBismillah = true;
-    _includeThaiTranslation = true;
-    _currentPageNumber = null;
-    _mushafId = null;
-    _playlist = List.from(verses);
-    _playlistIndex = startIndex.clamp(0, verses.length - 1);
-    _currentVerseKey = _playlist[_playlistIndex].verseKey;
-    _isLoading = true;
-    notifyListeners();
-
-    await _stopForRestart();
-    await _loadAndPlayPlaylist(_playlistIndex);
+    await _startShapedPlayback(
+      baseVerses: verses,
+      startIndex: startIndex,
+      mushafId: null,
+      pageNumber: null,
+    );
   }
 
   Future<void> playSingleIndependentVerse(String verseKey) async {
-    _isPreparingPlayback = true;
-    _isContinuous = false;
-    _prependBismillah = true;
-    _includeThaiTranslation = true;
-    _currentPageNumber = null;
-    _mushafId = null;
-
     final parts = verseKey.split(':');
-    final surahId = parts[0];
-    final verseId = parts.length > 1 ? parts[1] : '1';
-
     final verse = MushafVerse(
       verseKey: verseKey,
-      surahId: surahId,
-      verseId: verseId,
-      words: [],
+      surahId: parts[0],
+      verseId: parts.length > 1 ? parts[1] : '1',
+      words: const [],
     );
-    _playlist = [verse];
-    _playlistIndex = 0;
-    _currentVerseKey = verseKey;
-    _isLoading = true;
-    notifyListeners();
-
-    await _stopForRestart();
-    await _loadAndPlayPlaylist(_playlistIndex);
+    await _startShapedPlayback(
+      baseVerses: [verse],
+      startIndex: 0,
+      mushafId: null,
+      pageNumber: null,
+      forceOnce: true,
+    );
   }
 
   Future<void> playRange(
@@ -399,7 +608,7 @@ class MushafAudioProvider extends ChangeNotifier {
         verseKey: '$surahId:$vId',
         surahId: surahId,
         verseId: vId.toString(),
-        words: [],
+        words: const [],
       );
     }).toList();
 
@@ -418,11 +627,13 @@ class MushafAudioProvider extends ChangeNotifier {
     }
 
     _isPreparingPlayback = true;
+    _activePlaybackMode = PlaybackMode.once;
     _isContinuous = false;
     _prependBismillah = false;
     _includeThaiTranslation = false;
     _currentPageNumber = null;
     _mushafId = null;
+    _baseVerses = null;
     _playlist = expanded;
     _playlistIndex = 0;
     _currentVerseKey = _playlist[0].verseKey;
@@ -431,6 +642,179 @@ class MushafAudioProvider extends ChangeNotifier {
 
     await _stopForRestart();
     await _loadAndPlayPlaylist(0);
+  }
+
+  Future<void> _startShapedPlayback({
+    required List<MushafVerse> baseVerses,
+    required int startIndex,
+    required int? mushafId,
+    required int? pageNumber,
+    bool forceOnce = false,
+  }) async {
+    _activePlaybackMode = forceOnce ? PlaybackMode.once : _playbackMode;
+    final (shaped, shapedStart) = _shapePlaylistForMode(baseVerses, startIndex);
+
+    _baseVerses = baseVerses;
+    _baseStartIndex = startIndex;
+    _baseMushafId = mushafId;
+    _basePageNumber = pageNumber;
+    _baseForceOnce = forceOnce;
+
+    _isPreparingPlayback = true;
+    _mushafId = mushafId;
+    _currentPageNumber = pageNumber;
+    _playlist = shaped;
+    _playlistIndex = shapedStart.clamp(0, shaped.length - 1);
+    _isContinuous = isMultiVersePlaybackMode(_activePlaybackMode);
+    _prependBismillah = true;
+    _includeThaiTranslation = true;
+    _currentVerseKey = _playlist[_playlistIndex].verseKey;
+    _isLoading = true;
+    notifyListeners();
+
+    await _stopForRestart();
+    await _loadAndPlayPlaylist(_playlistIndex);
+  }
+
+  /// Shapes the raw base verses (a page or a surah) into the list actually
+  /// queued for the active playback mode.
+  (List<MushafVerse>, int) _shapePlaylistForMode(
+    List<MushafVerse> baseVerses,
+    int startIndex,
+  ) {
+    final safeStart = startIndex.clamp(0, baseVerses.length - 1);
+    final startVerse = baseVerses[safeStart];
+    switch (_activePlaybackMode) {
+      case PlaybackMode.once:
+        return ([startVerse], 0);
+      case PlaybackMode.repeatAyah:
+        // "Chain" advances ayah-by-ayah through the rest of the current surah,
+        // looping each ayah the selected finite number of times.
+        if (_autoAdvanceLoop && _repeatCount > 0) {
+          final surah = int.tryParse(startVerse.surahId) ?? 1;
+          final startAyah = int.tryParse(startVerse.verseId) ?? 1;
+          return (
+            _chainVerseList(
+              _buildVerseList(surah, startAyah, qcf.getVerseCount(surah)),
+              _repeatCount,
+            ),
+            0,
+          );
+        }
+        return (_repeatVerseList([startVerse]), 0);
+      case PlaybackMode.repeatSurah:
+        final surah = int.tryParse(startVerse.surahId) ?? 1;
+        // "Chain" loops the current surah N times, then the next surah N times,
+        // and so on through the end of the Quran.
+        if (_autoAdvanceLoop && _repeatCount > 0) {
+          return (_chainSurahs(surah, _repeatCount), 0);
+        }
+        return (
+          _repeatVerseList(_buildVerseList(surah, 1, qcf.getVerseCount(surah))),
+          0,
+        );
+      case PlaybackMode.repeatRange:
+        final range = _playbackRange;
+        if (range == null) return (_repeatVerseList([startVerse]), 0);
+        // "Chain" loops the range block N times, then the next contiguous block
+        // of the same length N times, through the end of the surah.
+        if (_autoAdvanceLoop && _repeatCount > 0) {
+          return (
+            _chainRangeBlocks(
+              range.surahId,
+              range.startVerse,
+              range.endVerse,
+              _repeatCount,
+            ),
+            0,
+          );
+        }
+        return (
+          _repeatVerseList(
+            _buildVerseList(range.surahId, range.startVerse, range.endVerse),
+          ),
+          0,
+        );
+      case PlaybackMode.continuous:
+      case PlaybackMode.continuousNextSurah:
+        return (baseVerses, safeStart);
+    }
+  }
+
+  /// Expands [base] for a finite repeat count. For infinite repeats (`count`
+  /// == 0) the list is left untouched and the audio player loops via
+  /// [LoopMode.all] instead, avoiding an unbounded source list.
+  List<MushafVerse> _repeatVerseList(List<MushafVerse> base) {
+    final count = _repeatCount;
+    if (count <= 0) return base;
+    final out = <MushafVerse>[];
+    for (int r = 0; r < count; r++) {
+      out.addAll(base);
+    }
+    return out;
+  }
+
+  /// Chained expansion: each verse in [base] is repeated `count` times
+  /// consecutively, producing a "loop ayah → next ayah → …" sequence.
+  List<MushafVerse> _chainVerseList(List<MushafVerse> base, int count) {
+    if (count <= 1) return base;
+    final out = <MushafVerse>[];
+    for (final v in base) {
+      for (int r = 0; r < count; r++) {
+        out.add(v);
+      }
+    }
+    return out;
+  }
+
+  /// Chained surah looping: each surah from [startSurah] to 114 is repeated
+  /// `count` times consecutively.
+  List<MushafVerse> _chainSurahs(int startSurah, int count) {
+    final out = <MushafVerse>[];
+    for (int s = startSurah; s <= 114; s++) {
+      final verses = _buildVerseList(s, 1, qcf.getVerseCount(s));
+      for (int r = 0; r < count; r++) {
+        out.addAll(verses);
+      }
+    }
+    return out;
+  }
+
+  /// Chained range looping: each contiguous block of the same length as the
+  /// selected range is repeated `count` times, advancing through the surah.
+  List<MushafVerse> _chainRangeBlocks(
+    int surah,
+    int startVerse,
+    int endVerse,
+    int count,
+  ) {
+    final surahEnd = qcf.getVerseCount(surah);
+    final blockLength = (endVerse - startVerse + 1).clamp(1, surahEnd);
+    final out = <MushafVerse>[];
+    int blockStart = startVerse;
+    while (blockStart <= surahEnd) {
+      final blockEnd = (blockStart + blockLength - 1) > surahEnd
+          ? surahEnd
+          : (blockStart + blockLength - 1);
+      final block = _buildVerseList(surah, blockStart, blockEnd);
+      for (int r = 0; r < count; r++) {
+        out.addAll(block);
+      }
+      blockStart = blockEnd + 1;
+    }
+    return out;
+  }
+
+  List<MushafVerse> _buildVerseList(int surah, int startVerse, int endVerse) {
+    return [
+      for (int v = startVerse; v <= endVerse; v++)
+        MushafVerse(
+          verseKey: '$surah:$v',
+          surahId: '$surah',
+          verseId: '$v',
+          words: const [],
+        ),
+    ];
   }
 
   Future<void> togglePlayPause() async {
@@ -454,9 +838,11 @@ class MushafAudioProvider extends ChangeNotifier {
     _currentIndexSubscription?.cancel();
     _currentIndexSubscription = null;
     await _audioPlayer.stop();
+    await _audioPlayer.setLoopMode(LoopMode.off);
     _isPlaying = false;
     _isLoading = false;
     _currentVerseKey = null;
+    _baseVerses = null;
     _sourceToPlaylistIndex = [];
     _playlistIndex = -1;
     notifyListeners();
@@ -469,8 +855,10 @@ class MushafAudioProvider extends ChangeNotifier {
         _sourceToPlaylistIndex.length,
       );
       await _audioPlayer.seek(Duration.zero, index: nextSourceIndex);
-    } else if (_isContinuous) {
+    } else if (_currentPageNumber != null && _isContinuous) {
       await _loadAndPlayNextPage();
+    } else if (_activePlaybackMode == PlaybackMode.continuousNextSurah) {
+      await _loadAndPlayNextSurah();
     }
   }
 
@@ -534,8 +922,17 @@ class MushafAudioProvider extends ChangeNotifier {
         initialIndex: initialSourceIndex,
       );
 
-      // Enforce current volume on the newly set audio sources
+      // Apply the loop configuration (infinite loops rely on just_audio's
+      // LoopMode; finite repeats were pre-expanded into the source list).
+      final loopMode =
+          (isLoopPlaybackMode(_activePlaybackMode) && _repeatCount <= 0)
+              ? LoopMode.all
+              : LoopMode.off;
+      await _audioPlayer.setLoopMode(loopMode);
+
+      // Enforce current volume and playback speed on the newly set sources.
       await _audioPlayer.setVolume(_volume);
+      await _audioPlayer.setSpeed(_playbackSpeed);
 
       _currentIndexSubscription = _audioPlayer.currentIndexStream.listen((index) {
         if (index != null &&
@@ -592,6 +989,10 @@ class MushafAudioProvider extends ChangeNotifier {
       await _audioPlayer.stop();
 
       _mushafId = mushafId;
+      _baseVerses = nextPageData.verses;
+      _baseStartIndex = 0;
+      _baseMushafId = mushafId;
+      _basePageNumber = _currentPageNumber;
       _playlist = List.from(nextPageData.verses);
       _playlistIndex = 0;
       _currentVerseKey = _playlist[0].verseKey;
@@ -624,6 +1025,10 @@ class MushafAudioProvider extends ChangeNotifier {
       await _audioPlayer.stop();
 
       _mushafId = mushafId;
+      _baseVerses = prevPageData.verses;
+      _baseStartIndex = prevPageData.verses.length - 1;
+      _baseMushafId = mushafId;
+      _basePageNumber = _currentPageNumber;
       _playlist = List.from(prevPageData.verses);
       _playlistIndex = _playlist.length - 1;
       _currentVerseKey = _playlist[_playlistIndex].verseKey;
@@ -632,6 +1037,29 @@ class MushafAudioProvider extends ChangeNotifier {
       debugPrint('Failed to load previous page: $e');
       await stop();
     }
+  }
+
+  /// Advances meaning-mode playback into the next surah (continuous-next-surah).
+  Future<void> _loadAndPlayNextSurah() async {
+    final surah = currentSurahNumber;
+    if (surah == null || surah >= 114) {
+      await stop();
+      return;
+    }
+    final next = surah + 1;
+    _currentPageNumber = null;
+    _mushafId = null;
+    final nextVerses = _buildVerseList(next, 1, qcf.getVerseCount(next));
+    _baseVerses = nextVerses;
+    _baseStartIndex = 0;
+    _baseMushafId = null;
+    _basePageNumber = null;
+    _playlist = nextVerses;
+    _playlistIndex = 0;
+    _currentVerseKey = _playlist[0].verseKey;
+    _prependBismillah = true;
+    _includeThaiTranslation = true;
+    await _loadAndPlayPlaylist(0);
   }
 
   Future<Map<String, dynamic>?> _getChapterData(int chapterNumber) async {

@@ -37,6 +37,7 @@ import '../providers/supabase_provider.dart';
 import 'reading_screen.dart';
 import 'settings_screen.dart';
 import '../widgets/reciter_picker_sheet.dart';
+import '../widgets/audio_playback_settings_sheet.dart';
 import '../widgets/tafsir_viewer.dart';
 import '../widgets/tajweed_color_guide_sheet.dart';
 import '../widgets/word_by_word_strip.dart';
@@ -5273,6 +5274,13 @@ class _FloatingAudioControlBar extends StatelessWidget {
                   icon: const Icon(Icons.skip_next_rounded),
                   color: colors.primary,
                   onPressed: audioProvider.nextVerse,
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  icon: const Icon(Icons.tune_rounded),
+                  color: colors.primary,
+                  tooltip: 'Audio Settings',
+                  onPressed: () => AudioPlaybackSettingsSheet.show(context),
                 ),
                 const SizedBox(width: 4),
                 IconButton(
