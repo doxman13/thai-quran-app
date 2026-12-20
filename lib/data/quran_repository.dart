@@ -15,6 +15,46 @@ class QuranRepository {
   Map<String, dynamic>? _tafsirDataEn;
   Map<String, dynamic>? _tafsirDataId;
   Map<String, String> _offlineArabicData = {};
+  bool _otaListenerAttached = false;
+
+  void _attachOtaListener() {
+    if (_otaListenerAttached) return;
+    _otaListenerAttached = true;
+    RemoteContentService.instance.contentVersionNotifier
+        .addListener(_onRemoteContentUpdated);
+  }
+
+  void _onRemoteContentUpdated() {
+    applyRemoteOverridesInMemory();
+  }
+
+  /// Patches only the modified `thai_v3` and `tafsir_mokhtasar` keys directly
+  /// into the in-memory maps so OTA updates take effect immediately mid-session
+  /// without restarting the app or re-reading multi-MB bundled assets.
+  Future<void> applyRemoteOverridesInMemory() async {
+    if (_quranData == null && _tafsirData == null) return;
+    try {
+      final overrides =
+          await RemoteContentService.instance.getRepositoryOverrides();
+      if (_quranData != null && overrides.thaiV3.isNotEmpty) {
+        for (final entry in overrides.thaiV3.entries) {
+          _quranData![entry.key] = entry.value;
+        }
+      }
+      if (_tafsirData != null && overrides.mokhtasar.isNotEmpty) {
+        for (final entry in overrides.mokhtasar.entries) {
+          final parts = entry.key.split(':');
+          if (parts.length != 2) continue;
+          final surahBucket = _tafsirData![parts[0]];
+          if (surahBucket is Map<String, dynamic>) {
+            surahBucket[parts[1]] = entry.value;
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('Error applying OTA overrides in QuranRepository: $e');
+    }
+  }
   
   /// Legacy default used by [getSurahName] when no explicit language is
   /// passed. SettingsProvider keeps it in sync with the UI language; new code
@@ -72,6 +112,7 @@ class QuranRepository {
   // Removed _loadSurahNames() as it is now offline
 
   Future<void> initOfflineMushaf() async {
+    _attachOtaListener();
     if (_offlineArabicData.isNotEmpty && _quranData != null) return;
     try {
       final String arabicJsonStr = await rootBundle.loadString(

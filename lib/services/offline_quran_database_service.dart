@@ -9,7 +9,7 @@ class OfflineQuranDatabaseService {
   static Database? _database;
   static Future<Database>? _initFuture;
   static const String _dbName = 'quran_offline.db';
-  static const int _targetDbVersion = 51;
+  static const int _targetDbVersion = 52;
 
   static Future<Database> get database async {
     if (_database != null && _database!.isOpen) return _database!;
@@ -645,6 +645,89 @@ class OfflineQuranDatabaseService {
       debugPrint("Error searching verses in offline db: $e");
       return [];
     }
+  }
+
+  /// Atomically applies an OTA delta patch (from Cloudflare R2) to the writable
+  /// local `quran_offline.db` without changing `PRAGMA user_version` (which
+  /// remains tied to the bundled asset version `_targetDbVersion`).
+  static Future<void> applyDeltaPatch(Map<String, dynamic> patch) async {
+    final verses = patch['verses'];
+    final words = patch['words'];
+    final themes = patch['themes'];
+
+    final hasVerses = verses is Map && verses.isNotEmpty;
+    final hasWords = words is Map && words.isNotEmpty;
+    final hasThemes = themes is Map && themes.isNotEmpty;
+    if (!hasVerses && !hasWords && !hasThemes) return;
+
+    final db = await database;
+    await db.transaction((txn) async {
+      if (hasVerses) {
+        for (final entry in verses.entries) {
+          final verseKey = entry.key.toString();
+          final raw = entry.value;
+          if (raw is! Map) continue;
+          final values = <String, Object?>{};
+          if (raw.containsKey('translation_th') &&
+              raw['translation_th'] is String) {
+            values['translation_th'] = raw['translation_th'];
+          }
+          if (raw.containsKey('tafsir_th') && raw['tafsir_th'] is String) {
+            values['tafsir_th'] = raw['tafsir_th'];
+          }
+          if (values.isNotEmpty) {
+            await txn.update(
+              'verses',
+              values,
+              where: 'verse_key = ?',
+              whereArgs: [verseKey],
+            );
+          }
+        }
+      }
+
+      if (hasWords) {
+        for (final entry in words.entries) {
+          // Key format: "<surah>:<ayah>:<position>" (e.g. "3:170:9")
+          final parts = entry.key.toString().split(':');
+          if (parts.length != 3) continue;
+          final verseKey = '${parts[0]}:${parts[1]}';
+          final position = int.tryParse(parts[2]);
+          if (position == null) continue;
+          final raw = entry.value;
+          final thai = raw is Map ? raw['translation_th'] : raw;
+          if (thai is! String) continue;
+          await txn.update(
+            'words',
+            {'translation_th': thai},
+            where: 'verse_key = ? AND position = ?',
+            whereArgs: [verseKey, position],
+          );
+        }
+      }
+
+      if (hasThemes) {
+        for (final entry in themes.entries) {
+          final raw = entry.value;
+          if (raw is! Map) continue;
+          final surah = raw['surah'];
+          final ayahFrom = raw['ayah_from'];
+          final ayahTo = raw['ayah_to'];
+          if (surah is! int || ayahFrom is! int || ayahTo is! int) continue;
+          final values = <String, Object?>{};
+          if (raw['title_th'] is String) values['title_th'] = raw['title_th'];
+          if (raw['theme_th'] is String) values['theme_th'] = raw['theme_th'];
+          if (values.isNotEmpty) {
+            await txn.update(
+              'qul_ayah_themes',
+              values,
+              where: 'surah = ? AND ayah_from = ? AND ayah_to = ?',
+              whereArgs: [surah, ayahFrom, ayahTo],
+            );
+          }
+        }
+      }
+    });
   }
 }
 

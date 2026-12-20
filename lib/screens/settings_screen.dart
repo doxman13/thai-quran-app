@@ -15,6 +15,7 @@ import '../providers/stats_provider.dart';
 import '../providers/supabase_provider.dart';
 import '../providers/translation_manager_provider.dart';
 import '../services/app_update_service.dart';
+import '../services/remote_content_service.dart';
 import '../shared/shared.dart';
 import '../theme/app_theme.dart';
 import '../widgets/support_dialog.dart';
@@ -98,10 +99,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (_isCheckingUpdate) return;
     setState(() => _isCheckingUpdate = true);
     try {
+      // Check both OTA content patches (Cloudflare R2) and Store app version.
+      final otaFuture = RemoteContentService.instance.updateAll();
       final result =
           await AppUpdateService.instance.checkManuallyAndPrompt(context);
+      final otaResult = await otaFuture;
       if (!context.mounted) return;
-      if (result == null) {
+      if (otaResult.updated > 0 && (result == null || !result.hasUpdate)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isThai
+                  ? 'อัปเดตเนื้อหาคำแปลและตัฟซีรเป็นรุ่น v${otaResult.contentVersion} แล้ว'
+                  : 'Quran content updated to v${otaResult.contentVersion}.',
+              style: GoogleFonts.notoSansThai(),
+            ),
+            backgroundColor: colors.primary,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      } else if (result == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -118,8 +135,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           SnackBar(
             content: Text(
               isThai
-                  ? 'คุณกำลังใช้งานเวอร์ชันล่าสุดอยู่แล้ว (v$_appVersion)'
-                  : 'You are already on the latest version (v$_appVersion).',
+                  ? 'คุณกำลังใช้งานเวอร์ชันล่าสุดอยู่แล้ว (v$_appVersion • เนื้อหา v${otaResult.contentVersion})'
+                  : 'You are already on the latest version (v$_appVersion • Content v${otaResult.contentVersion}).',
               style: GoogleFonts.notoSansThai(),
             ),
             backgroundColor: colors.primary,

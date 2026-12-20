@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'remote_content_service.dart';
+
 enum TafsirSourceId { mukhtasar, tazkirul }
 
 class TazkirulPassage {
@@ -190,6 +192,12 @@ class TazkirulTafsirService {
 
   SurahTazkirulData? getCachedSurah(int surahId) => _cache[surahId];
 
+  /// Clears in-memory cached surahs (e.g. after an OTA content patch is applied).
+  void clearCache() {
+    _cache.clear();
+    _pending.clear();
+  }
+
   Future<SurahTazkirulData> loadSurah(int surahId) {
     if (surahId < 1 || surahId > 114) {
       return Future.value(SurahTazkirulData.empty(surahId));
@@ -200,18 +208,42 @@ class TazkirulTafsirService {
     final existing = _pending[surahId];
     if (existing != null) return existing;
 
-    final future = rootBundle
-        .loadString('assets/tafsir/tazkirul/$surahId.json')
-        .then((raw) {
+    final future = () async {
+      final raw = await rootBundle.loadString(
+        'assets/tafsir/tazkirul/$surahId.json',
+      );
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) {
+        final overrides = await RemoteContentService.instance
+            .getTazkirulSurahOverrides(surahId);
+        if (overrides != null && overrides.isNotEmpty) {
+          final passages = decoded['passages'];
+          if (passages is List) {
+            for (final item in passages) {
+              if (item is Map) {
+                final pid = item['id']?.toString();
+                final patch = pid != null ? overrides[pid] : null;
+                if (patch is Map) {
+                  if (patch['paragraphs'] is List) {
+                    item['paragraphs'] = patch['paragraphs'];
+                  }
+                  if (patch['verse_range'] is String &&
+                      (patch['verse_range'] as String).isNotEmpty) {
+                    item['verse_range'] = patch['verse_range'];
+                  }
+                }
+              }
+            }
+          }
+        }
         final data = SurahTazkirulData.fromJson(decoded);
         _cache[surahId] = data;
         _pending.remove(surahId);
         return data;
       }
       throw const FormatException('Invalid Tazkirul surah payload');
-    }).catchError((Object err) {
+    }()
+        .catchError((Object err) {
       _pending.remove(surahId);
       debugPrint('Error loading Tazkirul tafsir for surah $surahId: $err');
       return SurahTazkirulData.empty(surahId);

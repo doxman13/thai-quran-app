@@ -20,6 +20,7 @@ import '../widgets/verse_card.dart';
 import '../data/quran_repository.dart';
 import '../data/quran_foundation_repository.dart';
 import '../data/offline_surah_names.dart';
+import '../services/remote_content_service.dart';
 import '../services/tajweed_service.dart';
 import '../theme/app_theme.dart';
 import '../shared/shared.dart';
@@ -268,7 +269,10 @@ class _ReadingScreenState extends State<ReadingScreen> {
 
   Future<void> _loadThemeSections() async {
     try {
-      final jsonString = await rootBundle.loadString('assets/qul_ayah_themes.json');
+      final jsonString = await RemoteContentService.instance.loadString(
+        contentKey: RemoteContentKey.quranThemes,
+        bundledAssetPath: 'assets/qul_ayah_themes.json',
+      );
       final decoded = jsonDecode(jsonString);
       if (decoded is! List) return;
 

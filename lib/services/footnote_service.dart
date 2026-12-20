@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'remote_content_service.dart';
+
 class FootnoteItem {
   final int id;
   final int origId;
@@ -81,15 +83,44 @@ class FootnoteService extends ChangeNotifier {
     return _initFuture!;
   }
 
+  Future<void> _loadThaiFootnotes() async {
+    final thStr = await rootBundle.loadString('assets/footnotes/thai_footnotes.json');
+    final parsed = await compute(parseFootnotesJson, thStr);
+    final overrides = await RemoteContentService.instance.getFootnoteOverrides();
+    if (overrides != null && overrides.isNotEmpty) {
+      for (final entry in overrides.entries) {
+        final raw = entry.value;
+        if (raw is! Map) continue;
+        final rawFns = (raw['footnotes'] as List<dynamic>?) ?? const [];
+        parsed[entry.key] = FootnoteEntry(
+          annotated: raw['annotated']?.toString() ?? '',
+          footnotes: rawFns
+              .whereType<Map>()
+              .map((f) => FootnoteItem.fromJson(Map<String, dynamic>.from(f)))
+              .toList(),
+        );
+      }
+    }
+    _thaiFootnotes = parsed;
+    notifyListeners();
+  }
+
+  /// Reloads Thai footnotes with the latest OTA overrides applied.
+  Future<void> reloadThaiFootnotes() async {
+    try {
+      await _loadThaiFootnotes();
+    } catch (e, stack) {
+      debugPrint('FootnoteService reloadThaiFootnotes error: $e\n$stack');
+    }
+  }
+
   Future<void> _doInit() async {
     _isLoading = true;
 
     try {
       // 1. Prioritize Thai footnotes (primary translation of the app)
       if (_thaiFootnotes == null) {
-        final thStr = await rootBundle.loadString('assets/footnotes/thai_footnotes.json');
-        _thaiFootnotes = await compute(parseFootnotesJson, thStr);
-        notifyListeners();
+        await _loadThaiFootnotes();
       }
 
       // 2. Load other translation footnotes concurrently without blocking UI
