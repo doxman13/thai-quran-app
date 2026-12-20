@@ -1,0 +1,13 @@
+=== ภาษาไทย (App Store / Google Play) ===
+อัปเดต v1.0.9
+• ปรับปรุงระบบเล่นเสียงแบบวนซ้ำ (Loop) ตั้งค่าและปรับใช้งานได้ทันทีขณะฟัง พร้อมเล่นต่อเนื่องไปยังรอบถัดไปอัตโนมัติ
+• เพิ่มระบบอัปเดตเนื้อหาคำแปล ตัฟซีร คำต่อคำ และเชิงอรรถแบบออนไลน์ (OTA) รวดเร็ว ขนาดเล็ก โดยไม่ต้องรออัปเดตแอปใหม่
+• แก้ไขคำสะกดและการเว้นวรรค (เช่น ปีติ, กฎสภาวการณ์, อัลมุคตะศ็อร 4:15–16) และปรับมาตรฐานการทับศัพท์ชื่อบุคคล (อะบู/อิบนุ) ทั้งเล่ม
+• แก้ไขปัญหาหน้าทบทวนฮิฟซ์ (Hifz) แบบรายหน้าที่เด้งกลับไปหน้า 1
+
+=== English (App Store / Google Play) ===
+What's New in v1.0.9
+• Enhanced audio loop playback with live-apply settings and automatic continue-to-next-loop.
+• Added lightweight Over-the-Air (OTA) content updates so translation, tafsir, word-by-word, and footnote refinements sync seamlessly without needing an app update.
+• Refined Thai translations, Al-Mukhtasar (4:15–16), footnotes, and standardized Arabic name transliterations across the corpus.
+• Fixed a Hifz review issue where page-based progress could jump back to page 1.

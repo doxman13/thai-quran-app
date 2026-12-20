@@ -6,8 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../theme/app_theme.dart';
 
-const String kWhatsNewPrefsKey = 'whats_new_2026_12_v5';
-const int kWhatsNewSlideCount = 3;
+const String kWhatsNewPrefsKey = 'whats_new_2026_12_v6';
+const int kWhatsNewSlideCount = 1;
 
 /// Exact welcome green palette matching `WelcomeSplashCanvas` (`assets/quran-th-logo-clean.svg`).
 const Color _kHeaderGreen = Color(0xFF0E5C59);
@@ -66,8 +66,8 @@ Future<void> showWhatsNewScreen(
   );
 }
 
-/// Centered 3-slide update modal with a welcome-green header, crisp white
-/// body, custom corner-anchored feature UI graphics, Skip, dots, and CTA.
+/// Centered update modal with a welcome-green header, crisp white body,
+/// custom corner-anchored feature UI graphic, Skip, and CTA.
 class WhatsNewBanner extends StatefulWidget {
   final AppThemeColors colors;
   final bool isThai;
@@ -127,7 +127,32 @@ class _WhatsNewBannerState extends State<WhatsNewBanner> {
     }
   }
 
-  Widget _buildThaiVoiceGraphic(AppThemeColors colors, bool isThai) {
+  Widget _buildLoopPill(
+    AppThemeColors colors,
+    String label, {
+    bool active = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: active ? colors.primary : colors.surfaceMuted,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: active ? colors.primary : colors.borderSoft,
+        ),
+      ),
+      child: Text(
+        label,
+        style: GoogleFonts.notoSansThai(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          color: active ? Colors.white : colors.textMuted,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAudioLoopGraphic(AppThemeColors colors, bool isThai) {
     return Container(
       height: 172,
       width: double.infinity,
@@ -139,11 +164,11 @@ class _WhatsNewBannerState extends State<WhatsNewBanner> {
       clipBehavior: Clip.antiAlias,
       child: Stack(
         children: [
-          // Toggle setting card
+          // Top card: Repeat count selector
           Positioned(
             top: 14,
             left: 14,
-            right: 28,
+            right: 22,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
@@ -158,65 +183,56 @@ class _WhatsNewBannerState extends State<WhatsNewBanner> {
                   ),
                 ],
               ),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: colors.primaryLight,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Icon(
-                      Icons.volume_up_rounded,
-                      size: 17,
-                      color: colors.primary,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      isThai ? 'เสียงแปลไทย' : 'Thai Voice',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.notoSansThai(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: colors.textStrong,
+                  Row(
+                    children: [
+                      Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: colors.primaryLight,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Icon(
+                          Icons.repeat_rounded,
+                          size: 16,
+                          color: colors.primary,
+                        ),
                       ),
-                    ),
-                  ),
-                  // Custom active toggle track graphic
-                  Container(
-                    width: 42,
-                    height: 24,
-                    padding: const EdgeInsets.all(2.5),
-                    decoration: BoxDecoration(
-                      color: colors.primary,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    alignment: Alignment.centerRight,
-                    child: Container(
-                      width: 19,
-                      height: 19,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Text(
+                          isThai ? 'เล่นวนซ้ำ' : 'Audio Loop',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.notoSansThai(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: colors.textStrong,
+                          ),
+                        ),
                       ),
-                    ),
+                      _buildLoopPill(colors, '1×'),
+                      const SizedBox(width: 4),
+                      _buildLoopPill(colors, '3×', active: true),
+                      const SizedBox(width: 4),
+                      _buildLoopPill(colors, '∞'),
+                    ],
                   ),
                 ],
               ),
             ),
           ),
 
-          // Corner-peeking mini player bar
+          // Corner-peeking card: Continue to next loop toggle
           Positioned(
             bottom: -1,
-            left: 26,
+            left: 24,
             right: -1,
             child: Container(
-              padding: const EdgeInsets.fromLTRB(14, 12, 16, 12),
+              padding: const EdgeInsets.fromLTRB(14, 12, 16, 13),
               decoration: BoxDecoration(
                 color: colors.surface,
                 borderRadius: const BorderRadius.only(
@@ -241,409 +257,68 @@ class _WhatsNewBannerState extends State<WhatsNewBanner> {
                       shape: BoxShape.circle,
                     ),
                     child: const Icon(
-                      Icons.play_arrow_rounded,
+                      Icons.skip_next_rounded,
                       size: 20,
                       color: Colors.white,
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 11),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              isThai ? 'อาหรับ → แปลไทย' : 'AR → TH',
-                              style: GoogleFonts.notoSansThai(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: colors.mushafGold,
-                              ),
-                            ),
-                            Text(
-                              '01:02',
-                              style: GoogleFonts.notoSansThai(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: colors.mushafGold,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(999),
-                          child: LinearProgressIndicator(
-                            value: 0.62,
-                            minHeight: 5,
-                            backgroundColor: colors.primaryLight,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              colors.primary,
-                            ),
+                        Text(
+                          isThai
+                              ? 'เล่นต่อเนื่องรอบถัดไป'
+                              : 'Continue to next loop',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.notoSansThai(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: colors.textStrong,
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTafsirGraphic(AppThemeColors colors) {
-    return Container(
-      height: 172,
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: colors.surfaceMuted,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.borderSoft),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          // Faint verse placeholder bar at top
-          Positioned(
-            top: 14,
-            left: 16,
-            right: 16,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  width: 92,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    color: colors.borderSoft,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-                Container(
-                  width: 58,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    color: colors.borderSoft,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Corner-peeking Tafsir Modal / Tab Sheet
-          Positioned(
-            top: 36,
-            left: 20,
-            right: -1,
-            bottom: -1,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-              decoration: BoxDecoration(
-                color: colors.surface,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(16),
-                ),
-                border: Border.all(color: colors.mushafGoldBorder),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 12,
-                    offset: const Offset(-2, -2),
-                  ),
-                ],
-              ),
-              child: SingleChildScrollView(
-                physics: const NeverScrollableScrollPhysics(),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Tabs Row
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceMuted,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          'Al-Mukhtasar',
+                        const SizedBox(height: 2),
+                        Text(
+                          isThai
+                              ? 'ปรับตั้งค่าได้ทันทีขณะฟัง'
+                              : 'Live-apply while listening',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.notoSansThai(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
+                            fontSize: 11.5,
                             color: colors.textMuted,
                           ),
                         ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.mushafGoldSoft,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: colors.mushafGoldBorder),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.menu_book_rounded,
-                              size: 13,
-                              color: colors.mushafGold,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              'Tazkirul Quran',
-                              style: GoogleFonts.notoSansThai(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: colors.mushafGold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 16),
-                  // Abstract reading bars
+                  const SizedBox(width: 8),
                   Container(
-                    height: 9,
-                    width: double.infinity,
+                    width: 40,
+                    height: 23,
+                    padding: const EdgeInsets.all(2.5),
                     decoration: BoxDecoration(
-                      color: colors.borderSoft,
+                      color: colors.primary,
                       borderRadius: BorderRadius.circular(999),
                     ),
-                  ),
-                  const SizedBox(height: 9),
-                  FractionallySizedBox(
-                    widthFactor: 0.82,
+                    alignment: Alignment.centerRight,
                     child: Container(
-                      height: 9,
-                      decoration: BoxDecoration(
-                        color: colors.borderSoft,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 9),
-                  FractionallySizedBox(
-                    widthFactor: 0.6,
-                    child: Container(
-                      height: 9,
-                      decoration: BoxDecoration(
-                        color: colors.surfaceMuted,
-                        borderRadius: BorderRadius.circular(999),
+                      width: 18,
+                      height: 18,
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
                       ),
                     ),
                   ),
                 ],
               ),
-              ),
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildQariGraphic(AppThemeColors colors, bool isThai) {
-    return Container(
-      height: 172,
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: colors.surfaceMuted,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.borderSoft),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        children: [
-          // Corner-peeking Qari Sheet
-          Positioned(
-            top: 16,
-            left: 20,
-            right: -1,
-            bottom: -1,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(12, 12, 14, 10),
-              decoration: BoxDecoration(
-                color: colors.surface,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(16),
-                ),
-                border: Border.all(color: colors.primaryLightBorder),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 12,
-                    offset: const Offset(-2, -2),
-                  ),
-                ],
-              ),
-              child: SingleChildScrollView(
-                physics: const NeverScrollableScrollPhysics(),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Featured Qari row
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 9,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.primaryLight,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: colors.primaryLightBorder),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: colors.primary,
-                            borderRadius: BorderRadius.circular(9),
-                          ),
-                          child: const Icon(
-                            Icons.mic_rounded,
-                            size: 17,
-                            color: Colors.white,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'Dr. Ayman Sowaid',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.notoSansThai(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: colors.textStrong,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Row(
-                                children: [
-                                  _waveBar(colors.primary, 7),
-                                  _waveBar(colors.primary, 13),
-                                  _waveBar(colors.primary, 9),
-                                  _waveBar(colors.primary, 11),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.mushafGoldSoft,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: colors.mushafGoldBorder),
-                          ),
-                          child: Text(
-                            isThai ? 'แนะนำ' : 'Top',
-                            style: GoogleFonts.notoSansThai(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: colors.mushafGold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  // Secondary Qari row peeking at bottom
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 9,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceMuted,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: colors.borderSoft),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            color: colors.borderSoft,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                height: 8,
-                                width: 100,
-                                decoration: BoxDecoration(
-                                  color: colors.borderSoft,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                              ),
-                              const SizedBox(height: 5),
-                              Container(
-                                height: 6,
-                                width: 62,
-                                decoration: BoxDecoration(
-                                  color: colors.surface,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _waveBar(Color color, double height) {
-    return Container(
-      width: 3,
-      height: height,
-      margin: const EdgeInsets.only(right: 2.5),
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(999),
       ),
     );
   }
@@ -678,7 +353,7 @@ class _WhatsNewBannerState extends State<WhatsNewBanner> {
                 highlightLine,
                 textAlign: TextAlign.center,
                 style: GoogleFonts.notoSansThai(
-                  fontSize: 15,
+                  fontSize: 14.5,
                   fontWeight: FontWeight.w600,
                   color: colors.primary,
                   height: 1.4,
@@ -800,30 +475,16 @@ class _WhatsNewBannerState extends State<WhatsNewBanner> {
                               children: [
                                 _buildSlide(
                                   colors: colors,
-                                  graphic: _buildThaiVoiceGraphic(
+                                  graphic: _buildAudioLoopGraphic(
                                     colors,
                                     isThai,
                                   ),
                                   title: isThai
-                                      ? 'เพิ่มเสียงอ่านความหมายภาษาไทย'
-                                      : 'Thai Translation Audio Added',
-                                ),
-                                _buildSlide(
-                                  colors: colors,
-                                  graphic: _buildTafsirGraphic(colors),
-                                  title: isThai
-                                      ? 'ตัฟซีรฉบับใคร่ครวญ'
-                                      : 'Reflective Tafsir Added',
-                                ),
-                                _buildSlide(
-                                  colors: colors,
-                                  graphic: _buildQariGraphic(colors, isThai),
-                                  title: isThai
-                                      ? 'ตัวเลือกนักอ่านเพิ่มขึ้น'
-                                      : 'More Reciters Added',
+                                      ? 'เล่นเสียงวนซ้ำและต่อเนื่องอัตโนมัติ'
+                                      : 'Smart Audio Loop Playback',
                                   highlightLine: isThai
-                                      ? 'ขอแนะนำ Dr. Ayman Rushdi Sowaid'
-                                      : 'Featuring Dr. Ayman Rushdi Sowaid',
+                                      ? 'ตั้งรอบวนซ้ำและเล่นต่ออัตโนมัติได้ทันทีขณะฟัง'
+                                      : 'Repeat ayahs & auto-advance with live-apply controls',
                                 ),
                               ],
                             ),
@@ -834,41 +495,41 @@ class _WhatsNewBannerState extends State<WhatsNewBanner> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: List.generate(kWhatsNewSlideCount, (
-                                    idx,
-                                  ) {
-                                    final active = idx == _currentIndex;
-                                    return GestureDetector(
-                                      key: ValueKey('whats_new_dot_$idx'),
-                                      onTap: () => _goToPage(idx),
-                                      behavior: HitTestBehavior.opaque,
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 4,
-                                          vertical: 6,
-                                        ),
-                                        child: AnimatedContainer(
-                                          duration: const Duration(
-                                            milliseconds: 200,
+                                if (kWhatsNewSlideCount > 1) ...[
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: List.generate(kWhatsNewSlideCount,
+                                        (idx) {
+                                      final active = idx == _currentIndex;
+                                      return GestureDetector(
+                                        key: ValueKey('whats_new_dot_$idx'),
+                                        onTap: () => _goToPage(idx),
+                                        behavior: HitTestBehavior.opaque,
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 4,
+                                            vertical: 6,
                                           ),
-                                          width: active ? 26 : 8,
-                                          height: 8,
-                                          decoration: BoxDecoration(
-                                            color: active
-                                                ? colors.primary
-                                                : colors.borderSoft,
-                                            borderRadius: BorderRadius.circular(
-                                              999,
+                                          child: AnimatedContainer(
+                                            duration: const Duration(
+                                              milliseconds: 200,
+                                            ),
+                                            width: active ? 26 : 8,
+                                            height: 8,
+                                            decoration: BoxDecoration(
+                                              color: active
+                                                  ? colors.primary
+                                                  : colors.borderSoft,
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    );
-                                  }),
-                                ),
-                                const SizedBox(height: 10),
+                                      );
+                                    }),
+                                  ),
+                                  const SizedBox(height: 10),
+                                ],
                                 SizedBox(
                                   width: double.infinity,
                                   child: FilledButton(
