@@ -169,6 +169,23 @@ class _ControllableMushafAudioProvider extends MushafAudioProvider {
   }
 
   @override
+  Future<void> playVerse({
+    required int mushafId,
+    required int pageNumber,
+    required String verseKey,
+    required List<MushafVerse> pageVerses,
+    bool continuous = true,
+  }) async {
+    final idx = pageVerses.indexWhere((v) => v.verseKey == verseKey);
+    await playPage(
+      mushafId: mushafId,
+      pageNumber: pageNumber,
+      verses: pageVerses,
+      startVerseIndex: idx >= 0 ? idx : 0,
+    );
+  }
+
+  @override
   Future<void> playSingleIndependentVerse(String verseKey) async {
     singleVerseCalls.add(verseKey);
     _fakeContinuous = false;

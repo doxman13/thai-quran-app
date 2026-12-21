@@ -341,6 +341,15 @@ class MushafAudioProvider extends ChangeNotifier {
     ));
   }
 
+  Future<void> _persistPlaybackMode(PlaybackMode mode) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_playbackModeKey, mode.name);
+    } catch (e) {
+      debugPrint('Error saving playback mode: $e');
+    }
+  }
+
   Future<void> setPlaybackMode(PlaybackMode mode, {bool deferNotify = false}) async {
     if (_playbackMode == mode) return;
     _playbackMode = mode;
@@ -351,12 +360,7 @@ class MushafAudioProvider extends ChangeNotifier {
     } else {
       notifyListeners();
     }
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_playbackModeKey, mode.name);
-    } catch (e) {
-      debugPrint('Error saving playback mode: $e');
-    }
+    await _persistPlaybackMode(mode);
     _restartActivePlayback();
   }
 
@@ -550,6 +554,18 @@ class MushafAudioProvider extends ChangeNotifier {
     );
   }
 
+  /// Returns whether [verseKey] (`"surah:ayah"`) falls inside [range].
+  static bool isVerseKeyInRange(String verseKey, PlaybackRange range) {
+    final parts = verseKey.split(':');
+    if (parts.length != 2) return false;
+    final surah = int.tryParse(parts[0]);
+    final verse = int.tryParse(parts[1]);
+    if (surah == null || verse == null) return false;
+    return surah == range.surahId &&
+        verse >= range.startVerse &&
+        verse <= range.endVerse;
+  }
+
   Future<void> playVerse({
     required int mushafId,
     required int pageNumber,
@@ -557,6 +573,19 @@ class MushafAudioProvider extends ChangeNotifier {
     required List<MushafVerse> pageVerses,
     bool continuous = true,
   }) async {
+    if (pageVerses.isEmpty) return;
+    // Rule 1.2: Explicitly playing a verse outside the active repeat range
+    // cancels range loop and switches back to continuous playback from that
+    // verse. Playing a verse inside the range keeps repeatRange active and
+    // starts from that verse within the loop.
+    if (continuous &&
+        _playbackMode == PlaybackMode.repeatRange &&
+        _playbackRange != null &&
+        !isVerseKeyInRange(verseKey, _playbackRange!)) {
+      _playbackMode = PlaybackMode.continuous;
+      if (!_disposed) notifyListeners();
+      await _persistPlaybackMode(PlaybackMode.continuous);
+    }
     final index = pageVerses.indexWhere((v) => v.verseKey == verseKey);
     await _startShapedPlayback(
       baseVerses: pageVerses,
@@ -716,6 +745,11 @@ class MushafAudioProvider extends ChangeNotifier {
       case PlaybackMode.repeatRange:
         final range = _playbackRange;
         if (range == null) return (_repeatVerseList([startVerse]), 0);
+        final startOffset = isVerseKeyInRange(startVerse.verseKey, range)
+            ? ((int.tryParse(startVerse.verseId) ?? range.startVerse) -
+                    range.startVerse)
+                .clamp(0, (range.endVerse - range.startVerse).clamp(0, 999999))
+            : 0;
         // "Chain" loops the range block N times, then the next contiguous block
         // of the same length N times, through the end of the surah.
         if (_autoAdvanceLoop && _repeatCount > 0) {
@@ -726,14 +760,14 @@ class MushafAudioProvider extends ChangeNotifier {
               range.endVerse,
               _repeatCount,
             ),
-            0,
+            startOffset,
           );
         }
         return (
           _repeatVerseList(
             _buildVerseList(range.surahId, range.startVerse, range.endVerse),
           ),
-          0,
+          startOffset,
         );
       case PlaybackMode.continuous:
       case PlaybackMode.continuousNextSurah:

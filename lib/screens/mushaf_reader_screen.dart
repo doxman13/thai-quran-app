@@ -439,20 +439,24 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
         isDark: Theme.of(context).brightness == Brightness.dark,
       );
       if (pageData.verses.isNotEmpty) {
-        final selectedIdx = selectedVerseKey == null
-            ? 0
-            : pageData.verses.indexWhere(
-                (v) => v.verseKey == selectedVerseKey,
-              );
         if (mounted && _highlightedVerseKey != null) {
           setState(() => _highlightedVerseKey = null);
         }
-        await audioProvider.playPage(
-          mushafId: activeMushafId,
-          pageNumber: _pageNumber,
-          verses: pageData.verses,
-          startVerseIndex: selectedIdx >= 0 ? selectedIdx : 0,
-        );
+        if (selectedVerseKey != null) {
+          await audioProvider.playVerse(
+            mushafId: activeMushafId,
+            pageNumber: _pageNumber,
+            verseKey: selectedVerseKey,
+            pageVerses: pageData.verses,
+          );
+        } else {
+          await audioProvider.playPage(
+            mushafId: activeMushafId,
+            pageNumber: _pageNumber,
+            verses: pageData.verses,
+            startVerseIndex: 0,
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
