@@ -37,7 +37,7 @@ void main() {
       // Slide 1: Tafsir Ibn Kathir
       expect(find.text('มีอะไรใหม่บ้าง'), findsOneWidget);
       expect(find.text('อิบนุกะษีร'), findsOneWidget);
-      expect(find.text('ตัฟซีรอิบนุกะษีร ฉบับเต็ม 114 ซูเราะฮฺ'), findsOneWidget);
+      expect(find.text('ตัฟซีรอิบนุกะษีร ครบ 114 ซูเราะฮฺ'), findsOneWidget);
       expect(find.text('ถัดไป'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('whats_new_next_button')));
@@ -88,7 +88,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Full Tafsir Ibn Kathir (114 Surahs)'), findsOneWidget);
+      expect(find.text('Tafsir Ibn Kathir · 114 Surahs'), findsOneWidget);
       expect(find.text('Book Mode · 114 Surahs'), findsOneWidget);
       expect(find.text('Skip'), findsOneWidget);
 

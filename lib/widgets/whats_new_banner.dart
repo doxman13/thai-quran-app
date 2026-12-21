@@ -847,11 +847,11 @@ class _WhatsNewBannerState extends State<WhatsNewBanner> {
                                     isThai,
                                   ),
                                   title: isThai
-                                      ? 'ตัฟซีรอิบนุกะษีร ฉบับเต็ม 114 ซูเราะฮฺ'
-                                      : 'Full Tafsir Ibn Kathir (114 Surahs)',
+                                      ? 'ตัฟซีรอิบนุกะษีร ครบ 114 ซูเราะฮฺ'
+                                      : 'Tafsir Ibn Kathir · 114 Surahs',
                                   highlightLine: isThai
-                                      ? 'อ่านเชิงลึกโหมดหนังสือ รองรับไทยและอังกฤษ พร้อมเก็บไว้อ่านออฟไลน์'
-                                      : 'Book-mode reader in Thai & English, cached for offline reading',
+                                      ? 'ฉบับย่อ (Abridged) อ่านโหมดหนังสือ รองรับไทยและอังกฤษ พร้อมเก็บไว้อ่านออฟไลน์'
+                                      : 'Abridged edition in Book Mode (Thai & English), cached for offline reading',
                                 ),
                                 _buildSlide(
                                   colors: colors,
