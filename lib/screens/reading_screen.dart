@@ -20,6 +20,7 @@ import '../widgets/verse_card.dart';
 import '../data/quran_repository.dart';
 import '../data/quran_foundation_repository.dart';
 import '../data/offline_surah_names.dart';
+import '../services/offline_quran_database_service.dart';
 import '../services/remote_content_service.dart';
 import '../services/tajweed_service.dart';
 import '../theme/app_theme.dart';
@@ -27,6 +28,7 @@ import '../shared/shared.dart';
 import '../widgets/reciter_picker_sheet.dart';
 import '../widgets/audio_playback_settings_sheet.dart';
 import '../widgets/translation_download_dialog.dart';
+import '../widgets/transliteration_guide_sheet.dart';
 
 /// Returns `-1` to jump to the previous Surah or `1` to advance to the next
 /// Surah only when a horizontal overscroll at the root `PageView` crosses
@@ -469,6 +471,13 @@ class _ReadingScreenState extends State<ReadingScreen> {
     });
 
     provider.setCurrentSurah(surahId);
+
+    final settings = Provider.of<SettingsProvider>(context, listen: false);
+    final surahNum = int.tryParse(surahId);
+    if (surahNum != null &&
+        (settings.showWordByWord || settings.showTransliteration)) {
+      unawaited(OfflineQuranDatabaseService.getSurahWords(surahNum));
+    }
 
     final allSurahVerses = widget.repository.getSurahVerses(surahId);
     final progressProfile = _progressProfile(localReading);
@@ -1305,7 +1314,77 @@ class _ReadingScreenState extends State<ReadingScreen> {
                                 trailing: Switch.adaptive(
                                   value: settings.showWordByWord,
                                   activeThumbColor: colors.primary,
-                                  onChanged: (val) => settings.toggleShowWordByWord(val),
+                                  onChanged: (val) {
+                                    settings.toggleShowWordByWord(val);
+                                    if (val) {
+                                      final sNum = int.tryParse(_currentSurah);
+                                      if (sNum != null) {
+                                        unawaited(
+                                          OfflineQuranDatabaseService
+                                              .getSurahWords(sNum),
+                                        );
+                                      }
+                                    }
+                                  },
+                                ),
+                              ),
+                              Divider(height: 1, thickness: 1, color: colors.borderSoft, indent: 56),
+                              _buildQuickSettingTile(
+                                icon: Icons.record_voice_over_rounded,
+                                iconBg: colors.primaryLight,
+                                iconColor: colors.primary,
+                                title: isThai
+                                    ? 'คำอ่าน (อักษรอังกฤษ)'
+                                    : 'Transliteration',
+                                colors: colors,
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    TextButton(
+                                      onPressed: () {
+                                        Navigator.pop(context);
+                                        TransliterationGuideSheet.show(
+                                          this.context,
+                                          colors: colors,
+                                        );
+                                      },
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: colors.primary,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: Text(
+                                        isThai ? 'คู่มืออ่าน' : 'Guide',
+                                        style: GoogleFonts.notoSansThai(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Switch.adaptive(
+                                      value: settings.showTransliteration,
+                                      activeThumbColor: colors.primary,
+                                      onChanged: (val) {
+                                        settings.setShowTransliteration(val);
+                                        if (val) {
+                                          final sNum =
+                                              int.tryParse(_currentSurah);
+                                          if (sNum != null) {
+                                            unawaited(
+                                              OfflineQuranDatabaseService
+                                                  .getSurahWords(sNum),
+                                            );
+                                          }
+                                        }
+                                      },
+                                    ),
+                                  ],
                                 ),
                               ),
                               Divider(height: 1, thickness: 1, color: colors.borderSoft, indent: 56),
@@ -2581,6 +2660,80 @@ class _ReadingScreenState extends State<ReadingScreen> {
                                       );
                                     },
                                   ),
+                                  if (settings.showTransliteration &&
+                                      !_isOnIntroPage)
+                                    Padding(
+                                      padding: EdgeInsets.fromLTRB(
+                                        isLandscape ? 16 : 20,
+                                        isLandscape ? 2 : 4,
+                                        isLandscape ? 16 : 20,
+                                        2,
+                                      ),
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Material(
+                                          color: colors.primaryLight,
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          child: InkWell(
+                                            borderRadius:
+                                                BorderRadius.circular(999),
+                                            onTap: () =>
+                                                TransliterationGuideSheet.show(
+                                              context,
+                                              colors: colors,
+                                            ),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 11,
+                                                vertical: 5,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                borderRadius:
+                                                    BorderRadius.circular(999),
+                                                border: Border.all(
+                                                  color:
+                                                      colors.primaryLightBorder,
+                                                ),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons
+                                                        .record_voice_over_rounded,
+                                                    size: 13.5,
+                                                    color: colors.primary,
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Text(
+                                                    settings.languageCode ==
+                                                            'th'
+                                                        ? 'คู่มือคำอ่าน (อักษรอังกฤษ)'
+                                                        : 'Transliteration Guide',
+                                                    style: GoogleFonts
+                                                        .notoSansThai(
+                                                      fontSize: 11.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: colors.primary,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 3),
+                                                  Icon(
+                                                    Icons
+                                                        .chevron_right_rounded,
+                                                    size: 15,
+                                                    color: colors.primary,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   Expanded(
                                     child: NotificationListener<ScrollNotification>(
                                       onNotification: (notification) =>

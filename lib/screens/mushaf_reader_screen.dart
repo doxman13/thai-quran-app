@@ -5914,6 +5914,14 @@ class _TranslationVerseRowState extends State<_TranslationVerseRow> {
                   );
                 },
               ),
+              if (settings.showTransliteration) ...[
+                const SizedBox(height: 10),
+                VerseTransliterationLine(
+                  verseKey: widget.verseKey,
+                  fontSize: (widget.settings.translationFontSize - 0.5)
+                      .clamp(13.0, 18.0),
+                ),
+              ],
               if (settings.showWordByWord) ...[
                 const SizedBox(height: 12),
                 WordByWordView(
@@ -6306,25 +6314,46 @@ class _MushafVerseDetailSheetState extends State<_MushafVerseDetailSheet> {
                           borderRadius: BorderRadius.circular(AppTheme.radius),
                           border: Border.all(color: colors.borderSoft),
                         ),
-                        child: Directionality(
-                          textDirection: TextDirection.rtl,
-                          child: Text(
-                            formatArabicAyahText(
-                              _arabicText,
-                              verseNumber: widget.verseId,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Directionality(
+                              textDirection: TextDirection.rtl,
+                              child: Text(
+                                formatArabicAyahText(
+                                  _arabicText,
+                                  verseNumber: widget.verseId,
+                                ),
+                                textAlign: TextAlign.right,
+                                locale: const Locale('ar'),
+                                style: TextStyle(
+                                  fontFamily: 'UthmanicHafs',
+                                  fontWeight: FontWeight.w400,
+                                  fontSize: 24,
+                                  height: 2.0,
+                                  color: colors.textStrong,
+                                ),
+                              ),
                             ),
-                            textAlign: TextAlign.right,
-                            locale: const Locale('ar'),
-                            style: TextStyle(
-                              fontFamily: 'UthmanicHafs',
-                              fontWeight: FontWeight.w400,
-                              fontSize: 24,
-                              height: 2.0,
-                              color: colors.textStrong,
-                            ),
-                          ),
+                            if (settings.showTransliteration) ...[
+                              const SizedBox(height: 10),
+                              VerseTransliterationLine(
+                                verseKey: widget.verseKey,
+                                fontSize: (settings.translationFontSize - 0.5)
+                                    .clamp(13.0, 18.0),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
+                    if (_arabicText.isEmpty && settings.showTransliteration) ...[
+                      const SizedBox(height: 8),
+                      VerseTransliterationLine(
+                        verseKey: widget.verseKey,
+                        fontSize: (settings.translationFontSize - 0.5)
+                            .clamp(13.0, 18.0),
+                      ),
+                    ],
                     if (_showWbw) ...[
                       const SizedBox(height: 12),
                       Container(

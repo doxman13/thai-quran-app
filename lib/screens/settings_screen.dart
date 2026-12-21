@@ -20,6 +20,7 @@ import '../shared/shared.dart';
 import '../theme/app_theme.dart';
 import '../widgets/support_dialog.dart';
 import '../widgets/tajweed_color_guide_sheet.dart';
+import '../widgets/transliteration_guide_sheet.dart';
 import '../widgets/offline_mushaf_sheet.dart';
 import '../widgets/translation_download_dialog.dart';
 import '../widgets/auth_bottom_sheet.dart';
@@ -869,6 +870,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       value: settings.showWordByWord,
                       activeThumbColor: colors.primary,
                       onChanged: (val) => settings.toggleShowWordByWord(val),
+                    ),
+                  ),
+                  _RevealListTile(
+                    icon: Icons.record_voice_over_rounded,
+                    iconBg: colors.primaryLight,
+                    iconColor: colors.primary,
+                    title: isThai
+                        ? 'คำอ่าน (อักษรอังกฤษ)'
+                        : 'Transliteration',
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          onPressed: () => TransliterationGuideSheet.show(
+                            context,
+                            colors: colors,
+                          ),
+                          style: TextButton.styleFrom(
+                            foregroundColor: colors.primary,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(
+                            isThai ? 'คู่มืออ่าน' : 'Guide',
+                            style: GoogleFonts.notoSansThai(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Switch.adaptive(
+                          value: settings.showTransliteration,
+                          activeThumbColor: colors.primary,
+                          onChanged: (val) =>
+                              settings.setShowTransliteration(val),
+                        ),
+                      ],
+                    ),
+                    onTap: () => settings.setShowTransliteration(
+                      !settings.showTransliteration,
                     ),
                   ),
                   _RevealListTile(

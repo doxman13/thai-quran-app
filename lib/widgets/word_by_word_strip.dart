@@ -973,3 +973,106 @@ class _WordByWordSheetState extends State<WordByWordSheet> {
     );
   }
 }
+
+/// Joins word-by-word transliteration tokens into a clean single-line reading aid,
+/// skipping ayah-end markers (`char_type == 'end'`) and empty entries.
+String joinWbwTransliteration(Iterable<Map<String, dynamic>> words) {
+  final parts = <String>[];
+  for (final w in words) {
+    if (w['char_type']?.toString() == 'end') continue;
+    final token = (w['transliteration']?.toString() ?? '').trim();
+    if (token.isNotEmpty) {
+      parts.add(token);
+    }
+  }
+  return parts.join(' ');
+}
+
+/// Renders a clean italicized LTR transliteration line for a single ayah
+/// directly from the offline WBW database (`words` table).
+class VerseTransliterationLine extends StatefulWidget {
+  final String verseKey;
+  final double fontSize;
+  final Color? color;
+  final TextAlign textAlign;
+
+  const VerseTransliterationLine({
+    super.key,
+    required this.verseKey,
+    this.fontSize = 14.5,
+    this.color,
+    this.textAlign = TextAlign.left,
+  });
+
+  @override
+  State<VerseTransliterationLine> createState() =>
+      _VerseTransliterationLineState();
+}
+
+class _VerseTransliterationLineState extends State<VerseTransliterationLine> {
+  String? _line;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncOrLoad();
+  }
+
+  @override
+  void didUpdateWidget(covariant VerseTransliterationLine oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.verseKey != widget.verseKey) {
+      _syncOrLoad();
+    }
+  }
+
+  void _syncOrLoad() {
+    final cached = OfflineQuranDatabaseService.getCachedVerseWords(
+      widget.verseKey,
+    );
+    if (cached != null) {
+      _line = joinWbwTransliteration(cached);
+      return;
+    }
+    _line = null;
+    _loadAsync();
+  }
+
+  Future<void> _loadAsync() async {
+    try {
+      final words = await OfflineQuranDatabaseService.getVerseWords(
+        widget.verseKey,
+      );
+      if (!mounted) return;
+      final joined = joinWbwTransliteration(words);
+      setState(() => _line = joined);
+    } catch (e) {
+      debugPrint(
+        'Error loading transliteration for ${widget.verseKey}: $e',
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = _line;
+    if (text == null || text.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final colors = context.appColors;
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Text(
+        text,
+        textAlign: widget.textAlign,
+        style: GoogleFonts.notoSans(
+          fontSize: widget.fontSize,
+          height: 1.55,
+          fontStyle: FontStyle.italic,
+          fontWeight: FontWeight.w400,
+          color: widget.color ?? colors.textMuted,
+        ),
+      ),
+    );
+  }
+}

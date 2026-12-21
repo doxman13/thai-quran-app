@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
+import '../data/offline_surah_names.dart';
 import '../providers/thai_text_protection_provider.dart';
 import '../services/ibn_kathir_tafsir_service.dart';
 import '../services/tazkirul_tafsir_service.dart';
@@ -116,6 +117,7 @@ class IbnKathirReaderScreen extends StatefulWidget {
   final String? initialVerseId;
   final SurahIbnKathirData? preloadedData;
   final bool isThai;
+  final String? tafsirLang;
 
   const IbnKathirReaderScreen({
     super.key,
@@ -124,6 +126,7 @@ class IbnKathirReaderScreen extends StatefulWidget {
     this.initialVerseId,
     this.preloadedData,
     required this.isThai,
+    this.tafsirLang,
   });
 
   @override
@@ -153,11 +156,48 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
   List<_TocEntry> _tocEntries = const <_TocEntry>[];
   String? _activeHeadingTitle;
 
+  String get _tafsirLang =>
+      (widget.tafsirLang ?? (widget.isThai ? 'th' : 'en')) == 'en'
+          ? 'en'
+          : 'th';
+
+  bool get _isContentThai => _tafsirLang == 'th';
+
   double get _thaiFontSize => switch (_fontScale) {
         'sm' => 15.5,
         'lg' => 19.0,
         _ => 17.0,
       };
+
+  double get _enFontSize => switch (_fontScale) {
+        'sm' => 15.0,
+        'lg' => 18.0,
+        _ => 16.5,
+      };
+
+  double get _bodyFontSize => _isContentThai ? _thaiFontSize : _enFontSize;
+
+  TextStyle _readingStyle({
+    required double fontSize,
+    double? height,
+    FontWeight fontWeight = FontWeight.w400,
+    Color? color,
+  }) {
+    if (_isContentThai) {
+      return GoogleFonts.sarabun(
+        fontSize: fontSize,
+        height: height,
+        fontWeight: fontWeight,
+        color: color,
+      );
+    }
+    return GoogleFonts.notoSans(
+      fontSize: fontSize,
+      height: height,
+      fontWeight: fontWeight,
+      color: color,
+    );
+  }
 
   double get _arabicFontSize => switch (_fontScale) {
         'sm' => 21.0,
@@ -181,6 +221,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
           widget.surahId,
           _currentPassage!.id,
           _scrollProgress,
+          lang: _tafsirLang,
         ),
       );
     }
@@ -193,8 +234,8 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     final scaleFuture = _service.getFontScale();
     final toneFuture = _service.getPaperTone();
 
-    final preloaded =
-        widget.preloadedData ?? _service.getCachedSurah(widget.surahId);
+    final preloaded = widget.preloadedData ??
+        _service.getCachedSurah(widget.surahId, lang: _tafsirLang);
     if (preloaded != null) {
       _data = preloaded;
       _selectInitialPassage(preloaded);
@@ -232,7 +273,13 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     for (var i = 0; i < passage.blocks.length; i++) {
       final b = passage.blocks[i];
       if (b.type == 'h2' && b.text.trim().isNotEmpty) {
-        entries.add(_TocEntry(blockIndex: i, title: b.text.trim()));
+        final formatted = formatIbnKathirHeading(
+          b.text,
+          surahId: widget.surahId,
+          lang: _tafsirLang,
+          blockIdx: i,
+        );
+        entries.add(_TocEntry(blockIndex: i, title: formatted));
       }
     }
     _tocEntries = entries;
@@ -248,6 +295,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     try {
       final loaded = await _service.loadSurah(
         widget.surahId,
+        lang: _tafsirLang,
         forceRefresh: forceRefresh,
       );
       if (!mounted) return;
@@ -280,7 +328,11 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
   }
 
   Future<void> _loadProgressForPassage(IbnKathirPassage passage) async {
-    final saved = await _service.getProgress(widget.surahId, passage.id);
+    final saved = await _service.getProgress(
+      widget.surahId,
+      passage.id,
+      lang: _tafsirLang,
+    );
     if (!mounted || _currentPassage?.id != passage.id) return;
     setState(() {
       if (saved >= 0.05 && saved <= 0.95) {
@@ -333,7 +385,14 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
       final pid = _currentPassage!.id;
       _saveProgressDebounce?.cancel();
       _saveProgressDebounce = Timer(const Duration(milliseconds: 600), () {
-        unawaited(_service.saveProgress(widget.surahId, pid, ratio));
+        unawaited(
+          _service.saveProgress(
+            widget.surahId,
+            pid,
+            ratio,
+            lang: _tafsirLang,
+          ),
+        );
       });
     }
   }
@@ -397,7 +456,12 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     if (prev != null) {
       _saveProgressDebounce?.cancel();
       unawaited(
-        _service.saveProgress(widget.surahId, prev.id, _scrollProgress),
+        _service.saveProgress(
+          widget.surahId,
+          prev.id,
+          _scrollProgress,
+          lang: _tafsirLang,
+        ),
       );
     }
 
@@ -510,9 +574,9 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                         ),
                         title: Text(
                           entry.title,
-                          style: GoogleFonts.sarabun(
-                            fontSize: 15.5,
-                            height: 1.5,
+                          style: _readingStyle(
+                            fontSize: _isContentThai ? 15.5 : 14.5,
+                            height: _isContentThai ? 1.5 : 1.4,
                             fontWeight:
                                 isActive ? FontWeight.w700 : FontWeight.w500,
                             color:
@@ -576,6 +640,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     final isList = _listLinePrefixRe.hasMatch(trimmed);
     final segments = splitEditorialNoteSegments(trimmed);
     final hasEditorial = segments.any((s) => s.isEditorialNote);
+    final bodyHeight = _isContentThai ? 1.9 : 1.65;
 
     if (hasEditorial) {
       return Padding(
@@ -584,12 +649,13 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: segments.map((seg) {
             if (!seg.isEditorialNote) {
-              final protectedText = thaiProtection.protect(seg.text);
+              final protectedText =
+                  _isContentThai ? thaiProtection.protect(seg.text) : seg.text;
               return SelectableText(
                 protectedText,
-                style: GoogleFonts.sarabun(
-                  fontSize: _thaiFontSize,
-                  height: 1.9,
+                style: _readingStyle(
+                  fontSize: _bodyFontSize,
+                  height: bodyHeight,
                   color: palette.ink,
                 ),
               );
@@ -611,18 +677,20 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                 TextSpan(
                   children: [
                     TextSpan(
-                      text: widget.isThai ? 'หมายเหตุประกอบ: ' : 'Note: ',
-                      style: GoogleFonts.sarabun(
-                        fontSize: _thaiFontSize - 1.5,
+                      text: _isContentThai ? 'หมายเหตุประกอบ: ' : 'Note: ',
+                      style: _readingStyle(
+                        fontSize: _bodyFontSize - 1.5,
                         fontWeight: FontWeight.w700,
                         color: palette.gold,
                       ),
                     ),
                     TextSpan(
-                      text: thaiProtection.protect(seg.text),
-                      style: GoogleFonts.sarabun(
-                        fontSize: _thaiFontSize - 1.5,
-                        height: 1.75,
+                      text: _isContentThai
+                          ? thaiProtection.protect(seg.text)
+                          : seg.text,
+                      style: _readingStyle(
+                        fontSize: _bodyFontSize - 1.5,
+                        height: _isContentThai ? 1.75 : 1.55,
                         color: palette.ink,
                       ),
                     ),
@@ -643,10 +711,10 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
         bottom: isList ? 10 : 14,
       ),
       child: SelectableText(
-        thaiProtection.protect(displayText),
-        style: GoogleFonts.sarabun(
-          fontSize: _thaiFontSize,
-          height: 1.9,
+        _isContentThai ? thaiProtection.protect(displayText) : displayText,
+        style: _readingStyle(
+          fontSize: _bodyFontSize,
+          height: bodyHeight,
           fontWeight: FontWeight.w400,
           color: palette.ink,
         ),
@@ -669,11 +737,10 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 16),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
       decoration: BoxDecoration(
         color: palette.quoteCard,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: palette.goldBorder.withValues(alpha: 0.65)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -686,20 +753,25 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
             ),
           ),
           if (paired != null) ...[
-            const SizedBox(height: 12),
-            Divider(
-              height: 1,
-              color: palette.goldBorder.withValues(alpha: 0.55),
+            const SizedBox(height: 14),
+            Center(
+              child: Container(
+                width: 40,
+                height: 1,
+                color: palette.border.withValues(alpha: 0.75),
+              ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             SelectableText.rich(
               TextSpan(
                 children: [
                   TextSpan(
-                    text: thaiProtection.protect(paired.transText),
-                    style: GoogleFonts.sarabun(
-                      fontSize: _thaiFontSize - 1.0,
-                      height: 1.8,
+                    text: _isContentThai
+                        ? thaiProtection.protect(paired.transText)
+                        : paired.transText,
+                    style: _readingStyle(
+                      fontSize: _bodyFontSize - 1.0,
+                      height: _isContentThai ? 1.8 : 1.55,
                       fontWeight: FontWeight.w500,
                       color: palette.primary,
                     ),
@@ -719,7 +791,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                         ),
                         child: Text(
                           paired.ayahRef!,
-                          style: GoogleFonts.sarabun(
+                          style: _readingStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                             color: palette.primary,
@@ -753,6 +825,12 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
       final b = blocks[i];
 
       if (b.type == 'h1') {
+        final formatted = formatIbnKathirHeading(
+          b.text,
+          surahId: widget.surahId,
+          lang: _tafsirLang,
+          blockIdx: i,
+        );
         widgets.add(
           Container(
             margin: const EdgeInsets.only(top: 6, bottom: 18),
@@ -765,11 +843,11 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
               ),
             ),
             child: SelectableText(
-              thaiProtection.protect(b.text.trim()),
+              _isContentThai ? thaiProtection.protect(formatted) : formatted,
               textAlign: TextAlign.center,
-              style: GoogleFonts.sarabun(
-                fontSize: _thaiFontSize + 5.0,
-                height: 1.45,
+              style: _readingStyle(
+                fontSize: _bodyFontSize + 5.0,
+                height: _isContentThai ? 1.45 : 1.35,
                 fontWeight: FontWeight.w700,
                 color: palette.primary,
               ),
@@ -781,6 +859,12 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
       }
 
       if (b.type == 'h2') {
+        final formatted = formatIbnKathirHeading(
+          b.text,
+          surahId: widget.surahId,
+          lang: _tafsirLang,
+          blockIdx: i,
+        );
         widgets.add(
           Container(
             key: h2KeyByIndex[i],
@@ -792,10 +876,10 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
               ),
             ),
             child: SelectableText(
-              thaiProtection.protect(b.text.trim()),
-              style: GoogleFonts.sarabun(
-                fontSize: _thaiFontSize + 1.5,
-                height: 1.5,
+              _isContentThai ? thaiProtection.protect(formatted) : formatted,
+              style: _readingStyle(
+                fontSize: _bodyFontSize + 1.5,
+                height: _isContentThai ? 1.5 : 1.35,
                 fontWeight: FontWeight.w700,
                 color: palette.primary,
               ),
@@ -976,9 +1060,11 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
   Widget _buildTopChrome(_ReaderPalette palette) {
     final surahLabel = (widget.surahName?.trim().isNotEmpty == true)
         ? widget.surahName!.trim()
-        : (widget.isThai
-            ? 'ซูเราะฮฺ ${widget.surahId}'
-            : 'Surah ${widget.surahId}');
+        : (_isContentThai
+            ? (offlineSurahNamesTh[widget.surahId.toString()] ??
+                'ซูเราะฮฺ ${widget.surahId}')
+            : (offlineSurahNamesEn[widget.surahId.toString()] ??
+                'Surah ${widget.surahId}'));
     final verseLabel = _currentPassage?.verseRange ??
         (widget.initialVerseId != null
             ? '${widget.surahId}:${widget.initialVerseId}'
@@ -1426,11 +1512,11 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
-                    widget.isThai
+                    _isContentThai
                         ? 'ตัฟซีรอัลกุรอานิลอะซีม · อิมามอิบนุกะษีร (เราะฮิมะฮุลลอฮฺ)'
                         : 'Tafsir al-Quran al-Azim · Imam Ibn Kathir',
                     textAlign: TextAlign.center,
-                    style: GoogleFonts.sarabun(
+                    style: _readingStyle(
                       fontSize: 12,
                       color: palette.muted,
                     ),

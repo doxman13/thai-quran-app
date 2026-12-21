@@ -110,6 +110,16 @@ void main() {
       expect(result.rest, isEmpty);
     });
 
+    test('matches English Basmalah prefix case-insensitively', () {
+      const input = 'In the name of Allah, the Most Gracious, the Most Merciful.';
+      final result = splitIbnKathirLeadingTranslation(input);
+
+      expect(result, isNotNull);
+      expect(result!.transText, input);
+      expect(result.ayahRef, isNull);
+      expect(result.rest, isEmpty);
+    });
+
     test('treats unclosed opening parenthesis as multi-paragraph quote', () {
       const input = '(และจงรำลึกเมื่อเราได้กล่าวแก่มลาอิกะฮฺว่า จงสุญูดต่ออาดัม';
       final result = splitIbnKathirLeadingTranslation(input);
@@ -324,6 +334,135 @@ void main() {
       expect(
         prefs.getString(TazkirulTafsirService.prefStorageKey),
         'ibn_kathir',
+      );
+    });
+
+    test('routes English vs Thai URLs, memory/disk caches, and progress separately', () async {
+      final requestedUris = <Uri>[];
+      final client = MockClient((request) async {
+        requestedUris.add(request.url);
+        final isEn = request.url.path.contains('/en/');
+        final payload = jsonEncode(<String, dynamic>{
+          'surah_id': 1,
+          'passages': [
+            {
+              'id': isEn ? 2001 : 1001,
+              'verse_range': '1:1',
+              'verses': ['1:1'],
+              'est_minutes': 2,
+              'blocks': [
+                {'type': 'p', 'text': isEn ? 'English commentary' : 'คำอธิบายภาษาไทย'},
+              ],
+            },
+          ],
+          'ayah_to_passage': {'1:1': isEn ? 2001 : 1001},
+        });
+        return http.Response.bytes(
+          utf8.encode(payload),
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+      final service = IbnKathirTafsirService.instance;
+      final thData = await service.loadSurah(1, lang: 'th', httpClient: client);
+      final enData = await service.loadSurah(1, lang: 'en', httpClient: client);
+
+      expect(
+        requestedUris.map((u) => u.toString()).toList(),
+        [
+          'https://cdn.quran-th.com/data/tafsir/ibn_kathir/1.json',
+          'https://cdn.quran-th.com/data/tafsir/ibn_kathir/en/1.json',
+        ],
+      );
+      expect(thData.resolvePassage(1, '1')?.id, 1001);
+      expect(enData.resolvePassage(1, '1')?.id, 2001);
+      expect(service.getCachedSurah(1, lang: 'th')?.resolvePassage(1, '1')?.id, 1001);
+      expect(service.getCachedSurah(1, lang: 'en')?.resolvePassage(1, '1')?.id, 2001);
+
+      expect(
+        await File('${tempSupportDir.path}/tafsir/ibn_kathir/1.json').exists(),
+        isTrue,
+      );
+      expect(
+        await File('${tempSupportDir.path}/tafsir/ibn_kathir/en_1.json').exists(),
+        isTrue,
+      );
+
+      // Verify offline reload from disk preserves separate languages cleanly.
+      service.clearMemoryCache();
+      final offlineClient = MockClient((_) async => http.Response('Offline', 503));
+      final enFromDisk =
+          await service.loadSurah(1, lang: 'en', httpClient: offlineClient);
+      final thFromDisk =
+          await service.loadSurah(1, lang: 'th', httpClient: offlineClient);
+      expect(enFromDisk.resolvePassage(1, '1')?.id, 2001);
+      expect(thFromDisk.resolvePassage(1, '1')?.id, 1001);
+
+      // Progress is scoped separately per language.
+      await service.saveProgress(1, 1, 0.25, lang: 'th');
+      await service.saveProgress(1, 1, 0.80, lang: 'en');
+      expect(await service.getProgress(1, 1, lang: 'th'), closeTo(0.25, 0.001));
+      expect(await service.getProgress(1, 1, lang: 'en'), closeTo(0.80, 0.001));
+    });
+  });
+
+  group('formatIbnKathirHeading', () {
+    test('prepends Surah name on opening Thai and English revelation headings', () {
+      expect(
+        formatIbnKathirHeading(
+          'ประทานลงมา ณ นครมักกะฮฺ',
+          surahId: 1,
+          lang: 'th',
+          blockIdx: 0,
+        ),
+        'ซูเราะฮฺอัลฟาติหะฮฺ ประทานลงมา ณ นครมักกะฮฺ',
+      );
+      expect(
+        formatIbnKathirHeading(
+          'ซึ่งถูกประทานลงมา ณ นครมะดีนะฮฺ',
+          surahId: 2,
+          lang: 'th',
+          blockIdx: 0,
+        ),
+        'ซูเราะฮฺอัลบะเกาะเราะฮฺ ซึ่งถูกประทานลงมา ณ นครมะดีนะฮฺ',
+      );
+      expect(
+        formatIbnKathirHeading(
+          'Revealed in Makkah',
+          surahId: 1,
+          lang: 'en',
+          blockIdx: 0,
+        ),
+        'Surah Al-Fatihah — Revealed in Makkah',
+      );
+      expect(
+        formatIbnKathirHeading(
+          'which was revealed in Al-Madinah',
+          surahId: 2,
+          lang: 'en',
+          blockIdx: 0,
+        ),
+        'Surah Al-Baqarah — which was revealed in Al-Madinah',
+      );
+      // Non-opening block index or already prefixed headings remain unchanged.
+      expect(
+        formatIbnKathirHeading(
+          'Revealed in Makkah',
+          surahId: 1,
+          lang: 'en',
+          blockIdx: 2,
+        ),
+        'Revealed in Makkah',
+      );
+      expect(
+        formatIbnKathirHeading(
+          'ซูเราะฮฺอัลฟาติหะฮฺ ประทานลงมา ณ นครมักกะฮฺ',
+          surahId: 1,
+          lang: 'th',
+          blockIdx: 0,
+        ),
+        'ซูเราะฮฺอัลฟาติหะฮฺ ประทานลงมา ณ นครมักกะฮฺ',
       );
     });
   });

@@ -8,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../data/offline_surah_names.dart';
+
 /// Typed failure thrown when loading Ibn Kathir tafsir from CDN / disk fails.
 class IbnKathirLoadException implements Exception {
   final int surahId;
@@ -192,12 +194,56 @@ final RegExp _ikLeadQuoteParenRe = RegExp('^([“"\'‘]+)\\(');
 final RegExp _ikNextGroupRe = RegExp(r'^\s*(?:[-–—]\s*)?\(');
 final RegExp _ikTrailQuoteRe = RegExp('^\\s*([”"\'’]+)');
 final RegExp _ikArPunctSplitRe = RegExp(r'([،؛؟])');
+final RegExp _ikEnBasmalahRe =
+    RegExp(r'^In the Name of Allah\b', caseSensitive: false);
+final RegExp _ikThOpeningHeadingRe = RegExp(r'^(?:ซึ่ง)?(?:ถูก)?ประทานลงมา');
+final RegExp _ikEnOpeningHeadingRe =
+    RegExp(r'^(?:which\s+was\s+)?revealed\b', caseSensitive: false);
 
-/// Splits a paragraph following an Arabic quote into its leading Thai
+/// Prepends the localized Surah name on opening revelation headings
+/// (`blockIdx == 0`, `h1`/`h2`) when the source heading begins directly with a
+/// revelation clause (`ประทานลงมา...` / `Revealed in...`).
+String formatIbnKathirHeading(
+  String text, {
+  required int surahId,
+  required String lang,
+  int blockIdx = 0,
+}) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty || blockIdx != 0) return trimmed;
+
+  final normalizedLang = lang == 'en' ? 'en' : 'th';
+  final key = surahId.toString();
+
+  if (normalizedLang == 'th') {
+    if (_ikThOpeningHeadingRe.hasMatch(trimmed) &&
+        !trimmed.startsWith('ซูเราะฮฺ')) {
+      final rawName = offlineSurahNamesTh[key]?.trim() ?? '';
+      final shortName = rawName.isEmpty
+          ? ''
+          : rawName.split(RegExp(r'[\s(]+')).first.trim();
+      if (shortName.isNotEmpty) {
+        return 'ซูเราะฮฺ$shortName $trimmed';
+      }
+    }
+    return trimmed;
+  }
+
+  if (_ikEnOpeningHeadingRe.hasMatch(trimmed) &&
+      !trimmed.toLowerCase().startsWith('surah ')) {
+    final enName = offlineSurahNamesEn[key]?.trim() ?? '';
+    if (enName.isNotEmpty) {
+      return 'Surah $enName — $trimmed';
+    }
+  }
+  return trimmed;
+}
+
+/// Splits a paragraph following an Arabic quote into its leading Thai/English
 /// translation (optionally with an ayah reference badge) and trailing prose.
 ///
 /// Exact parity with the web v2 parser:
-/// - Matches `ด้วยพระนามของอัลลอฮฺ...` -> full translation
+/// - Matches `ด้วยพระนามของอัลลอฮฺ...` or `In the Name of Allah...` -> full translation
 /// - Supports optional leading quote `[“"'‘]+` before `(`
 /// - Loops consecutive balanced `(...)` groups separated by optional
 ///   whitespace / `[-–—]`, stopping before an ayah ref
@@ -215,7 +261,8 @@ IbnKathirTranslationSplit? splitIbnKathirLeadingTranslation(String text) {
     final leadQuote = _ikLeadQuoteParenRe.firstMatch(trimmed);
     if (leadQuote != null) {
       scanPos = leadQuote.group(1)!.length;
-    } else if (trimmed.startsWith('ด้วยพระนามของอัลลอฮฺ')) {
+    } else if (trimmed.startsWith('ด้วยพระนามของอัลลอฮฺ') ||
+        _ikEnBasmalahRe.hasMatch(trimmed)) {
       return IbnKathirTranslationSplit(transText: trimmed, rest: '');
     } else {
       return null;
@@ -364,35 +411,58 @@ class IbnKathirTafsirService {
   static const Duration _requestTimeout = Duration(seconds: 15);
   static const Duration _retryBackoff = Duration(milliseconds: 400);
 
-  final Map<int, SurahIbnKathirData> _cache = {};
-  final Map<int, Future<SurahIbnKathirData>> _pending = {};
+  final Map<String, SurahIbnKathirData> _cache = {};
+  final Map<String, Future<SurahIbnKathirData>> _pending = {};
   final Map<String, double> _progressCache = {};
 
-  static String _progressKey(int surahId, int passageId) =>
-      '$_progressPrefPrefix${surahId}_$passageId';
+  static String normalizeLang(String? lang) => lang == 'en' ? 'en' : 'th';
 
-  SurahIbnKathirData? getCachedSurah(int surahId) => _cache[surahId];
+  static String _cacheKey(int surahId, String lang) =>
+      '${normalizeLang(lang)}:$surahId';
 
-  double getCachedProgress(int surahId, int passageId) =>
-      _progressCache[_progressKey(surahId, passageId)] ?? 0.0;
+  static String buildCdnUrl(int surahId, {String lang = 'th'}) {
+    final normalized = normalizeLang(lang);
+    return normalized == 'en'
+        ? '$cdnBaseUrl/en/$surahId.json'
+        : '$cdnBaseUrl/$surahId.json';
+  }
+
+  static String _progressKey(int surahId, int passageId, {String lang = 'th'}) {
+    final normalized = normalizeLang(lang);
+    return normalized == 'en'
+        ? '${_progressPrefPrefix}en_${surahId}_$passageId'
+        : '$_progressPrefPrefix${surahId}_$passageId';
+  }
+
+  SurahIbnKathirData? getCachedSurah(int surahId, {String lang = 'th'}) =>
+      _cache[_cacheKey(surahId, lang)];
+
+  double getCachedProgress(
+    int surahId,
+    int passageId, {
+    String lang = 'th',
+  }) =>
+      _progressCache[_progressKey(surahId, passageId, lang: lang)] ?? 0.0;
 
   void clearMemoryCache() {
     _cache.clear();
     _pending.clear();
   }
 
-  Future<File?> _diskCacheFile(int surahId) async {
+  Future<File?> _diskCacheFile(int surahId, String lang) async {
     if (kIsWeb) return null;
     try {
       final supportDir = await getApplicationSupportDirectory();
-      return File('${supportDir.path}/tafsir/ibn_kathir/$surahId.json');
+      final fileName =
+          normalizeLang(lang) == 'en' ? 'en_$surahId.json' : '$surahId.json';
+      return File('${supportDir.path}/tafsir/ibn_kathir/$fileName');
     } catch (_) {
       return null;
     }
   }
 
-  Future<SurahIbnKathirData?> _readFromDisk(int surahId) async {
-    final file = await _diskCacheFile(surahId);
+  Future<SurahIbnKathirData?> _readFromDisk(int surahId, String lang) async {
+    final file = await _diskCacheFile(surahId, lang);
     if (file == null) return null;
     try {
       if (!await file.exists()) return null;
@@ -403,13 +473,19 @@ class IbnKathirTafsirService {
         return SurahIbnKathirData.fromJson(decoded);
       }
     } catch (e) {
-      debugPrint('IbnKathirTafsirService: corrupt disk cache $surahId: $e');
+      debugPrint(
+        'IbnKathirTafsirService: corrupt disk cache $lang:$surahId: $e',
+      );
     }
     return null;
   }
 
-  Future<void> _writeToDiskAtomic(int surahId, String rawJson) async {
-    final file = await _diskCacheFile(surahId);
+  Future<void> _writeToDiskAtomic(
+    int surahId,
+    String lang,
+    String rawJson,
+  ) async {
+    final file = await _diskCacheFile(surahId, lang);
     if (file == null) return;
     try {
       await file.parent.create(recursive: true);
@@ -417,17 +493,20 @@ class IbnKathirTafsirService {
       await tmp.writeAsString(rawJson, encoding: utf8, flush: true);
       await tmp.rename(file.path);
     } catch (e) {
-      debugPrint('IbnKathirTafsirService: failed disk write $surahId: $e');
+      debugPrint(
+        'IbnKathirTafsirService: failed disk write $lang:$surahId: $e',
+      );
     }
   }
 
   Future<String> _fetchFromCdnWithRetry(
     int surahId, {
+    required String lang,
     http.Client? httpClient,
   }) async {
     final ownsClient = httpClient == null;
     final client = httpClient ?? http.Client();
-    final uri = Uri.parse('$cdnBaseUrl/$surahId.json');
+    final uri = Uri.parse(buildCdnUrl(surahId, lang: lang));
 
     try {
       for (var attempt = 0; attempt < 2; attempt++) {
@@ -499,32 +578,36 @@ class IbnKathirTafsirService {
   /// offline/retry UI. Failed futures are never permanently cached.
   Future<SurahIbnKathirData> loadSurah(
     int surahId, {
+    String lang = 'th',
     http.Client? httpClient,
     bool forceRefresh = false,
   }) {
     if (surahId < 1 || surahId > 114) {
       return Future.value(SurahIbnKathirData.empty(surahId));
     }
+    final normalizedLang = normalizeLang(lang);
+    final key = _cacheKey(surahId, normalizedLang);
 
     if (!forceRefresh) {
-      final cached = _cache[surahId];
+      final cached = _cache[key];
       if (cached != null) return Future.value(cached);
 
-      final existing = _pending[surahId];
+      final existing = _pending[key];
       if (existing != null) return existing;
     }
 
     final future = () async {
       if (!forceRefresh) {
-        final diskData = await _readFromDisk(surahId);
+        final diskData = await _readFromDisk(surahId, normalizedLang);
         if (diskData != null) {
-          _cache[surahId] = diskData;
+          _cache[key] = diskData;
           return diskData;
         }
       }
 
       final rawJson = await _fetchFromCdnWithRetry(
         surahId,
+        lang: normalizedLang,
         httpClient: httpClient,
       );
       final dynamic decoded;
@@ -544,23 +627,28 @@ class IbnKathirTafsirService {
       }
 
       final data = SurahIbnKathirData.fromJson(decoded);
-      _cache[surahId] = data;
-      await _writeToDiskAtomic(surahId, rawJson);
+      _cache[key] = data;
+      await _writeToDiskAtomic(surahId, normalizedLang, rawJson);
       return data;
     }();
 
-    _pending[surahId] = future;
+    _pending[key] = future;
     future.whenComplete(() {
-      if (identical(_pending[surahId], future)) {
-        _pending.remove(surahId);
+      if (identical(_pending[key], future)) {
+        _pending.remove(key);
       }
     }).ignore();
     return future;
   }
 
-  Future<void> saveProgress(int surahId, int passageId, double ratio) async {
+  Future<void> saveProgress(
+    int surahId,
+    int passageId,
+    double ratio, {
+    String lang = 'th',
+  }) async {
     final clamped = ratio.clamp(0.0, 1.0);
-    final key = _progressKey(surahId, passageId);
+    final key = _progressKey(surahId, passageId, lang: lang);
     _progressCache[key] = clamped;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -570,8 +658,12 @@ class IbnKathirTafsirService {
     }
   }
 
-  Future<double> getProgress(int surahId, int passageId) async {
-    final key = _progressKey(surahId, passageId);
+  Future<double> getProgress(
+    int surahId,
+    int passageId, {
+    String lang = 'th',
+  }) async {
+    final key = _progressKey(surahId, passageId, lang: lang);
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getDouble(key);

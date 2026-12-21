@@ -4,11 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
+import '../data/offline_surah_names.dart';
 import '../providers/settings_provider.dart';
 import '../providers/thai_text_protection_provider.dart';
+import '../providers/translation_manager_provider.dart';
 import '../screens/ibn_kathir_reader_screen.dart';
 import '../services/ibn_kathir_tafsir_service.dart';
 import '../services/tazkirul_tafsir_service.dart';
+import '../shared/quran_translation_helper.dart';
 import '../theme/app_theme.dart';
 
 /// Multi-source Tafsir switcher (Al-Mukhtasar, Tazkirul Quran & Ibn Kathir)
@@ -38,6 +41,11 @@ class TafsirViewer extends StatefulWidget {
     this.isModal = false,
   });
 
+  /// Maps an effective primary translation language (`'th'`, `'en'`, `'ms'`, ...)
+  /// to the Tafsir dataset language (`'th'` or `'en'`).
+  static String resolveTafsirLanguage(String effectiveTranslationLang) =>
+      effectiveTranslationLang == 'th' ? 'th' : 'en';
+
   @override
   State<TafsirViewer> createState() => _TafsirViewerState();
 }
@@ -49,24 +57,69 @@ class _TafsirViewerState extends State<TafsirViewer> {
 
   SurahTazkirulData? _tazkirulData;
   bool _tazkirulLoading = false;
+  TazkirulLoadException? _tazkirulError;
 
   SurahIbnKathirData? _ibnKathirData;
   bool _ibnKathirLoading = false;
   IbnKathirLoadException? _ibnKathirError;
   double _ibnKathirProgress = 0.0;
 
+  String _activeTafsirLang = 'th';
+  bool _didInitDeps = false;
+
   int get _surahNum => int.tryParse(widget.surahId) ?? 0;
+
+  String _resolveTafsirLang({bool listen = false}) {
+    try {
+      final settings = Provider.of<SettingsProvider>(context, listen: listen);
+      TranslationManagerProvider? transManager;
+      try {
+        transManager = Provider.of<TranslationManagerProvider>(
+          context,
+          listen: false,
+        );
+      } catch (_) {}
+      final effective = resolveEffectiveTranslationLanguage(
+        context,
+        settings: settings,
+        transManager: transManager,
+      );
+      return TafsirViewer.resolveTafsirLanguage(effective);
+    } catch (_) {
+      return widget.isThai ? 'th' : 'en';
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _activeTafsirLang = widget.isThai ? 'th' : 'en';
     unawaited(_service.ensureSourceLoaded());
     _service.sourceNotifier.addListener(_onSourceChanged);
-    final initialSource = _service.sourceNotifier.value;
-    if (initialSource == TafsirSourceId.tazkirul) {
-      _loadTazkirulIfNeeded();
-    } else if (initialSource == TafsirSourceId.ibnKathir) {
-      _loadIbnKathirIfNeeded();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextLang = _resolveTafsirLang(listen: true);
+    final langChanged = _activeTafsirLang != nextLang;
+    if (!_didInitDeps || langChanged) {
+      _didInitDeps = true;
+      _activeTafsirLang = nextLang;
+      final activeSource = _service.sourceNotifier.value;
+      if (langChanged) {
+        _tazkirulData = _service.getCachedSurah(_surahNum, lang: nextLang);
+        _tazkirulError = null;
+        _ibnKathirData =
+            _ibnKathirService.getCachedSurah(_surahNum, lang: nextLang);
+        _ibnKathirError = null;
+        _ibnKathirProgress = 0.0;
+      }
+      if (activeSource == TafsirSourceId.tazkirul) {
+        _loadTazkirulIfNeeded();
+      } else if (activeSource == TafsirSourceId.ibnKathir) {
+        _loadIbnKathirIfNeeded();
+      }
     }
   }
 
@@ -76,10 +129,13 @@ class _TafsirViewerState extends State<TafsirViewer> {
     final activeSource = _service.sourceNotifier.value;
     if (oldWidget.surahId != widget.surahId) {
       if (activeSource == TafsirSourceId.tazkirul) {
-        _tazkirulData = _service.getCachedSurah(_surahNum);
+        _tazkirulData =
+            _service.getCachedSurah(_surahNum, lang: _activeTafsirLang);
+        _tazkirulError = null;
         _loadTazkirulIfNeeded();
       } else if (activeSource == TafsirSourceId.ibnKathir) {
-        _ibnKathirData = _ibnKathirService.getCachedSurah(_surahNum);
+        _ibnKathirData =
+            _ibnKathirService.getCachedSurah(_surahNum, lang: _activeTafsirLang);
         _ibnKathirError = null;
         _ibnKathirProgress = 0.0;
         _loadIbnKathirIfNeeded();
@@ -107,37 +163,62 @@ class _TafsirViewerState extends State<TafsirViewer> {
     }
   }
 
-  void _loadTazkirulIfNeeded() {
+  void _loadTazkirulIfNeeded({bool forceRefresh = false}) {
     final sNum = _surahNum;
+    final lang = _activeTafsirLang;
     if (sNum < 1 || sNum > 114) return;
-    final cached = _service.getCachedSurah(sNum);
-    if (cached != null) {
-      if (_tazkirulData != cached || _tazkirulLoading) {
-        setState(() {
-          _tazkirulData = cached;
-          _tazkirulLoading = false;
-        });
+    if (!forceRefresh) {
+      final cached = _service.getCachedSurah(sNum, lang: lang);
+      if (cached != null) {
+        if (_tazkirulData != cached ||
+            _tazkirulLoading ||
+            _tazkirulError != null) {
+          setState(() {
+            _tazkirulData = cached;
+            _tazkirulLoading = false;
+            _tazkirulError = null;
+          });
+        }
+        return;
       }
-      return;
     }
 
     setState(() {
       _tazkirulLoading = true;
+      _tazkirulError = null;
     });
-    _service.loadSurah(sNum).then((loaded) {
-      if (!mounted || _surahNum != sNum) return;
-      setState(() {
-        _tazkirulData = loaded;
-        _tazkirulLoading = false;
-      });
-    });
+    _service.loadSurah(sNum, lang: lang, forceRefresh: forceRefresh).then(
+      (loaded) {
+        if (!mounted || _surahNum != sNum || _activeTafsirLang != lang) return;
+        setState(() {
+          _tazkirulData = loaded;
+          _tazkirulLoading = false;
+          _tazkirulError = null;
+        });
+      },
+      onError: (Object err) {
+        if (!mounted || _surahNum != sNum || _activeTafsirLang != lang) return;
+        setState(() {
+          _tazkirulLoading = false;
+          _tazkirulError = err is TazkirulLoadException
+              ? err
+              : TazkirulLoadException(
+                  surahId: sNum,
+                  lang: lang,
+                  isOffline: true,
+                  message: err.toString(),
+                );
+        });
+      },
+    );
   }
 
   void _loadIbnKathirIfNeeded({bool forceRefresh = false}) {
     final sNum = _surahNum;
+    final lang = _activeTafsirLang;
     if (sNum < 1 || sNum > 114) return;
     if (!forceRefresh) {
-      final cached = _ibnKathirService.getCachedSurah(sNum);
+      final cached = _ibnKathirService.getCachedSurah(sNum, lang: lang);
       if (cached != null) {
         if (_ibnKathirData != cached ||
             _ibnKathirLoading ||
@@ -157,9 +238,11 @@ class _TafsirViewerState extends State<TafsirViewer> {
       _ibnKathirLoading = true;
       _ibnKathirError = null;
     });
-    _ibnKathirService.loadSurah(sNum, forceRefresh: forceRefresh).then(
+    _ibnKathirService
+        .loadSurah(sNum, lang: lang, forceRefresh: forceRefresh)
+        .then(
       (loaded) {
-        if (!mounted || _surahNum != sNum) return;
+        if (!mounted || _surahNum != sNum || _activeTafsirLang != lang) return;
         setState(() {
           _ibnKathirData = loaded;
           _ibnKathirLoading = false;
@@ -168,7 +251,7 @@ class _TafsirViewerState extends State<TafsirViewer> {
         unawaited(_refreshIbnKathirProgress());
       },
       onError: (Object err) {
-        if (!mounted || _surahNum != sNum) return;
+        if (!mounted || _surahNum != sNum || _activeTafsirLang != lang) return;
         setState(() {
           _ibnKathirLoading = false;
           _ibnKathirError = err is IbnKathirLoadException
@@ -185,7 +268,9 @@ class _TafsirViewerState extends State<TafsirViewer> {
 
   Future<void> _refreshIbnKathirProgress() async {
     final sNum = _surahNum;
-    final data = _ibnKathirData ?? _ibnKathirService.getCachedSurah(sNum);
+    final lang = _activeTafsirLang;
+    final data = _ibnKathirData ??
+        _ibnKathirService.getCachedSurah(sNum, lang: lang);
     final passage = data?.resolvePassage(sNum, widget.verseId);
     if (passage == null) {
       if (mounted && _ibnKathirProgress != 0.0) {
@@ -193,8 +278,9 @@ class _TafsirViewerState extends State<TafsirViewer> {
       }
       return;
     }
-    final progress = await _ibnKathirService.getProgress(sNum, passage.id);
-    if (!mounted || _surahNum != sNum) return;
+    final progress =
+        await _ibnKathirService.getProgress(sNum, passage.id, lang: lang);
+    if (!mounted || _surahNum != sNum || _activeTafsirLang != lang) return;
     if ((progress - _ibnKathirProgress).abs() >= 0.005) {
       setState(() => _ibnKathirProgress = progress);
     }
@@ -202,15 +288,21 @@ class _TafsirViewerState extends State<TafsirViewer> {
 
   Future<void> _openIbnKathirBookReader() async {
     final sNum = _surahNum;
+    final lang = _activeTafsirLang;
     if (sNum < 1 || sNum > 114) return;
+    final localizedSurahName = lang == 'en'
+        ? (offlineSurahNamesEn[widget.surahId] ?? widget.surahName)
+        : (offlineSurahNamesTh[widget.surahId] ?? widget.surahName);
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => IbnKathirReaderScreen(
           surahId: sNum,
-          surahName: widget.surahName,
+          surahName: localizedSurahName,
           initialVerseId: widget.verseId,
-          preloadedData: _ibnKathirData ?? _ibnKathirService.getCachedSurah(sNum),
+          preloadedData: _ibnKathirData ??
+              _ibnKathirService.getCachedSurah(sNum, lang: lang),
           isThai: widget.isThai,
+          tafsirLang: lang,
         ),
       ),
     );
@@ -390,12 +482,19 @@ class _TafsirViewerState extends State<TafsirViewer> {
     final protectedText = isThaiText ? thaiProtection.protect(text) : text;
     return SelectableText(
       protectedText,
-      style: GoogleFonts.notoSansThai(
-        fontSize: widget.isModal ? 17.0 : 15.0,
-        height: widget.isModal ? 1.85 : 1.75,
-        fontWeight: FontWeight.w400,
-        color: colors.foreground,
-      ),
+      style: isThaiText
+          ? GoogleFonts.notoSansThai(
+              fontSize: widget.isModal ? 17.0 : 15.0,
+              height: widget.isModal ? 1.85 : 1.75,
+              fontWeight: FontWeight.w400,
+              color: colors.foreground,
+            )
+          : GoogleFonts.notoSans(
+              fontSize: widget.isModal ? 16.0 : 14.5,
+              height: widget.isModal ? 1.7 : 1.62,
+              fontWeight: FontWeight.w400,
+              color: colors.foreground,
+            ),
     );
   }
 
@@ -405,6 +504,7 @@ class _TafsirViewerState extends State<TafsirViewer> {
     required ThaiTextProtectionProvider thaiProtection,
   }) {
     final segments = splitEditorialNoteSegments(paragraph);
+    final isContentThai = _activeTafsirLang == 'th';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: segments.map((seg) {
@@ -415,6 +515,9 @@ class _TafsirViewerState extends State<TafsirViewer> {
             thaiProtection: thaiProtection,
           );
         }
+        final noteText = isContentThai
+            ? thaiProtection.protect(seg.text)
+            : seg.text;
         return Container(
           margin: EdgeInsets.symmetric(vertical: widget.isModal ? 10 : 8),
           padding: EdgeInsets.fromLTRB(
@@ -437,20 +540,32 @@ class _TafsirViewerState extends State<TafsirViewer> {
             TextSpan(
               children: [
                 TextSpan(
-                  text: 'หมายเหตุประกอบ: ',
-                  style: GoogleFonts.notoSansThai(
-                    fontSize: widget.isModal ? 14.5 : 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: colors.mushafGold,
-                  ),
+                  text: isContentThai ? 'หมายเหตุประกอบ: ' : 'Note: ',
+                  style: isContentThai
+                      ? GoogleFonts.notoSansThai(
+                          fontSize: widget.isModal ? 14.5 : 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: colors.mushafGold,
+                        )
+                      : GoogleFonts.notoSans(
+                          fontSize: widget.isModal ? 14.0 : 13.0,
+                          fontWeight: FontWeight.w700,
+                          color: colors.mushafGold,
+                        ),
                 ),
                 TextSpan(
-                  text: thaiProtection.protect(seg.text),
-                  style: GoogleFonts.notoSansThai(
-                    fontSize: widget.isModal ? 14.5 : 13.5,
-                    height: 1.7,
-                    color: colors.foreground,
-                  ),
+                  text: noteText,
+                  style: isContentThai
+                      ? GoogleFonts.notoSansThai(
+                          fontSize: widget.isModal ? 14.5 : 13.5,
+                          height: 1.7,
+                          color: colors.foreground,
+                        )
+                      : GoogleFonts.notoSans(
+                          fontSize: widget.isModal ? 14.0 : 13.0,
+                          height: 1.6,
+                          color: colors.foreground,
+                        ),
                 ),
               ],
             ),
@@ -603,9 +718,12 @@ class _TafsirViewerState extends State<TafsirViewer> {
       );
     }
 
-    final passage =
-        (_ibnKathirData ?? _ibnKathirService.getCachedSurah(_surahNum))
-            ?.resolvePassage(_surahNum, widget.verseId);
+    final passage = (_ibnKathirData ??
+            _ibnKathirService.getCachedSurah(
+              _surahNum,
+              lang: _activeTafsirLang,
+            ))
+        ?.resolvePassage(_surahNum, widget.verseId);
 
     if (passage == null) {
       return Column(
@@ -648,6 +766,7 @@ class _TafsirViewerState extends State<TafsirViewer> {
     final progressPct = (_ibnKathirProgress * 100).round();
     final teaser = passage.previewTeaser;
     final sectionCount = passage.sectionCount;
+    final isContentThai = _activeTafsirLang == 'th';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -699,14 +818,20 @@ class _TafsirViewerState extends State<TafsirViewer> {
         if (teaser.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text(
-            thaiProtection.protect(teaser),
+            isContentThai ? thaiProtection.protect(teaser) : teaser,
             maxLines: widget.isModal ? 5 : 3,
             overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.sarabun(
-              fontSize: widget.isModal ? 15.5 : 14.5,
-              height: 1.75,
-              color: colors.foreground,
-            ),
+            style: isContentThai
+                ? GoogleFonts.sarabun(
+                    fontSize: widget.isModal ? 15.5 : 14.5,
+                    height: 1.75,
+                    color: colors.foreground,
+                  )
+                : GoogleFonts.notoSans(
+                    fontSize: widget.isModal ? 15.0 : 14.0,
+                    height: 1.6,
+                    color: colors.foreground,
+                  ),
           ),
         ],
         const SizedBox(height: 14),
@@ -743,9 +868,9 @@ class _TafsirViewerState extends State<TafsirViewer> {
     required AppThemeColors colors,
     required ThaiTextProtectionProvider thaiProtection,
   }) {
-    final tazkirulPassage =
-        (_tazkirulData ?? _service.getCachedSurah(_surahNum))
-            ?.resolvePassage(widget.verseId);
+    final tazkirulPassage = (_tazkirulData ??
+            _service.getCachedSurah(_surahNum, lang: _activeTafsirLang))
+        ?.resolvePassage(widget.verseId);
 
     if (_tazkirulLoading) {
       return Padding(
@@ -764,7 +889,75 @@ class _TafsirViewerState extends State<TafsirViewer> {
       );
     }
 
+    if (_tazkirulError != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.cloud_off_rounded, size: 20, color: colors.textMuted),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    widget.isThai
+                        ? 'ต้องเชื่อมต่ออินเทอร์เน็ตเพื่อดาวน์โหลดตัซกีรุลกุรอานครั้งแรก'
+                        : 'Internet required for first-time download of this surah',
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: colors.textStrong,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              widget.isThai
+                  ? 'เมื่อดาวน์โหลดสำเร็จแล้ว ระบบจะเก็บไว้ในเครื่องให้อ่านออฟไลน์ได้ตลอดไป'
+                  : 'Once downloaded, it is saved locally for offline reading forever.',
+              style: GoogleFonts.notoSansThai(
+                fontSize: 12.5,
+                height: 1.6,
+                color: colors.textMuted,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ElevatedButton.icon(
+                onPressed: () => _loadTazkirulIfNeeded(forceRefresh: true),
+                style: ElevatedButton.styleFrom(
+                  elevation: 0,
+                  backgroundColor: colors.primary,
+                  foregroundColor: colors.textInverse,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 9,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: Text(
+                  widget.isThai ? 'ลองใหม่' : 'Retry',
+                  style: GoogleFonts.notoSansThai(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     if (tazkirulPassage != null) {
+      final isContentThai = _activeTafsirLang == 'th';
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -779,17 +972,23 @@ class _TafsirViewerState extends State<TafsirViewer> {
             ),
             child: Text(
               tazkirulPassage.isMultiVerseRange
-                  ? (widget.isThai
+                  ? (isContentThai
                       ? 'อธิบายรวมช่วงอายะฮฺ ${tazkirulPassage.verseRange}'
                       : 'Combined Commentary: Verses ${tazkirulPassage.verseRange}')
-                  : (widget.isThai
+                  : (isContentThai
                       ? 'คำอธิบายอายะฮฺ ${tazkirulPassage.verseRange}'
                       : 'Commentary on Verse ${tazkirulPassage.verseRange}'),
-              style: GoogleFonts.notoSansThai(
-                fontSize: widget.isModal ? 14.5 : 13.5,
-                fontWeight: FontWeight.w700,
-                color: colors.primary,
-              ),
+              style: isContentThai
+                  ? GoogleFonts.notoSansThai(
+                      fontSize: widget.isModal ? 14.5 : 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: colors.primary,
+                    )
+                  : GoogleFonts.notoSans(
+                      fontSize: widget.isModal ? 14.0 : 13.0,
+                      fontWeight: FontWeight.w700,
+                      color: colors.primary,
+                    ),
             ),
           ),
           ...tazkirulPassage.paragraphs.asMap().entries.map((entry) {
@@ -942,13 +1141,19 @@ class _TafsirViewerState extends State<TafsirViewer> {
 
         // Content Card
         Container(
-          padding: EdgeInsets.all(widget.isModal ? 16 : 12),
+          padding: EdgeInsets.all(
+            activeSource == TafsirSourceId.ibnKathir
+                ? (widget.isModal ? 18 : 14)
+                : (widget.isModal ? 16 : 12),
+          ),
           decoration: BoxDecoration(
             color: colors.surfaceMuted,
             borderRadius: BorderRadius.circular(AppTheme.radius),
-            border: Border.all(
-              color: colors.mushafGoldBorder.withValues(alpha: 0.65),
-            ),
+            border: activeSource == TafsirSourceId.ibnKathir
+                ? null
+                : Border.all(
+                    color: colors.mushafGoldBorder.withValues(alpha: 0.65),
+                  ),
           ),
           child: switch (activeSource) {
             TafsirSourceId.mukhtasar => Column(
@@ -1006,21 +1211,32 @@ class _TafsirViewerState extends State<TafsirViewer> {
             switch (activeSource) {
               TafsirSourceId.mukhtasar =>
                 widget.shortTafsirSource?.trim().isNotEmpty == true
-                    ? '${widget.isThai ? 'แหล่งที่มา: ' : 'Source: '}${widget.shortTafsirSource}'
-                    : (widget.isThai
-                        ? 'แหล่งที่มา: อัลมุคตะศ็อร ฟี ตัฟซีร'
-                        : 'Source: Al-Mukhtasar fi Tafsir'),
-              TafsirSourceId.tazkirul => widget.isThai
-                  ? 'แหล่งที่มา: ตัซกีรุลกุรอาน (Tazkirul Quran) · เมาลานา วะฮีดุดดีน ข่าน'
-                  : 'Source: Tazkirul Quran · Maulana Wahiduddin Khan',
-              TafsirSourceId.ibnKathir => widget.isThai
-                  ? 'แหล่งที่มา: ตัฟซีรอัลกุรอานิลอะซีม · อิบนุกะษีร (แคชออฟไลน์ในเครื่อง)'
-                  : 'Source: Tafsir Ibn Kathir (cached offline after first open)',
+                    ? '${_activeTafsirLang == 'en' ? 'Source: ' : (widget.isThai ? 'แหล่งที่มา: ' : 'Source: ')}${widget.shortTafsirSource}'
+                    : (_activeTafsirLang == 'en'
+                        ? 'Source: Al-Mukhtasar fi Tafsir'
+                        : (widget.isThai
+                            ? 'แหล่งที่มา: อัลมุคตะศ็อร ฟี ตัฟซีร'
+                            : 'Source: Al-Mukhtasar fi Tafsir')),
+              TafsirSourceId.tazkirul => _activeTafsirLang == 'en'
+                  ? 'Source: Tazkirul Quran · Maulana Wahiduddin Khan'
+                  : (widget.isThai
+                      ? 'แหล่งที่มา: ตัซกีรุลกุรอาน (Tazkirul Quran) · เมาลานา วะฮีดุดดีน ข่าน'
+                      : 'Source: Tazkirul Quran · Maulana Wahiduddin Khan'),
+              TafsirSourceId.ibnKathir => _activeTafsirLang == 'en'
+                  ? 'Source: Tafsir Ibn Kathir · Imam Ibn Kathir'
+                  : (widget.isThai
+                      ? 'แหล่งที่มา: ตัฟซีรอัลกุรอานิลอะซีม · อิบนุกะษีร (แคชออฟไลน์ในเครื่อง)'
+                      : 'Source: Tafsir Ibn Kathir · Imam Ibn Kathir'),
             },
-            style: GoogleFonts.notoSansThai(
-              fontSize: 11,
-              color: colors.textMuted,
-            ),
+            style: _activeTafsirLang == 'en'
+                ? GoogleFonts.notoSans(
+                    fontSize: 11,
+                    color: colors.textMuted,
+                  )
+                : GoogleFonts.notoSansThai(
+                    fontSize: 11,
+                    color: colors.textMuted,
+                  ),
           ),
         ),
       ],
