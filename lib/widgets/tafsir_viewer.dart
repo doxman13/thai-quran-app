@@ -13,6 +13,7 @@ import '../services/ibn_kathir_tafsir_service.dart';
 import '../services/tazkirul_tafsir_service.dart';
 import '../shared/quran_translation_helper.dart';
 import '../theme/app_theme.dart';
+import 'offline_tafsir_sheet.dart';
 
 /// Multi-source Tafsir switcher (Al-Mukhtasar, Tazkirul Quran & Ibn Kathir)
 /// with editorial `[หมายเหตุ: ...]` callouts, an optional full reader sheet,
@@ -687,31 +688,59 @@ class _TafsirViewerState extends State<TafsirViewer> {
               ),
             ),
             const SizedBox(height: 12),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: ElevatedButton.icon(
-                onPressed: () => _loadIbnKathirIfNeeded(forceRefresh: true),
-                style: ElevatedButton.styleFrom(
-                  elevation: 0,
-                  backgroundColor: colors.primary,
-                  foregroundColor: colors.textInverse,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 9,
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                ElevatedButton.icon(
+                  onPressed: () => _loadIbnKathirIfNeeded(forceRefresh: true),
+                  style: ElevatedButton.styleFrom(
+                    elevation: 0,
+                    backgroundColor: colors.primary,
+                    foregroundColor: colors.textInverse,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 9,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: Text(
+                    widget.isThai ? 'ลองใหม่' : 'Retry',
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                icon: const Icon(Icons.refresh_rounded, size: 16),
-                label: Text(
-                  widget.isThai ? 'ลองใหม่' : 'Retry',
-                  style: GoogleFonts.notoSansThai(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
+                TextButton(
+                  onPressed: () async {
+                    await OfflineTafsirSheet.show(
+                      context,
+                      colors: colors,
+                      isThai: widget.isThai,
+                    );
+                    if (mounted && _ibnKathirError != null) {
+                      _loadIbnKathirIfNeeded();
+                    }
+                  },
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors.primary,
+                  ),
+                  child: Text(
+                    widget.isThai
+                        ? 'ดาวน์โหลดตัฟซีรออฟไลน์'
+                        : 'Offline Tafsir Packs',
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
           ],
         ),
@@ -925,31 +954,59 @@ class _TafsirViewerState extends State<TafsirViewer> {
               ),
             ),
             const SizedBox(height: 12),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: ElevatedButton.icon(
-                onPressed: () => _loadTazkirulIfNeeded(forceRefresh: true),
-                style: ElevatedButton.styleFrom(
-                  elevation: 0,
-                  backgroundColor: colors.primary,
-                  foregroundColor: colors.textInverse,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 9,
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                ElevatedButton.icon(
+                  onPressed: () => _loadTazkirulIfNeeded(forceRefresh: true),
+                  style: ElevatedButton.styleFrom(
+                    elevation: 0,
+                    backgroundColor: colors.primary,
+                    foregroundColor: colors.textInverse,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 9,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: Text(
+                    widget.isThai ? 'ลองใหม่' : 'Retry',
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                icon: const Icon(Icons.refresh_rounded, size: 16),
-                label: Text(
-                  widget.isThai ? 'ลองใหม่' : 'Retry',
-                  style: GoogleFonts.notoSansThai(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
+                TextButton(
+                  onPressed: () async {
+                    await OfflineTafsirSheet.show(
+                      context,
+                      colors: colors,
+                      isThai: widget.isThai,
+                    );
+                    if (mounted && _tazkirulError != null) {
+                      _loadTazkirulIfNeeded();
+                    }
+                  },
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors.primary,
+                  ),
+                  child: Text(
+                    widget.isThai
+                        ? 'ดาวน์โหลดตัฟซีรออฟไลน์'
+                        : 'Offline Tafsir Packs',
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
           ],
         ),

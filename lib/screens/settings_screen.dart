@@ -22,6 +22,7 @@ import '../widgets/support_dialog.dart';
 import '../widgets/tajweed_color_guide_sheet.dart';
 import '../widgets/transliteration_guide_sheet.dart';
 import '../widgets/offline_mushaf_sheet.dart';
+import '../widgets/offline_tafsir_sheet.dart';
 import '../widgets/translation_download_dialog.dart';
 import '../widgets/auth_bottom_sheet.dart';
 import '../widgets/reciter_picker_sheet.dart';
@@ -966,6 +967,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ? 'ดาวน์โหลดฉบับ 1439H+ และ 1422H ไว้อ่านไม่ใช้เน็ต'
                         : 'Download 1439H+ & 1422H for offline use',
                     onTap: () => OfflineMushafSheet.show(
+                      context,
+                      colors: colors,
+                    ),
+                  ),
+                  _RevealListTile(
+                    icon: Icons.menu_book_outlined,
+                    iconBg: colors.primaryLight,
+                    iconColor: colors.primary,
+                    title: isThai
+                        ? 'ดาวน์โหลดตัฟซีรออฟไลน์'
+                        : 'Offline Tafsir Packs',
+                    subtitle: isThai
+                        ? 'บันทึกอิบนุกะษีรและตัซกีรุลกุรอานไว้อ่านไม่ใช้เน็ต'
+                        : 'Save Ibn Kathir & Tazkirul Quran for offline use',
+                    onTap: () => OfflineTafsirSheet.show(
                       context,
                       colors: colors,
                     ),

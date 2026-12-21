@@ -248,6 +248,13 @@ class TazkirulTafsirService {
     _pending.clear();
   }
 
+  /// Clears in-memory cached surahs for a single language (`'th'` or `'en'`).
+  void clearCacheForLang(String lang) {
+    final prefix = '${normalizeLang(lang)}:';
+    _cache.removeWhere((key, _) => key.startsWith(prefix));
+    _pending.removeWhere((key, _) => key.startsWith(prefix));
+  }
+
   Future<File?> _diskCacheFile(int surahId, String lang) async {
     if (kIsWeb) return null;
     try {

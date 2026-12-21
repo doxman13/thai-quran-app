@@ -10,6 +10,8 @@ import '../data/offline_surah_names.dart';
 import '../providers/thai_text_protection_provider.dart';
 import '../services/ibn_kathir_tafsir_service.dart';
 import '../services/tazkirul_tafsir_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/offline_tafsir_sheet.dart';
 
 class _ReaderPalette {
   final Color background;
@@ -449,6 +451,17 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     final nextTone = tones[(currentIdx + 1) % tones.length];
     setState(() => _paperTone = nextTone);
     await _service.setPaperTone(nextTone);
+  }
+
+  Future<void> _openOfflineTafsirSheet(_ReaderPalette palette) async {
+    await OfflineTafsirSheet.show(
+      context,
+      colors: AppTheme.colors(isDark: palette.isDark),
+      isThai: widget.isThai,
+    );
+    if (mounted && _error != null) {
+      unawaited(_loadData());
+    }
   }
 
   void _switchToPassage(IbnKathirPassage nextPassage) {
@@ -1189,6 +1202,19 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                   constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                   padding: EdgeInsets.zero,
                 ),
+                IconButton(
+                  onPressed: () => unawaited(_openOfflineTafsirSheet(palette)),
+                  icon: Icon(
+                    Icons.download_for_offline_outlined,
+                    size: 20,
+                    color: palette.primary,
+                  ),
+                  tooltip: widget.isThai
+                      ? 'ดาวน์โหลดออฟไลน์'
+                      : 'Offline Downloads',
+                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                  padding: EdgeInsets.zero,
+                ),
               ],
             ),
           ),
@@ -1381,6 +1407,22 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                     style: GoogleFonts.sarabun(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                TextButton(
+                  onPressed: () => unawaited(_openOfflineTafsirSheet(palette)),
+                  style: TextButton.styleFrom(
+                    foregroundColor: palette.primary,
+                  ),
+                  child: Text(
+                    widget.isThai
+                        ? 'ดาวน์โหลดตัฟซีรออฟไลน์ทั้งหมด'
+                        : 'Download offline tafsir packs',
+                    style: GoogleFonts.sarabun(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
