@@ -364,4 +364,168 @@ void main() {
       expect(provider.currentVerseKey, '2:1');
     },
   );
+
+  test(
+    'isPageInPlaybackRange checks Medina page spans, null range, pageVerses override, and non-604 fallback',
+    () async {
+      // Null range never matches.
+      expect(provider.isPageInPlaybackRange(2, mushafId: 1), isFalse);
+
+      // Single-page range: Al-Baqarah 2:3-5 lives strictly on page 2.
+      provider.setPlaybackRange(
+        const PlaybackRange(surahId: 2, startVerse: 3, endVerse: 5),
+      );
+      expect(provider.isPageInPlaybackRange(1, mushafId: 1), isFalse);
+      expect(provider.isPageInPlaybackRange(2, mushafId: 1), isTrue);
+      expect(provider.isPageInPlaybackRange(3, mushafId: 1), isFalse);
+
+      // Cross-page range: Al-Baqarah 2:4-8 spans pages 2 and 3.
+      provider.setPlaybackRange(
+        const PlaybackRange(surahId: 2, startVerse: 4, endVerse: 8),
+      );
+      expect(provider.isPageInPlaybackRange(1, mushafId: 1), isFalse);
+      expect(provider.isPageInPlaybackRange(2, mushafId: 1), isTrue);
+      expect(provider.isPageInPlaybackRange(3, mushafId: 1), isTrue);
+      expect(provider.isPageInPlaybackRange(4, mushafId: 1), isFalse);
+
+      // Explicit pageVerses override works regardless of mushaf page count.
+      expect(
+        provider.isPageInPlaybackRange(
+          99,
+          mushafId: 6, // non-604 layout (610 pages)
+          pageVerses: [_verse(2, 6)],
+        ),
+        isTrue,
+      );
+      expect(
+        provider.isPageInPlaybackRange(
+          99,
+          mushafId: 6,
+          pageVerses: [_verse(2, 9)],
+        ),
+        isFalse,
+      );
+
+      // Non-604 mushaf without pageVerses falls back to _basePageNumber.
+      await harness.waitForNextLoad(
+        () => provider.playPage(
+          mushafId: 6,
+          pageNumber: 5,
+          verses: [_verse(2, 4), _verse(2, 5)],
+        ),
+      );
+      expect(provider.isPageInPlaybackRange(5, mushafId: 6), isTrue);
+      expect(provider.isPageInPlaybackRange(6, mushafId: 6), isFalse);
+    },
+  );
+
+  test(
+    'cancelRangeLoopToDefault stops active range loop, resets to continuous, persists, and notifies',
+    () async {
+      await provider.setPlaybackMode(PlaybackMode.repeatRange);
+      provider.setPlaybackRange(
+        const PlaybackRange(surahId: 2, startVerse: 3, endVerse: 5),
+      );
+
+      await harness.waitForNextLoad(
+        () => provider.playPage(
+          mushafId: 1,
+          pageNumber: 2,
+          verses: page2Verses,
+        ),
+      );
+      expect(provider.isPlaying, isTrue);
+      expect(provider.currentVerseKey, '2:3');
+      expect(harness.lastLoopMode, 2);
+
+      var notifications = 0;
+      provider.addListener(() => notifications++);
+
+      await provider.cancelRangeLoopToDefault();
+
+      expect(provider.playbackMode, PlaybackMode.continuous);
+      expect(provider.isPlaying, isFalse);
+      expect(provider.currentVerseKey, isNull);
+      expect(harness.lastLoopMode, 0);
+      expect(notifications, greaterThan(0));
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('quran_playback_mode'), PlaybackMode.continuous.name);
+    },
+  );
+
+  test(
+    'cancelRangeLoopToDefault resets paused range session so next Play starts fresh',
+    () async {
+      await provider.setPlaybackMode(PlaybackMode.repeatRange);
+      provider.setPlaybackRange(
+        const PlaybackRange(surahId: 2, startVerse: 3, endVerse: 5),
+      );
+      await harness.waitForNextLoad(
+        () => provider.playPage(
+          mushafId: 1,
+          pageNumber: 2,
+          verses: page2Verses,
+        ),
+      );
+      await provider.togglePlayPause(); // pause
+      expect(provider.currentVerseKey, '2:3');
+
+      await provider.cancelRangeLoopToDefault();
+
+      expect(provider.playbackMode, PlaybackMode.continuous);
+      expect(provider.currentVerseKey, isNull);
+      expect(provider.isPlaying, isFalse);
+    },
+  );
+
+  test(
+    'cancelRangeLoopToDefault resets idle repeatRange and is a no-op outside repeatRange',
+    () async {
+      await provider.setPlaybackMode(PlaybackMode.repeatRange);
+      var notifications = 0;
+      provider.addListener(() => notifications++);
+
+      await provider.cancelRangeLoopToDefault();
+
+      expect(provider.playbackMode, PlaybackMode.continuous);
+      expect(notifications, 1);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('quran_playback_mode'), PlaybackMode.continuous.name);
+
+      // No-op when already continuous.
+      await provider.cancelRangeLoopToDefault();
+      expect(notifications, 1);
+
+      // No-op when in repeatAyah.
+      await provider.setPlaybackMode(PlaybackMode.repeatAyah);
+      final afterSet = notifications;
+      await provider.cancelRangeLoopToDefault();
+      expect(provider.playbackMode, PlaybackMode.repeatAyah);
+      expect(notifications, afterSet);
+    },
+  );
+
+  test(
+    'cancelRangeLoopToDefault keeps unrelated single-verse preview playing',
+    () async {
+      await provider.setPlaybackMode(PlaybackMode.repeatRange);
+      provider.setPlaybackRange(
+        const PlaybackRange(surahId: 2, startVerse: 3, endVerse: 5),
+      );
+      await harness.waitForNextLoad(
+        () => provider.playSingleIndependentVerse('2:1'),
+      );
+      expect(provider.isPlaying, isTrue);
+      expect(provider.currentVerseKey, '2:1');
+
+      await provider.cancelRangeLoopToDefault();
+
+      expect(provider.playbackMode, PlaybackMode.continuous);
+      expect(provider.isPlaying, isTrue);
+      expect(provider.currentVerseKey, '2:1');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('quran_playback_mode'), PlaybackMode.continuous.name);
+    },
+  );
 }

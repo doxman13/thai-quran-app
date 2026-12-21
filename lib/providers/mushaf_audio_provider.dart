@@ -9,6 +9,7 @@ import 'package:qcf_quran/qcf_quran.dart' as qcf;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/audio/umar_thai_audio.dart';
+import '../data/medina_mushaf_pages.dart';
 import '../data/quran_foundation_repository.dart';
 import '../models/mushaf_models.dart';
 import '../models/playback_settings.dart';
@@ -554,6 +555,58 @@ class MushafAudioProvider extends ChangeNotifier {
     );
   }
 
+  /// Returns whether [pageNumber] falls within the active [playbackRange].
+  ///
+  /// Uses exact Medina Mushaf page mapping for 604-page scripts, or checks
+  /// [pageVerses] directly when provided.
+  bool isPageInPlaybackRange(
+    int pageNumber, {
+    int? mushafId,
+    List<MushafVerse>? pageVerses,
+  }) {
+    final range = _playbackRange;
+    if (range == null) return false;
+    if (pageVerses != null && pageVerses.isNotEmpty) {
+      return pageVerses.any((v) => isVerseKeyInRange(v.verseKey, range));
+    }
+    final effectiveMushafId = mushafId ?? _mushafId ?? 2;
+    if (mushafTypeById(effectiveMushafId).pageCount == 604) {
+      final rangeStartPage = getMedinaMushafPageNumber(
+        range.surahId,
+        range.startVerse,
+        mushafId: effectiveMushafId,
+      );
+      final rangeEndPage = getMedinaMushafPageNumber(
+        range.surahId,
+        range.endVerse,
+        mushafId: effectiveMushafId,
+      );
+      return pageNumber >= rangeStartPage && pageNumber <= rangeEndPage;
+    }
+    return _basePageNumber != null && pageNumber == _basePageNumber;
+  }
+
+  /// Cancels [PlaybackMode.repeatRange] back to [PlaybackMode.continuous]
+  /// without restarting the old range's playlist.
+  ///
+  /// If a range session is currently active (playing, loading, or paused with
+  /// a loaded verse), playback is stopped so pressing Play on the new page
+  /// begins cleanly from the first verse of that page.
+  Future<void> cancelRangeLoopToDefault() async {
+    if (_playbackMode != PlaybackMode.repeatRange) return;
+    final shouldStopActiveRange =
+        _activePlaybackMode == PlaybackMode.repeatRange &&
+        (_isPlaying || _isLoading || _currentVerseKey != null);
+    _playbackMode = PlaybackMode.continuous;
+    if (!_disposed) {
+      notifyListeners();
+    }
+    if (shouldStopActiveRange) {
+      await stop();
+    }
+    await _persistPlaybackMode(PlaybackMode.continuous);
+  }
+
   /// Returns whether [verseKey] (`"surah:ayah"`) falls inside [range].
   static bool isVerseKeyInRange(String verseKey, PlaybackRange range) {
     final parts = verseKey.split(':');
@@ -871,8 +924,8 @@ class MushafAudioProvider extends ChangeNotifier {
     _needsReloadOnPlay = false;
     _currentIndexSubscription?.cancel();
     _currentIndexSubscription = null;
-    await _audioPlayer.stop();
     await _audioPlayer.setLoopMode(LoopMode.off);
+    await _audioPlayer.stop();
     _isPlaying = false;
     _isLoading = false;
     _currentVerseKey = null;
