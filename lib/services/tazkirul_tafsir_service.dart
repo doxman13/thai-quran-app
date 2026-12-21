@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'remote_content_service.dart';
 
-enum TafsirSourceId { mukhtasar, tazkirul }
+enum TafsirSourceId { mukhtasar, tazkirul, ibnKathir }
 
 class TazkirulPassage {
   final int id;
@@ -166,9 +166,11 @@ class TazkirulTafsirService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString(prefStorageKey);
-      sourceNotifier.value = saved == 'tazkirul'
-          ? TafsirSourceId.tazkirul
-          : TafsirSourceId.mukhtasar;
+      sourceNotifier.value = switch (saved) {
+        'tazkirul' => TafsirSourceId.tazkirul,
+        'ibn_kathir' => TafsirSourceId.ibnKathir,
+        _ => TafsirSourceId.mukhtasar,
+      };
     } catch (_) {
       // SharedPreferences may be uninitialized in headless unit tests.
     }
@@ -181,10 +183,12 @@ class TazkirulTafsirService {
     }
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        prefStorageKey,
-        next == TafsirSourceId.tazkirul ? 'tazkirul' : 'mukhtasar',
-      );
+      final stored = switch (next) {
+        TafsirSourceId.tazkirul => 'tazkirul',
+        TafsirSourceId.ibnKathir => 'ibn_kathir',
+        TafsirSourceId.mukhtasar => 'mukhtasar',
+      };
+      await prefs.setString(prefStorageKey, stored);
     } catch (_) {
       // Ignore storage persistence errors cleanly.
     }

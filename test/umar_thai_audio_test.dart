@@ -138,27 +138,27 @@ void main() {
     test('getUmarThaiVerseAudioUrl returns zero-padded R2 CDN URLs for valid verses', () {
       expect(
         getUmarThaiVerseAudioUrl(1, 1),
-        'https://thai-quran-assets.doxman13.workers.dev/audio/thai/umar/001001.mp3',
+        'https://cdn.quran-th.com/audio/thai/umar/001001.mp3',
       );
       expect(
         getUmarThaiVerseAudioUrl(1, 2),
-        'https://thai-quran-assets.doxman13.workers.dev/audio/thai/umar/001002.mp3',
+        'https://cdn.quran-th.com/audio/thai/umar/001002.mp3',
       );
       expect(
         getUmarThaiVerseAudioUrl(2, 255),
-        'https://thai-quran-assets.doxman13.workers.dev/audio/thai/umar/002255.mp3',
+        'https://cdn.quran-th.com/audio/thai/umar/002255.mp3',
       );
       expect(
         getUmarThaiVerseAudioUrl(114, 6),
-        'https://thai-quran-assets.doxman13.workers.dev/audio/thai/umar/114006.mp3',
+        'https://cdn.quran-th.com/audio/thai/umar/114006.mp3',
       );
       expect(
         getUmarThaiVerseAudioUrlForKey('2:255'),
-        'https://thai-quran-assets.doxman13.workers.dev/audio/thai/umar/002255.mp3',
+        'https://cdn.quran-th.com/audio/thai/umar/002255.mp3',
       );
       expect(
         getUmarThaiIntroAudioUrl(2),
-        'https://thai-quran-assets.doxman13.workers.dev/audio/thai/umar/intro/002.mp3',
+        'https://cdn.quran-th.com/audio/thai/umar/intro/002.mp3',
       );
     });
 
@@ -227,11 +227,11 @@ void main() {
       expect(built.sourceToPlaylistIndex, [0, 0, 0, 1, 1, 2]);
       expect(
         _sourceUri(built.sources[2])?.toString(),
-        'https://thai-quran-assets.doxman13.workers.dev/audio/thai/umar/002001.mp3',
+        'https://cdn.quran-th.com/audio/thai/umar/002001.mp3',
       );
       expect(
         _sourceUri(built.sources[4])?.toString(),
-        'https://thai-quran-assets.doxman13.workers.dev/audio/thai/umar/002002.mp3',
+        'https://cdn.quran-th.com/audio/thai/umar/002002.mp3',
       );
     });
 
@@ -450,7 +450,7 @@ void main() {
 
         expect(
           fakePlayer.lastUrl,
-          'https://thai-quran-assets.doxman13.workers.dev/audio/thai/umar/001002.mp3',
+          'https://cdn.quran-th.com/audio/thai/umar/001002.mp3',
         );
         expect(find.byType(ReciterPickerSheet), findsOneWidget);
 
@@ -466,7 +466,7 @@ void main() {
           'https://everyayah.com/data/Abdul_Basit_Murattal_192kbps/001002.mp3',
         );
         expect(fakePlayer.playedUrls, [
-          'https://thai-quran-assets.doxman13.workers.dev/audio/thai/umar/001002.mp3',
+          'https://cdn.quran-th.com/audio/thai/umar/001002.mp3',
           'https://everyayah.com/data/Abdul_Basit_Murattal_192kbps/001002.mp3',
         ]);
         expect(fakePlayer.stopCalls, 1);

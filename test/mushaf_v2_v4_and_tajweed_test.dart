@@ -277,11 +277,11 @@ void main() {
       expect(repo.getDiskFontFileName(19, 2), 'p2-v4.ttf');
       expect(
         repo.getFontUrl(19, 2, isDark: false),
-        'https://thai-quran-assets.doxman13.workers.dev/fonts/qcf_v4_plain_light/p2.ttf',
+        'https://cdn.quran-th.com/fonts/qcf_v4_plain_light/p2.ttf',
       );
       expect(
         repo.getFontUrl(19, 2, isDark: true),
-        'https://thai-quran-assets.doxman13.workers.dev/fonts/qcf_v4_plain_light/p2.ttf',
+        'https://cdn.quran-th.com/fonts/qcf_v4_plain_light/p2.ttf',
       );
     });
 

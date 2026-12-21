@@ -95,7 +95,7 @@ class QuranFoundationException implements Exception {
 
 class QuranFoundationRepository {
   static const _cachePrefix = 'quran_foundation_cache_v7';
-  static const _r2CdnBaseUrl = 'https://thai-quran-assets.doxman13.workers.dev';
+  static const _r2CdnBaseUrl = 'https://cdn.quran-th.com';
   static final Map<String, MushafPage> _memoryPageCache = {};
   static final Map<String, Future<MushafPage>> _inFlightPageFetches = {};
   static final Map<String, String> _fetchStages = {};
