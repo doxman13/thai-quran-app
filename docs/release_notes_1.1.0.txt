@@ -1,0 +1,15 @@
+=== ภาษาไทย (App Store / Google Play) ===
+อัปเดต v1.1.0
+• เพิ่มตัฟซีรอิบนุกะษีร (ฉบับย่อ) ครบ 114 ซูเราะฮฺ พร้อมโหมดหนังสือ สารบัญ ปรับฟอนต์ และแคชออฟไลน์
+• สลับตัฟซีรตัซกีรุลกุรอานและอิบนุกะษีรเป็นภาษาอังกฤษอัตโนมัติเมื่อเลือกบทแปลหลักภาษาอังกฤษ
+• เพิ่มคำอ่านอักษรอังกฤษ พร้อมคู่มืออ่าน 13 สัญลักษณ์และเสียงกอรีรายคำ
+• ดาวน์โหลดตัฟซีรและมุศหัฟออฟไลน์ในพื้นหลัง พร้อมแถบแจ้งเตือนความคืบหน้าและแจ้งเตือนเมื่อเสร็จ
+• ปรับปรุงการเล่นวนซ้ำในมุศหัฟ (แตะอายะฮฺนอกช่วงหรือเปลี่ยนหน้าจะยกเลิกวนซ้ำอัตโนมัติ)
+
+=== English (App Store / Google Play) ===
+What's New in v1.1.0
+• Added Tafsir Ibn Kathir (Abridged) across all 114 surahs with Book Mode, TOC, font controls & offline cache.
+• Auto-switch Tazkirul Quran & Ibn Kathir to English when using an English primary translation.
+• Added optional Transliteration with a 13-symbol Pronunciation Guide & Qari word audio.
+• Background offline downloads for Tafsir & Mushaf with live progress & completion notifications.
+• Smoother Mushaf audio loop when tapping outside range or turning pages.
