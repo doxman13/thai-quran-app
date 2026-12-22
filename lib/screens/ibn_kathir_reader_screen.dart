@@ -951,14 +951,14 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
   Widget _buildPassageNavigator(_ReaderPalette palette) {
     final data = _data;
     final current = _currentPassage;
-    if (data == null || current == null || data.passages.length <= 1) {
+    if (data == null || current == null) {
       return const SizedBox.shrink();
     }
     final idx = data.passages.indexWhere((p) => p.id == current.id);
-    if (idx < 0) return const SizedBox.shrink();
-
     final prev = idx > 0 ? data.passages[idx - 1] : null;
-    final next = idx < data.passages.length - 1 ? data.passages[idx + 1] : null;
+    final next =
+        (idx >= 0 && idx < data.passages.length - 1) ? data.passages[idx + 1] : null;
+    final hasRangeNav = prev != null || next != null;
 
     return Container(
       margin: const EdgeInsets.only(top: 24, bottom: 16),
@@ -966,104 +966,140 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: palette.border)),
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: prev != null
-                ? OutlinedButton(
-                    onPressed: () => _switchToPassage(prev),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: palette.inkStrong,
-                      side: BorderSide(color: palette.border),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.chevron_left_rounded,
-                              size: 16,
-                              color: palette.primary,
+          if (hasRangeNav) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: prev != null
+                      ? OutlinedButton(
+                          onPressed: () => _switchToPassage(prev),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: palette.inkStrong,
+                            side: BorderSide(color: palette.border),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
                             ),
-                            Text(
-                              widget.isThai ? 'ช่วงก่อนหน้า' : 'Previous',
-                              style: GoogleFonts.sarabun(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: palette.primary,
-                              ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          prev.verseRange,
-                          style: GoogleFonts.sarabun(
-                            fontSize: 12.5,
-                            color: palette.muted,
                           ),
-                        ),
-                      ],
-                    ),
-                  )
-                : const SizedBox.shrink(),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: next != null
-                ? ElevatedButton(
-                    onPressed: () => _switchToPassage(next),
-                    style: ElevatedButton.styleFrom(
-                      elevation: 0,
-                      backgroundColor: palette.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              widget.isThai ? 'ช่วงถัดไป' : 'Next',
-                              style: GoogleFonts.sarabun(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.chevron_left_rounded,
+                                    size: 16,
+                                    color: palette.primary,
+                                  ),
+                                  Text(
+                                    widget.isThai ? 'ช่วงก่อนหน้า' : 'Previous',
+                                    style: GoogleFonts.sarabun(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.primary,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                            const Icon(Icons.chevron_right_rounded, size: 16),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          next.verseRange,
-                          style: GoogleFonts.sarabun(
-                            fontSize: 12.5,
-                            color: Colors.white.withValues(alpha: 0.85),
+                              const SizedBox(height: 2),
+                              Text(
+                                prev.verseRange,
+                                style: GoogleFonts.sarabun(
+                                  fontSize: 12.5,
+                                  color: palette.muted,
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
-                    ),
-                  )
-                : const SizedBox.shrink(),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: next != null
+                      ? ElevatedButton(
+                          onPressed: () => _switchToPassage(next),
+                          style: ElevatedButton.styleFrom(
+                            elevation: 0,
+                            backgroundColor: palette.primary,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    widget.isThai ? 'ช่วงถัดไป' : 'Next',
+                                    style: GoogleFonts.sarabun(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const Icon(Icons.chevron_right_rounded, size: 16),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                next.verseRange,
+                                style: GoogleFonts.sarabun(
+                                  fontSize: 12.5,
+                                  color: Colors.white.withValues(alpha: 0.85),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              key: const ValueKey('ibn_kathir_bottom_close_button'),
+              onPressed: () => Navigator.of(context).pop(),
+              icon: Icon(
+                Icons.arrow_back_rounded,
+                size: 16,
+                color: palette.muted,
+              ),
+              label: Text(
+                widget.isThai ? 'ปิด · กลับหน้าอ่าน' : 'Close · Back to Reading',
+                style: GoogleFonts.sarabun(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: palette.inkStrong,
+                ),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: palette.inkStrong,
+                side: BorderSide(color: palette.border),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
           ),
         ],
       ),
