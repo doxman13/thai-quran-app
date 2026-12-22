@@ -63,7 +63,7 @@ int compareVersions(String v1, String v2) {
 typedef SqlitePatchApplier = Future<void> Function(Map<String, dynamic> patch);
 
 /// Zero-Supabase over-the-air (OTA) delta-patch content updater backed by
-/// Cloudflare R2 (`https://thai-quran-assets.doxman13.workers.dev/ota/`).
+/// Cloudflare R2 (`https://cdn.quran-th.com/ota/`).
 ///
 /// Instead of re-downloading multi-MB JSONs or `quran_offline.db` from Supabase,
 /// this fetches a tiny `manifest.json` and applies only changed records
@@ -80,7 +80,7 @@ class RemoteContentService {
 
   /// Cloudflare R2 CDN origin (zero egress fees, zero Supabase load).
   static const String cdnOrigin =
-      'https://thai-quran-assets.doxman13.workers.dev';
+      'https://cdn.quran-th.com';
   static const String manifestPath = 'ota/manifest.json';
 
   /// Matches `OfflineQuranDatabaseService._targetDbVersion` baked into this build.

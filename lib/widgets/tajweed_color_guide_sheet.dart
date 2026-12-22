@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/settings_provider.dart';
@@ -1240,7 +1241,16 @@ class _TajweedColorGuideSheetState extends State<TajweedColorGuideSheet> {
 
     try {
       await _player.stop();
-      await _player.setUrl(sample.audioUrl);
+      await _player.setAudioSource(
+        AudioSource.uri(
+          Uri.parse(sample.audioUrl),
+          tag: MediaItem(
+            id: '${sample.audioUrl}#${sample.id}',
+            title: sample.id,
+            album: 'Tajweed Audio Sample',
+          ),
+        ),
+      );
       if (!mounted || session != _playSession) return;
       await _player.seek(Duration(milliseconds: sample.startMs));
       if (!mounted || session != _playSession) return;

@@ -18,6 +18,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../data/quran_foundation_repository.dart';
 import '../data/quran_repository.dart';
 import '../models/mushaf_models.dart';
+import '../models/playback_settings.dart';
 import '../providers/mushaf_reading_provider.dart';
 import '../providers/mushaf_audio_provider.dart';
 import '../providers/notes_provider.dart';
@@ -79,6 +80,8 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
   int? _lastAudioPageNumber;
   int? _activeSurahContext;
   String? _activeProfileId;
+  bool _isAudioDrivenPageChange = false;
+  int? _preserveHighlightForPage;
 
   void _startAutoHideTimer() {
     _menuAutoHideTimer?.cancel();
@@ -172,8 +175,21 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
     if (widget.initialPage != null &&
         widget.initialPage != oldWidget.initialPage) {
       final provider = context.read<MushafReadingProvider>();
-      final range = _displayRangeFor(provider, _getProfile());
+      final profile = _getProfile();
+      final range = _displayRangeFor(provider, profile);
       _pageNumber = _clampInt(widget.initialPage!, range.startPage, range.targetPage);
+      _highlightedVerseKey = widget.initialHighlightVerseKey;
+      final audioProvider = context.read<MushafAudioProvider>();
+      final activeMushaf = profile != null
+          ? provider.effectiveMushafIdForProfile(profile)
+          : provider.displayMushafId;
+      if (audioProvider.playbackMode == PlaybackMode.repeatRange &&
+          !audioProvider.isPageInPlaybackRange(
+            _pageNumber,
+            mushafId: activeMushaf,
+          )) {
+        unawaited(audioProvider.cancelRangeLoopToDefault());
+      }
       final index = _pageToIndex(range.startPage, range.targetPage, _pageNumber);
       if (_pageController.hasClients) {
         _pageController.jumpToPage(index);
@@ -199,11 +215,21 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
     return _clampInt(startPage + index, startPage, targetPage);
   }
 
-  Future<void> _handlePageChanged(MushafProfile profile, int page) async {
+  Future<void> _handlePageChanged(
+    MushafProfile profile,
+    int page, {
+    bool isAudioDriven = false,
+  }) async {
+    final effectiveIsAudioDriven = isAudioDriven || _isAudioDrivenPageChange;
+    final preserveHighlight =
+        effectiveIsAudioDriven || _preserveHighlightForPage == page;
+    _preserveHighlightForPage = null;
     _highlightTimer?.cancel();
     setState(() {
       _pageNumber = page;
-      _highlightedVerseKey = null;
+      if (!preserveHighlight) {
+        _highlightedVerseKey = null;
+      }
       if (_isMenuVisible) {
         _isMenuVisible = false;
       }
@@ -211,6 +237,13 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
     _cancelAutoHideTimer();
     final provider = context.read<MushafReadingProvider>();
     final activeMushaf = provider.effectiveMushafIdForProfile(profile);
+    if (!effectiveIsAudioDriven) {
+      final audioProvider = context.read<MushafAudioProvider>();
+      if (audioProvider.playbackMode == PlaybackMode.repeatRange &&
+          !audioProvider.isPageInPlaybackRange(page, mushafId: activeMushaf)) {
+        unawaited(audioProvider.cancelRangeLoopToDefault());
+      }
+    }
     if (mushafTypeById(activeMushaf).pageCount == 604) {
       _activeSurahContext = getPrimarySurahOnMedinaPage(
         page,
@@ -262,22 +295,37 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
     }
   }
 
-  Future<void> _goToPage(int page) async {
+  Future<void> _goToPage(int page, {bool isAudioDriven = false}) async {
     final profile = _getProfile();
     if (profile == null) return;
     final provider = context.read<MushafReadingProvider>();
     final range = _displayRangeFor(provider, profile);
     final safePage = _clampInt(page, range.startPage, range.targetPage);
     final index = _pageToIndex(range.startPage, range.targetPage, safePage);
-    _dismissTranslation();
+    if (!isAudioDriven) {
+      _dismissTranslation();
+    }
     if (_pageController.hasClients) {
-      await _pageController.animateToPage(
-        index,
-        duration: const Duration(milliseconds: 450),
-        curve: Curves.easeInOutCubic,
-      );
+      if (isAudioDriven) {
+        _isAudioDrivenPageChange = true;
+      }
+      try {
+        await _pageController.animateToPage(
+          index,
+          duration: const Duration(milliseconds: 450),
+          curve: Curves.easeInOutCubic,
+        );
+      } finally {
+        if (isAudioDriven) {
+          _isAudioDrivenPageChange = false;
+        }
+      }
     } else {
-      await _handlePageChanged(profile, safePage);
+      await _handlePageChanged(
+        profile,
+        safePage,
+        isAudioDriven: isAudioDriven,
+      );
     }
   }
 
@@ -439,20 +487,24 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
         isDark: Theme.of(context).brightness == Brightness.dark,
       );
       if (pageData.verses.isNotEmpty) {
-        final selectedIdx = selectedVerseKey == null
-            ? 0
-            : pageData.verses.indexWhere(
-                (v) => v.verseKey == selectedVerseKey,
-              );
         if (mounted && _highlightedVerseKey != null) {
           setState(() => _highlightedVerseKey = null);
         }
-        await audioProvider.playPage(
-          mushafId: activeMushafId,
-          pageNumber: _pageNumber,
-          verses: pageData.verses,
-          startVerseIndex: selectedIdx >= 0 ? selectedIdx : 0,
-        );
+        if (selectedVerseKey != null) {
+          await audioProvider.playVerse(
+            mushafId: activeMushafId,
+            pageNumber: _pageNumber,
+            verseKey: selectedVerseKey,
+            pageVerses: pageData.verses,
+          );
+        } else {
+          await audioProvider.playPage(
+            mushafId: activeMushafId,
+            pageNumber: _pageNumber,
+            verses: pageData.verses,
+            startVerseIndex: 0,
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -951,12 +1003,24 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
     if (!mounted) return;
 
     final index = safePage - freeProfile.startPage;
+    final audioProvider = context.read<MushafAudioProvider>();
+    if (audioProvider.playbackMode == PlaybackMode.repeatRange &&
+        !audioProvider.isPageInPlaybackRange(
+          safePage,
+          mushafId: activeMushafId,
+        )) {
+      unawaited(audioProvider.cancelRangeLoopToDefault());
+    }
+    final previousPage = _pageNumber;
     setState(() {
       _activeProfileId = freeProfile.id;
       _pageNumber = safePage;
       _highlightedVerseKey = targetVerseKey;
     });
     if (_pageController.hasClients) {
+      if (targetVerseKey != null && safePage != previousPage) {
+        _preserveHighlightForPage = safePage;
+      }
       _pageController.jumpToPage(index);
     }
   }
@@ -1073,11 +1137,13 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
     final audioPage = audioProvider.currentPageNumber;
     if (audioPage != null && audioPage != _lastAudioPageNumber) {
       _lastAudioPageNumber = audioPage;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _pageNumber != audioPage) {
-          _goToPage(audioPage);
-        }
-      });
+      if (audioProvider.hasActivePlayback) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _pageNumber != audioPage) {
+            _goToPage(audioPage, isAudioDriven: true);
+          }
+        });
+      }
     }
 
     final activeHighlightKey =
@@ -1878,6 +1944,7 @@ class _MushafReaderSettingsSheetState
                                         repo: widget.foundationRepository!,
                                         mushafId: mushaf.id,
                                         isDark: isDarkTheme,
+                                        isThai: settings.isThai,
                                       ),
                                     )
                                 : null),
@@ -5848,6 +5915,14 @@ class _TranslationVerseRowState extends State<_TranslationVerseRow> {
                   );
                 },
               ),
+              if (settings.showTransliteration) ...[
+                const SizedBox(height: 10),
+                VerseTransliterationLine(
+                  verseKey: widget.verseKey,
+                  fontSize: (widget.settings.translationFontSize - 0.5)
+                      .clamp(13.0, 18.0),
+                ),
+              ],
               if (settings.showWordByWord) ...[
                 const SizedBox(height: 12),
                 WordByWordView(
@@ -6240,25 +6315,46 @@ class _MushafVerseDetailSheetState extends State<_MushafVerseDetailSheet> {
                           borderRadius: BorderRadius.circular(AppTheme.radius),
                           border: Border.all(color: colors.borderSoft),
                         ),
-                        child: Directionality(
-                          textDirection: TextDirection.rtl,
-                          child: Text(
-                            formatArabicAyahText(
-                              _arabicText,
-                              verseNumber: widget.verseId,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Directionality(
+                              textDirection: TextDirection.rtl,
+                              child: Text(
+                                formatArabicAyahText(
+                                  _arabicText,
+                                  verseNumber: widget.verseId,
+                                ),
+                                textAlign: TextAlign.right,
+                                locale: const Locale('ar'),
+                                style: TextStyle(
+                                  fontFamily: 'UthmanicHafs',
+                                  fontWeight: FontWeight.w400,
+                                  fontSize: 24,
+                                  height: 2.0,
+                                  color: colors.textStrong,
+                                ),
+                              ),
                             ),
-                            textAlign: TextAlign.right,
-                            locale: const Locale('ar'),
-                            style: TextStyle(
-                              fontFamily: 'UthmanicHafs',
-                              fontWeight: FontWeight.w400,
-                              fontSize: 24,
-                              height: 2.0,
-                              color: colors.textStrong,
-                            ),
-                          ),
+                            if (settings.showTransliteration) ...[
+                              const SizedBox(height: 10),
+                              VerseTransliterationLine(
+                                verseKey: widget.verseKey,
+                                fontSize: (settings.translationFontSize - 0.5)
+                                    .clamp(13.0, 18.0),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
+                    if (_arabicText.isEmpty && settings.showTransliteration) ...[
+                      const SizedBox(height: 8),
+                      VerseTransliterationLine(
+                        verseKey: widget.verseKey,
+                        fontSize: (settings.translationFontSize - 0.5)
+                            .clamp(13.0, 18.0),
+                      ),
+                    ],
                     if (_showWbw) ...[
                       const SizedBox(height: 12),
                       Container(

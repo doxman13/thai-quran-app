@@ -17,7 +17,7 @@ void main() {
   });
 
   testWidgets(
-    'WhatsNewBanner renders Audio Loop highlight slide and completes flow',
+    'WhatsNewBanner renders Ibn Kathir, Transliteration, and Audio Loop slides',
     (tester) async {
       var dismissedCount = 0;
 
@@ -34,7 +34,26 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Slide 1: Tafsir Ibn Kathir
       expect(find.text('มีอะไรใหม่บ้าง'), findsOneWidget);
+      expect(find.text('อิบนุกะษีร'), findsOneWidget);
+      expect(find.text('ตัฟซีรอิบนุกะษีร ครบ 114 ซูเราะฮฺ'), findsOneWidget);
+      expect(find.text('ถัดไป'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('whats_new_next_button')));
+      await tester.pumpAndSettle();
+      expect(dismissedCount, 0);
+
+      // Slide 2: Transliteration & Audio Guide
+      expect(find.text('คำอ่านอักษรอังกฤษและคู่มือฟังเสียง'), findsOneWidget);
+      expect(find.text('คู่มืออ่านสัญลักษณ์'), findsOneWidget);
+      expect(find.text('ถัดไป'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('whats_new_next_button')));
+      await tester.pumpAndSettle();
+      expect(dismissedCount, 0);
+
+      // Slide 3: Smart Audio Loop
       expect(find.text('เล่นวนซ้ำ'), findsOneWidget);
       expect(find.text('เล่นต่อเนื่องรอบถัดไป'), findsOneWidget);
       expect(find.text('เล่นเสียงวนซ้ำและต่อเนื่องอัตโนมัติ'), findsOneWidget);
@@ -69,8 +88,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Smart Audio Loop Playback'), findsOneWidget);
-      expect(find.text('Continue to next loop'), findsOneWidget);
+      expect(find.text('Tafsir Ibn Kathir · 114 Surahs'), findsOneWidget);
+      expect(find.text('Book Mode · 114 Surahs'), findsOneWidget);
       expect(find.text('Skip'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('whats_new_skip_button')));

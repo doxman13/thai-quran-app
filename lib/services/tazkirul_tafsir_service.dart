@@ -1,12 +1,38 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'remote_content_service.dart';
 
-enum TafsirSourceId { mukhtasar, tazkirul }
+/// Typed failure thrown when loading Tazkirul Quran tafsir from CDN / disk fails.
+class TazkirulLoadException implements Exception {
+  final int surahId;
+  final String lang;
+  final String message;
+  final int? statusCode;
+  final bool isOffline;
+
+  const TazkirulLoadException({
+    required this.surahId,
+    required this.lang,
+    required this.message,
+    this.statusCode,
+    this.isOffline = false,
+  });
+
+  @override
+  String toString() =>
+      'TazkirulLoadException(surahId: $surahId, lang: $lang, '
+      'statusCode: $statusCode, isOffline: $isOffline, message: $message)';
+}
+
+enum TafsirSourceId { mukhtasar, tazkirul, ibnKathir }
 
 class TazkirulPassage {
   final int id;
@@ -103,7 +129,10 @@ class TafsirParagraphSegment {
   });
 }
 
-final RegExp _editorialNoteSplitRegex = RegExp(r'\[หมายเหตุ:\s*([^\]]+)\]');
+final RegExp _editorialNoteSplitRegex = RegExp(
+  r'\[(?:หมายเหตุ|Note|Editorial Note):\s*([^\]]+)\]',
+  caseSensitive: false,
+);
 
 /// Splits a paragraph into plain prose segments and `[หมายเหตุ: ...]` callout boxes.
 List<TafsirParagraphSegment> splitEditorialNoteSegments(String paragraph) {
@@ -152,13 +181,29 @@ class TazkirulTafsirService {
   TazkirulTafsirService._();
 
   static const String prefStorageKey = 'thai_quran_tafsir_source';
+  static const String cdnBaseUrl =
+      'https://cdn.quran-th.com/data/tafsir/tazkirul';
+  static const Duration _requestTimeout = Duration(seconds: 15);
+  static const Duration _retryBackoff = Duration(milliseconds: 400);
 
   final ValueNotifier<TafsirSourceId> sourceNotifier =
       ValueNotifier<TafsirSourceId>(TafsirSourceId.mukhtasar);
 
-  final Map<int, SurahTazkirulData> _cache = {};
-  final Map<int, Future<SurahTazkirulData>> _pending = {};
+  final Map<String, SurahTazkirulData> _cache = {};
+  final Map<String, Future<SurahTazkirulData>> _pending = {};
   bool _prefLoaded = false;
+
+  static String normalizeLang(String? lang) => lang == 'en' ? 'en' : 'th';
+
+  static String _cacheKey(int surahId, String lang) =>
+      '${normalizeLang(lang)}:$surahId';
+
+  static String buildCdnUrl(int surahId, {String lang = 'th'}) {
+    final normalized = normalizeLang(lang);
+    return normalized == 'en'
+        ? '$cdnBaseUrl/en/$surahId.json'
+        : '$cdnBaseUrl/$surahId.json';
+  }
 
   Future<void> ensureSourceLoaded() async {
     if (_prefLoaded) return;
@@ -166,9 +211,11 @@ class TazkirulTafsirService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getString(prefStorageKey);
-      sourceNotifier.value = saved == 'tazkirul'
-          ? TafsirSourceId.tazkirul
-          : TafsirSourceId.mukhtasar;
+      sourceNotifier.value = switch (saved) {
+        'tazkirul' => TafsirSourceId.tazkirul,
+        'ibn_kathir' => TafsirSourceId.ibnKathir,
+        _ => TafsirSourceId.mukhtasar,
+      };
     } catch (_) {
       // SharedPreferences may be uninitialized in headless unit tests.
     }
@@ -181,16 +228,19 @@ class TazkirulTafsirService {
     }
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        prefStorageKey,
-        next == TafsirSourceId.tazkirul ? 'tazkirul' : 'mukhtasar',
-      );
+      final stored = switch (next) {
+        TafsirSourceId.tazkirul => 'tazkirul',
+        TafsirSourceId.ibnKathir => 'ibn_kathir',
+        TafsirSourceId.mukhtasar => 'mukhtasar',
+      };
+      await prefs.setString(prefStorageKey, stored);
     } catch (_) {
       // Ignore storage persistence errors cleanly.
     }
   }
 
-  SurahTazkirulData? getCachedSurah(int surahId) => _cache[surahId];
+  SurahTazkirulData? getCachedSurah(int surahId, {String lang = 'th'}) =>
+      _cache[_cacheKey(surahId, lang)];
 
   /// Clears in-memory cached surahs (e.g. after an OTA content patch is applied).
   void clearCache() {
@@ -198,17 +248,139 @@ class TazkirulTafsirService {
     _pending.clear();
   }
 
-  Future<SurahTazkirulData> loadSurah(int surahId) {
-    if (surahId < 1 || surahId > 114) {
-      return Future.value(SurahTazkirulData.empty(surahId));
+  /// Clears in-memory cached surahs for a single language (`'th'` or `'en'`).
+  void clearCacheForLang(String lang) {
+    final prefix = '${normalizeLang(lang)}:';
+    _cache.removeWhere((key, _) => key.startsWith(prefix));
+    _pending.removeWhere((key, _) => key.startsWith(prefix));
+  }
+
+  Future<File?> _diskCacheFile(int surahId, String lang) async {
+    if (kIsWeb) return null;
+    try {
+      final supportDir = await getApplicationSupportDirectory();
+      final fileName =
+          normalizeLang(lang) == 'en' ? 'en_$surahId.json' : '$surahId.json';
+      return File('${supportDir.path}/tafsir/tazkirul/$fileName');
+    } catch (_) {
+      return null;
     }
-    final cached = _cache[surahId];
-    if (cached != null) return Future.value(cached);
+  }
 
-    final existing = _pending[surahId];
-    if (existing != null) return existing;
+  Future<SurahTazkirulData?> _readFromDisk(int surahId, String lang) async {
+    final file = await _diskCacheFile(surahId, lang);
+    if (file == null) return null;
+    try {
+      if (!await file.exists()) return null;
+      final raw = await file.readAsString(encoding: utf8);
+      if (raw.trim().isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic> && decoded['passages'] is List) {
+        return SurahTazkirulData.fromJson(decoded);
+      }
+    } catch (e) {
+      debugPrint('TazkirulTafsirService: corrupt disk cache $lang:$surahId: $e');
+    }
+    return null;
+  }
 
-    final future = () async {
+  Future<void> _writeToDiskAtomic(
+    int surahId,
+    String lang,
+    String rawJson,
+  ) async {
+    final file = await _diskCacheFile(surahId, lang);
+    if (file == null) return;
+    try {
+      await file.parent.create(recursive: true);
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(rawJson, encoding: utf8, flush: true);
+      await tmp.rename(file.path);
+    } catch (e) {
+      debugPrint('TazkirulTafsirService: failed disk write $lang:$surahId: $e');
+    }
+  }
+
+  Future<String> _fetchFromCdnWithRetry(
+    int surahId, {
+    required String lang,
+    http.Client? httpClient,
+  }) async {
+    final ownsClient = httpClient == null;
+    final client = httpClient ?? http.Client();
+    final uri = Uri.parse(buildCdnUrl(surahId, lang: lang));
+
+    try {
+      for (var attempt = 0; attempt < 2; attempt++) {
+        try {
+          final resp = await client
+              .get(uri, headers: const {'Accept': 'application/json'})
+              .timeout(_requestTimeout);
+          if (resp.statusCode == 200) {
+            return utf8.decode(resp.bodyBytes);
+          }
+          final retryable = resp.statusCode == 429 || resp.statusCode >= 500;
+          if (retryable && attempt == 0) {
+            await Future<void>.delayed(_retryBackoff);
+            continue;
+          }
+          throw TazkirulLoadException(
+            surahId: surahId,
+            lang: lang,
+            statusCode: resp.statusCode,
+            message: 'HTTP ${resp.statusCode}',
+          );
+        } on TazkirulLoadException {
+          rethrow;
+        } on SocketException catch (e) {
+          if (attempt == 0) {
+            await Future<void>.delayed(_retryBackoff);
+            continue;
+          }
+          throw TazkirulLoadException(
+            surahId: surahId,
+            lang: lang,
+            isOffline: true,
+            message: e.message,
+          );
+        } on TimeoutException catch (e) {
+          if (attempt == 0) {
+            await Future<void>.delayed(_retryBackoff);
+            continue;
+          }
+          throw TazkirulLoadException(
+            surahId: surahId,
+            lang: lang,
+            isOffline: true,
+            message: e.message ?? 'Request timed out',
+          );
+        } on http.ClientException catch (e) {
+          if (attempt == 0) {
+            await Future<void>.delayed(_retryBackoff);
+            continue;
+          }
+          throw TazkirulLoadException(
+            surahId: surahId,
+            lang: lang,
+            isOffline: true,
+            message: e.message,
+          );
+        }
+      }
+      throw TazkirulLoadException(
+        surahId: surahId,
+        lang: lang,
+        message: 'Failed after retry',
+      );
+    } finally {
+      if (ownsClient) {
+        client.close();
+      }
+    }
+  }
+
+  Future<SurahTazkirulData?> _tryLoadBundledThai(int surahId) async {
+    try {
       final raw = await rootBundle.loadString(
         'assets/tafsir/tazkirul/$surahId.json',
       );
@@ -236,20 +408,86 @@ class TazkirulTafsirService {
             }
           }
         }
-        final data = SurahTazkirulData.fromJson(decoded);
-        _cache[surahId] = data;
-        _pending.remove(surahId);
-        return data;
+        return SurahTazkirulData.fromJson(decoded);
       }
-      throw const FormatException('Invalid Tazkirul surah payload');
-    }()
-        .catchError((Object err) {
-      _pending.remove(surahId);
-      debugPrint('Error loading Tazkirul tafsir for surah $surahId: $err');
-      return SurahTazkirulData.empty(surahId);
-    });
+    } catch (_) {
+      // Bundled asset may be unavailable in isolated unit tests; fall back to disk/CDN.
+    }
+    return null;
+  }
 
-    _pending[surahId] = future;
+  Future<SurahTazkirulData> loadSurah(
+    int surahId, {
+    String lang = 'th',
+    http.Client? httpClient,
+    bool forceRefresh = false,
+  }) {
+    if (surahId < 1 || surahId > 114) {
+      return Future.value(SurahTazkirulData.empty(surahId));
+    }
+    final normalizedLang = normalizeLang(lang);
+    final key = _cacheKey(surahId, normalizedLang);
+
+    if (!forceRefresh) {
+      final cached = _cache[key];
+      if (cached != null) return Future.value(cached);
+
+      final existing = _pending[key];
+      if (existing != null) return existing;
+    }
+
+    final future = () async {
+      if (normalizedLang == 'th' && httpClient == null && !forceRefresh) {
+        final bundled = await _tryLoadBundledThai(surahId);
+        if (bundled != null) {
+          _cache[key] = bundled;
+          return bundled;
+        }
+      }
+
+      if (!forceRefresh) {
+        final diskData = await _readFromDisk(surahId, normalizedLang);
+        if (diskData != null) {
+          _cache[key] = diskData;
+          return diskData;
+        }
+      }
+
+      final rawJson = await _fetchFromCdnWithRetry(
+        surahId,
+        lang: normalizedLang,
+        httpClient: httpClient,
+      );
+      final dynamic decoded;
+      try {
+        decoded = jsonDecode(rawJson);
+      } on FormatException catch (e) {
+        throw TazkirulLoadException(
+          surahId: surahId,
+          lang: normalizedLang,
+          message: 'Invalid JSON: ${e.message}',
+        );
+      }
+      if (decoded is! Map<String, dynamic> || decoded['passages'] is! List) {
+        throw TazkirulLoadException(
+          surahId: surahId,
+          lang: normalizedLang,
+          message: 'Invalid Tazkirul surah payload',
+        );
+      }
+
+      final data = SurahTazkirulData.fromJson(decoded);
+      _cache[key] = data;
+      await _writeToDiskAtomic(surahId, normalizedLang, rawJson);
+      return data;
+    }();
+
+    _pending[key] = future;
+    future.whenComplete(() {
+      if (identical(_pending[key], future)) {
+        _pending.remove(key);
+      }
+    }).ignore();
     return future;
   }
 }

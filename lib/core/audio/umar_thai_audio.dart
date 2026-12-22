@@ -1,5 +1,5 @@
 const String umarThaiAssetCdnOrigin =
-    'https://thai-quran-assets.doxman13.workers.dev';
+    'https://cdn.quran-th.com';
 
 const String umarThaiReciterNameTh = 'คุณอุมัร อภิชาต สุจิตวรรณศรี';
 const String umarThaiReciterNameEn = 'Umar Aphichat Sujitwansri';

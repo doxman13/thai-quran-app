@@ -96,8 +96,43 @@ class OfflineQuranDatabaseService {
     );
   }
 
+  static final Map<int, Map<String, List<Map<String, dynamic>>>>
+      _surahWordsCache = {};
+
+  /// Returns cached word-by-word records for [verseKey] if its surah was preloaded.
+  static List<Map<String, dynamic>>? getCachedVerseWords(String verseKey) {
+    final surahId = int.tryParse(verseKey.split(':').first);
+    if (surahId == null) return null;
+    return _surahWordsCache[surahId]?[verseKey];
+  }
+
+  /// Preloads and caches all word-by-word records for [surahId] (`1..114`).
+  static Future<Map<String, List<Map<String, dynamic>>>> getSurahWords(
+    int surahId,
+  ) async {
+    final cached = _surahWordsCache[surahId];
+    if (cached != null) return cached;
+    final db = await database;
+    final rows = await db.query(
+      'words',
+      where: 'verse_key LIKE ?',
+      whereArgs: ['$surahId:%'],
+      orderBy: 'position ASC',
+    );
+    final grouped = <String, List<Map<String, dynamic>>>{};
+    for (final row in rows) {
+      final vk = row['verse_key']?.toString() ?? '';
+      if (vk.isEmpty) continue;
+      grouped.putIfAbsent(vk, () => <Map<String, dynamic>>[]).add(row);
+    }
+    _surahWordsCache[surahId] = grouped;
+    return grouped;
+  }
+
   /// Get all word-by-word records for a specific verse ('1:1', '18:74')
   static Future<List<Map<String, dynamic>>> getVerseWords(String verseKey) async {
+    final cached = getCachedVerseWords(verseKey);
+    if (cached != null) return cached;
     final db = await database;
     return await db.query(
       'words',
@@ -687,6 +722,7 @@ class OfflineQuranDatabaseService {
       }
 
       if (hasWords) {
+        _surahWordsCache.clear();
         for (final entry in words.entries) {
           // Key format: "<surah>:<ayah>:<position>" (e.g. "3:170:9")
           final parts = entry.key.toString().split(':');

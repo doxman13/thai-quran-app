@@ -15,12 +15,15 @@ import '../providers/stats_provider.dart';
 import '../providers/supabase_provider.dart';
 import '../providers/translation_manager_provider.dart';
 import '../services/app_update_service.dart';
+import '../services/offline_tafsir_manager.dart';
 import '../services/remote_content_service.dart';
 import '../shared/shared.dart';
 import '../theme/app_theme.dart';
 import '../widgets/support_dialog.dart';
 import '../widgets/tajweed_color_guide_sheet.dart';
+import '../widgets/transliteration_guide_sheet.dart';
 import '../widgets/offline_mushaf_sheet.dart';
+import '../widgets/offline_tafsir_sheet.dart';
 import '../widgets/translation_download_dialog.dart';
 import '../widgets/auth_bottom_sheet.dart';
 import '../widgets/reciter_picker_sheet.dart';
@@ -872,6 +875,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                   _RevealListTile(
+                    icon: Icons.record_voice_over_rounded,
+                    iconBg: colors.primaryLight,
+                    iconColor: colors.primary,
+                    title: isThai
+                        ? 'คำอ่าน (อักษรอังกฤษ)'
+                        : 'Transliteration',
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          onPressed: () => TransliterationGuideSheet.show(
+                            context,
+                            colors: colors,
+                          ),
+                          style: TextButton.styleFrom(
+                            foregroundColor: colors.primary,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(
+                            isThai ? 'คู่มืออ่าน' : 'Guide',
+                            style: GoogleFonts.notoSansThai(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Switch.adaptive(
+                          value: settings.showTransliteration,
+                          activeThumbColor: colors.primary,
+                          onChanged: (val) =>
+                              settings.setShowTransliteration(val),
+                        ),
+                      ],
+                    ),
+                    onTap: () => settings.setShowTransliteration(
+                      !settings.showTransliteration,
+                    ),
+                  ),
+                  _RevealListTile(
                     icon: Icons.auto_awesome_rounded,
                     iconBg: const Color(0xFFFEF3C7),
                     iconColor: const Color(0xFFB45309),
@@ -923,6 +971,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       context,
                       colors: colors,
                     ),
+                  ),
+                  ListenableBuilder(
+                    listenable: OfflineTafsirManager.instance,
+                    builder: (context, _) {
+                      final tafsirDl = OfflineTafsirManager.instance;
+                      final subtitle = tafsirDl.activePack != null
+                          ? (isThai
+                              ? 'กำลังดาวน์โหลด ${tafsirDl.completed}/${tafsirDl.total} ซูเราะฮฺ...'
+                              : 'Downloading ${tafsirDl.completed}/${tafsirDl.total} surahs...')
+                          : (isThai
+                              ? 'บันทึกอิบนุกะษีรและตัซกีรุลกุรอานไว้อ่านไม่ใช้เน็ต'
+                              : 'Save Ibn Kathir & Tazkirul Quran for offline use');
+                      return _RevealListTile(
+                        icon: Icons.menu_book_outlined,
+                        iconBg: colors.primaryLight,
+                        iconColor: colors.primary,
+                        title: isThai
+                            ? 'ดาวน์โหลดตัฟซีรออฟไลน์'
+                            : 'Offline Tafsir Packs',
+                        subtitle: subtitle,
+                        onTap: () => OfflineTafsirSheet.show(
+                          context,
+                          colors: colors,
+                        ),
+                      );
+                    },
                   ),
                   _RevealListTile(
                     icon: Icons.restart_alt_rounded,

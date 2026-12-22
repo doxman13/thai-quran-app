@@ -6,8 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../theme/app_theme.dart';
 
-const String kWhatsNewPrefsKey = 'whats_new_2026_12_v6';
-const int kWhatsNewSlideCount = 1;
+const String kWhatsNewPrefsKey = 'whats_new_2026_12_v7';
+const int kWhatsNewSlideCount = 3;
 
 /// Exact welcome green palette matching `WelcomeSplashCanvas` (`assets/quran-th-logo-clean.svg`).
 const Color _kHeaderGreen = Color(0xFF0E5C59);
@@ -125,6 +125,373 @@ class _WhatsNewBannerState extends State<WhatsNewBanner> {
     } else {
       _handleDismiss();
     }
+  }
+
+  Widget _buildMiniTabPill(
+    AppThemeColors colors,
+    String label, {
+    bool active = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: active ? colors.primary : colors.surfaceMuted,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: GoogleFonts.notoSansThai(
+          fontSize: 10.5,
+          fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+          color: active ? Colors.white : colors.textMuted,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildIbnKathirGraphic(AppThemeColors colors, bool isThai) {
+    return Container(
+      height: 172,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: colors.surfaceMuted,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.borderSoft),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          // Top card: 3-source Tafsir switcher
+          Positioned(
+            top: 14,
+            left: 14,
+            right: 22,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: colors.borderSoft),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.04),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Center(
+                      child: _buildMiniTabPill(
+                        colors,
+                        isThai ? 'อัลมุคตะศ็อร' : 'Mukhtasar',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Center(
+                      child: _buildMiniTabPill(
+                        colors,
+                        isThai ? 'ตัซกีรุลฯ' : 'Tazkirul',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Center(
+                      child: _buildMiniTabPill(
+                        colors,
+                        isThai ? 'อิบนุกะษีร' : 'Ibn Kathir',
+                        active: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // Corner-peeking parchment Book Mode card
+          Positioned(
+            bottom: -1,
+            left: 24,
+            right: -1,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14, 11, 16, 12),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(16),
+                ),
+                border: Border.all(color: colors.mushafGoldBorder),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.07),
+                    blurRadius: 12,
+                    offset: const Offset(0, -2),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.menu_book_rounded,
+                        size: 16,
+                        color: colors.primary,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          isThai
+                              ? 'โหมดหนังสือ · 114 ซูเราะฮฺ'
+                              : 'Book Mode · 114 Surahs',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.notoSansThai(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: colors.primary,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.primaryLight,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          'TH / EN',
+                          style: GoogleFonts.notoSans(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: colors.primary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceMuted,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+                          textDirection: TextDirection.rtl,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: 'UthmanicHafs',
+                            fontSize: 14.5,
+                            color: colors.textStrong,
+                            height: 1.5,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Container(
+                          width: 28,
+                          height: 1,
+                          color: colors.borderSoft,
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          isThai
+                              ? 'ด้วยพระนามของอัลลอฮฺ ผู้ทรงกรุณาปรานี...'
+                              : 'In the Name of Allah, the Most Gracious...',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.notoSansThai(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w500,
+                            color: colors.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTransliterationGraphic(AppThemeColors colors, bool isThai) {
+    return Container(
+      height: 172,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: colors.surfaceMuted,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.borderSoft),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          // Top card: Arabic + italicized transliteration
+          Positioned(
+            top: 14,
+            left: 14,
+            right: 22,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: colors.borderSoft),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.04),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'بِسْمِ ٱللَّهِ ٱلرَّحْمَـٰنِ ٱلرَّحِيمِ',
+                    textDirection: TextDirection.rtl,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: 'UthmanicHafs',
+                      fontSize: 15.5,
+                      color: colors.textStrong,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    "bis'mi l-lahi l-raḥmāni l-raḥīmi",
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.notoSans(
+                      fontSize: 11.5,
+                      fontStyle: FontStyle.italic,
+                      color: colors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // Corner-peeking card: Symbol audio guide sample
+          Positioned(
+            bottom: -1,
+            left: 24,
+            right: -1,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 16, 13),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(16),
+                ),
+                border: Border.all(color: colors.mushafGoldBorder),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.07),
+                    blurRadius: 12,
+                    offset: const Offset(0, -2),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.primary,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      'dh · ذ',
+                      style: GoogleFonts.notoSans(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          isThai ? 'คู่มืออ่านสัญลักษณ์' : 'Pronunciation Guide',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.notoSansThai(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: colors.textStrong,
+                          ),
+                        ),
+                        Text(
+                          isThai
+                              ? 'เสียงกอรีรายคำ 13 สัญลักษณ์'
+                              : '13 symbols with Qari word audio',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.notoSansThai(
+                            fontSize: 11,
+                            color: colors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: colors.primaryLight,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.volume_up_rounded,
+                      size: 17,
+                      color: colors.primary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildLoopPill(
@@ -473,6 +840,32 @@ class _WhatsNewBannerState extends State<WhatsNewBanner> {
                                 setState(() => _currentIndex = index);
                               },
                               children: [
+                                _buildSlide(
+                                  colors: colors,
+                                  graphic: _buildIbnKathirGraphic(
+                                    colors,
+                                    isThai,
+                                  ),
+                                  title: isThai
+                                      ? 'ตัฟซีรอิบนุกะษีร ครบ 114 ซูเราะฮฺ'
+                                      : 'Tafsir Ibn Kathir · 114 Surahs',
+                                  highlightLine: isThai
+                                      ? 'ฉบับย่อ (Abridged) อ่านโหมดหนังสือ รองรับไทยและอังกฤษ พร้อมเก็บไว้อ่านออฟไลน์'
+                                      : 'Abridged edition in Book Mode (Thai & English), cached for offline reading',
+                                ),
+                                _buildSlide(
+                                  colors: colors,
+                                  graphic: _buildTransliterationGraphic(
+                                    colors,
+                                    isThai,
+                                  ),
+                                  title: isThai
+                                      ? 'คำอ่านอักษรอังกฤษและคู่มือฟังเสียง'
+                                      : 'Transliteration & Audio Guide',
+                                  highlightLine: isThai
+                                      ? 'ตัวช่วยฝึกอ่านพร้อมตัวอย่างเสียงกอรีรายคำ 13 สัญลักษณ์สำคัญ'
+                                      : 'Beginner reading aid with 13 symbol tips & real Qari word audio',
+                                ),
                                 _buildSlide(
                                   colors: colors,
                                   graphic: _buildAudioLoopGraphic(

@@ -1351,6 +1351,13 @@ class _VerseCardState extends State<VerseCard> {
               ),
             ),
           ),
+        if (settings.showTransliteration) ...[
+          const SizedBox(height: 10),
+          VerseTransliterationLine(
+            verseKey: '${widget.verse.surahId}:${widget.verse.id}',
+            fontSize: (settings.translationFontSize - 0.5).clamp(13.0, 18.0),
+          ),
+        ],
         if (includeWordByWord && settings.showWordByWord) ...[
           const SizedBox(height: 14),
           WordByWordView(

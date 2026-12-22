@@ -278,6 +278,10 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
   String _wordByWordLanguage = 'th'; // 'th', 'en', 'ms'
   String get wordByWordLanguage => _wordByWordLanguage;
 
+  // Transliteration line display setting (default off)
+  bool _showTransliteration = false;
+  bool get showTransliteration => _showTransliteration;
+
   // Tajweed color rules setting
   bool _showTajweedColors = false;
   bool get showTajweedColors => _showTajweedColors;
@@ -610,6 +614,7 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
     _keepAwake = prefs.getBool('keepAwake') ?? true;
     _showWordByWord = prefs.getBool('showWordByWord') ?? false;
     _wordByWordLanguage = prefs.getString('wordByWordLanguage') ?? 'th';
+    _showTransliteration = prefs.getBool('showTransliteration') ?? false;
     _showFootnotes = prefs.getBool('showFootnotes') ?? true;
     _showTajweedColors = prefs.getBool('showTajweedColors') ?? false;
     _thaiFontFamily = prefs.getString('thaiFontFamily') ?? 'Noto Sans Thai';
@@ -814,6 +819,15 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
     await _markSettingsChanged(prefs);
   }
 
+  Future<void> setShowTransliteration(bool value) async {
+    if (_showTransliteration == value) return;
+    _showTransliteration = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('showTransliteration', value);
+    await _markSettingsChanged(prefs);
+  }
+
   void setWordByWordLanguage(String lang) async {
     if (_wordByWordLanguage == lang) return;
     _wordByWordLanguage = lang;
@@ -935,6 +949,7 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
     _readingDisplayMode = quranTranslationMode;
     _showWordByWord = false;
     _wordByWordLanguage = 'th';
+    _showTransliteration = false;
     _showTajweedColors = false;
     _showFootnotes = true;
     _keepAwake = true;
@@ -958,6 +973,7 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
     await prefs.setBool('alwaysShowTranslation', showTranslationText);
     await prefs.setBool('showWordByWord', _showWordByWord);
     await prefs.setString('wordByWordLanguage', _wordByWordLanguage);
+    await prefs.setBool('showTransliteration', _showTransliteration);
     await prefs.setBool('showTajweedColors', _showTajweedColors);
     await prefs.setBool('showFootnotes', _showFootnotes);
     await prefs.setBool('keepAwake', _keepAwake);

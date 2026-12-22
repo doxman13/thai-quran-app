@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../data/quran_foundation_repository.dart';
+import '../models/mushaf_models.dart';
+import 'background_download_service.dart';
 
 /// App-wide singleton managing background offline Mushaf downloads so
 /// closing bottom sheets or navigating between screens never interrupts
@@ -38,10 +40,25 @@ class MushafOfflineDownloadManager extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _prepareNotifications() async {
+    await ensureDownloadNotificationsInitialized();
+    await requestNotificationPermission();
+  }
+
+  String _progressBody(
+    int done,
+    int totalCount, {
+    required bool isThai,
+  }) =>
+      isThai
+          ? 'กำลังดาวน์โหลดมุศหัฟ ($done/$totalCount หน้า)'
+          : 'Downloading Mushaf ($done/$totalCount pages)';
+
   Future<void> startDownload({
     required QuranFoundationRepository repo,
     required int mushafId,
     bool isDark = false,
+    bool isThai = true,
   }) async {
     if (isDownloading) return;
     if (mushafId != 1 && mushafId != 19) return;
@@ -52,9 +69,36 @@ class MushafOfflineDownloadManager extends ChangeNotifier {
     _cancelled = false;
     notifyListeners();
 
+    final throttler = DownloadNotificationThrottler();
+    final editionTitle = mushafTypeById(mushafId).name;
+    var notifPrepared = false;
+    var finished = false;
+
+    final notifReady = _prepareNotifications().then((_) {
+      notifPrepared = true;
+      if (!finished &&
+          !_cancelled &&
+          activeMushafId == mushafId &&
+          !throttler.hasEmitted &&
+          completed < total) {
+        throttler.markEmitted(completed);
+        unawaited(
+          showDownloadProgressNotification(
+            id: mushafDownloadNotificationId,
+            title: editionTitle,
+            body: _progressBody(completed, total, isThai: isThai),
+            progress: completed,
+            maxProgress: total,
+          ),
+        );
+      }
+    });
+
     final future = () async {
+      var didThrow = false;
+      ({int completed, int failed})? result;
       try {
-        await repo.downloadFullMushaf(
+        result = await repo.downloadFullMushaf(
           mushafId: mushafId,
           isDark: isDark,
           isCancelled: () => _cancelled,
@@ -63,13 +107,57 @@ class MushafOfflineDownloadManager extends ChangeNotifier {
             total = totalCount;
             counts = {...counts, mushafId: done};
             notifyListeners();
+
+            if (!_cancelled &&
+                notifPrepared &&
+                done < totalCount &&
+                throttler.shouldEmit(done)) {
+              unawaited(
+                showDownloadProgressNotification(
+                  id: mushafDownloadNotificationId,
+                  title: editionTitle,
+                  body: _progressBody(done, totalCount, isThai: isThai),
+                  progress: done,
+                  maxProgress: totalCount,
+                ),
+              );
+            }
           },
         );
+      } catch (_) {
+        didThrow = true;
+        rethrow;
       } finally {
+        finished = true;
+        final wasCancelled = _cancelled;
         activeMushafId = null;
         _cancelled = false;
         _activeFuture = null;
         await refreshCounts(repo, isDark: isDark);
+        await notifReady;
+
+        final finalCount = counts[mushafId] ?? 0;
+        if (wasCancelled) {
+          await cancelDownloadNotification(mushafDownloadNotificationId);
+        } else if (!didThrow &&
+            finalCount >= total &&
+            (result?.failed ?? 0) == 0) {
+          await showDownloadCompleteNotification(
+            id: mushafDownloadNotificationId,
+            title: editionTitle,
+            body: isThai
+                ? 'ดาวน์โหลดมุศหัฟครบ 604 หน้าแล้ว'
+                : 'Mushaf download complete (604 pages)',
+          );
+        } else {
+          await showDownloadFailedNotification(
+            id: mushafDownloadNotificationId,
+            title: editionTitle,
+            body: isThai
+                ? 'ดาวน์โหลดไม่สำเร็จ ($finalCount/$total หน้า) แตะเพื่อลองใหม่'
+                : 'Download incomplete ($finalCount/$total pages) — tap to retry',
+          );
+        }
       }
     }();
 
@@ -81,6 +169,7 @@ class MushafOfflineDownloadManager extends ChangeNotifier {
     if (!isDownloading) return;
     _cancelled = true;
     notifyListeners();
+    unawaited(cancelDownloadNotification(mushafDownloadNotificationId));
   }
 
   Future<void> deleteOfflineMushaf(
