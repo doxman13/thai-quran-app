@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import 'background_download_service.dart';
 import 'ibn_kathir_tafsir_service.dart';
 import 'tazkirul_tafsir_service.dart';
 
@@ -155,7 +156,6 @@ class OfflineTafsirManager extends ChangeNotifier {
   int total = OfflineTafsirPack.totalSurahs;
   bool _cancelled = false;
   bool hasLoadedCounts = false;
-  Future<void>? _activeFuture;
 
   Map<OfflineTafsirPack, OfflineTafsirCacheStats> stats = {
     for (final pack in OfflineTafsirPack.values)
@@ -164,15 +164,26 @@ class OfflineTafsirManager extends ChangeNotifier {
 
   Map<OfflineTafsirPack, OfflineTafsirDownloadException?> errors = {};
 
+  OfflineTafsirPack? get activeDownloadingPack => activePack;
   bool get isDownloading => activePack != null;
+  bool isDownloadingPack(OfflineTafsirPack pack) => activePack == pack;
   bool get isCancelling => _cancelled && isDownloading;
+  int get totalCount => OfflineTafsirPack.totalSurahs;
+
+  int completedCount(OfflineTafsirPack pack) =>
+      activePack == pack ? completed : statsFor(pack).cachedSurahs;
 
   OfflineTafsirCacheStats statsFor(OfflineTafsirPack pack) =>
       stats[pack] ??
       const OfflineTafsirCacheStats(cachedSurahs: 0, totalBytes: 0);
 
+  OfflineTafsirCacheStats cachedStats(OfflineTafsirPack pack) => statsFor(pack);
+
   OfflineTafsirDownloadException? errorFor(OfflineTafsirPack pack) =>
       errors[pack];
+
+  OfflineTafsirDownloadException? lastError(OfflineTafsirPack pack) =>
+      errorFor(pack);
 
   Future<Directory?> _packDir(OfflineTafsirPack pack) async {
     if (kIsWeb) return null;
@@ -409,9 +420,27 @@ class OfflineTafsirManager extends ChangeNotifier {
     }
   }
 
-  /// Deletes ONLY [pack]'s disk cache files (`1..114`) and evicts ONLY that
-  /// language's entries from the corresponding in-memory cache.
+  Future<void> _cleanupTempFiles(OfflineTafsirPack pack) async {
+    final dir = await _packDir(pack);
+    if (dir == null || !dir.existsSync()) return;
+    for (var surahId = 1; surahId <= OfflineTafsirPack.totalSurahs; surahId++) {
+      final tmp = File('${dir.path}/${pack.diskFileName(surahId)}.tmp');
+      if (tmp.existsSync()) {
+        try {
+          tmp.deleteSync();
+        } catch (_) {}
+      }
+    }
+  }
+
+  /// Deletes ONLY [pack]'s disk cache files (`1..114`), evicts ONLY that
+  /// language's entries from the corresponding in-memory cache, refreshes
+  /// [pack]'s cached stats, and notifies listeners.
+  ///
+  /// Blocked while [pack] is actively downloading.
   Future<void> clearPack(OfflineTafsirPack pack) async {
+    if (isDownloadingPack(pack)) return;
+
     switch (pack) {
       case OfflineTafsirPack.ibnKathirTh:
       case OfflineTafsirPack.ibnKathirEn:
@@ -421,24 +450,35 @@ class OfflineTafsirManager extends ChangeNotifier {
     }
 
     final dir = await _packDir(pack);
-    if (dir == null || !await dir.exists()) return;
-
-    for (var surahId = 1; surahId <= OfflineTafsirPack.totalSurahs; surahId++) {
-      final baseName = pack.diskFileName(surahId);
-      final file = File('${dir.path}/$baseName');
-      if (await file.exists()) {
-        try {
-          await file.delete();
-        } catch (_) {}
-      }
-      final tmp = File('${dir.path}/$baseName.tmp');
-      if (await tmp.exists()) {
-        try {
-          await tmp.delete();
-        } catch (_) {}
+    if (dir != null && await dir.exists()) {
+      for (var surahId = 1;
+          surahId <= OfflineTafsirPack.totalSurahs;
+          surahId++) {
+        final baseName = pack.diskFileName(surahId);
+        final file = File('${dir.path}/$baseName');
+        if (await file.exists()) {
+          try {
+            await file.delete();
+          } catch (_) {}
+        }
+        final tmp = File('${dir.path}/$baseName.tmp');
+        if (await tmp.exists()) {
+          try {
+            await tmp.delete();
+          } catch (_) {}
+        }
       }
     }
+
+    errors = {...errors}..remove(pack);
+    stats = {
+      ...stats,
+      pack: await getCachedCount(pack),
+    };
+    notifyListeners();
   }
+
+  Future<void> refreshStats() => refreshAllCounts();
 
   Future<void> refreshAllCounts() async {
     final updated = <OfflineTafsirPack, OfflineTafsirCacheStats>{};
@@ -450,8 +490,23 @@ class OfflineTafsirManager extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _prepareNotifications() async {
+    await ensureDownloadNotificationsInitialized();
+    await requestNotificationPermission();
+  }
+
+  String _progressBody(
+    int done,
+    int totalCount, {
+    required bool isThai,
+  }) =>
+      isThai
+          ? 'กำลังดาวน์โหลด $done/$totalCount ซูเราะฮฺ...'
+          : 'Downloading $done/$totalCount surahs...';
+
   Future<void> startDownload(
     OfflineTafsirPack pack, {
+    bool isThai = true,
     http.Client? httpClient,
   }) async {
     if (isDownloading) return;
@@ -462,6 +517,31 @@ class OfflineTafsirManager extends ChangeNotifier {
     _cancelled = false;
     errors = {...errors}..remove(pack);
     notifyListeners();
+
+    final throttler = DownloadNotificationThrottler();
+    final packTitle = pack.title(isThai: isThai);
+    var notifPrepared = false;
+    var finished = false;
+
+    final notifReady = _prepareNotifications().then((_) {
+      notifPrepared = true;
+      if (!finished &&
+          !_cancelled &&
+          activePack == pack &&
+          !throttler.hasEmitted &&
+          completed < total) {
+        throttler.markEmitted(completed);
+        unawaited(
+          showDownloadProgressNotification(
+            id: tafsirDownloadNotificationId,
+            title: packTitle,
+            body: _progressBody(completed, total, isThai: isThai),
+            progress: completed,
+            maxProgress: total,
+          ),
+        );
+      }
+    });
 
     final future = () async {
       try {
@@ -481,6 +561,21 @@ class OfflineTafsirManager extends ChangeNotifier {
               ),
             };
             notifyListeners();
+
+            if (!_cancelled &&
+                notifPrepared &&
+                done < totalCount &&
+                throttler.shouldEmit(done)) {
+              unawaited(
+                showDownloadProgressNotification(
+                  id: tafsirDownloadNotificationId,
+                  title: packTitle,
+                  body: _progressBody(done, totalCount, isThai: isThai),
+                  progress: done,
+                  maxProgress: totalCount,
+                ),
+              );
+            }
           },
         );
       } on OfflineTafsirDownloadException catch (e) {
@@ -497,37 +592,58 @@ class OfflineTafsirManager extends ChangeNotifier {
           ),
         };
       } finally {
+        finished = true;
+        final wasCancelled = _cancelled;
+        final packError = errors[pack];
+        if (wasCancelled) {
+          await _cleanupTempFiles(pack);
+        }
         activePack = null;
         _cancelled = false;
-        _activeFuture = null;
         await refreshAllCounts();
+        await notifReady;
+
+        if (wasCancelled) {
+          await cancelDownloadNotification(tafsirDownloadNotificationId);
+        } else if (packError != null || !statsFor(pack).isComplete) {
+          final doneCount = statsFor(pack).cachedSurahs;
+          await showDownloadFailedNotification(
+            id: tafsirDownloadNotificationId,
+            title: packTitle,
+            body: isThai
+                ? 'ดาวน์โหลดไม่สำเร็จ ($doneCount/$total ซูเราะฮฺ) แตะเพื่อลองใหม่'
+                : 'Download incomplete ($doneCount/$total surahs) — tap to resume',
+          );
+        } else {
+          await showDownloadCompleteNotification(
+            id: tafsirDownloadNotificationId,
+            title: packTitle,
+            body: isThai
+                ? 'ดาวน์โหลดครบ $total ซูเราะฮฺแล้ว พร้อมใช้งานออฟไลน์'
+                : 'Downloaded all $total surahs for offline reading',
+          );
+        }
       }
     }();
 
-    _activeFuture = future;
     await future;
   }
 
-  void cancelDownload() {
+  void cancelDownload([OfflineTafsirPack? pack]) {
     if (!isDownloading) return;
+    if (pack != null && activePack != pack) return;
     _cancelled = true;
     notifyListeners();
+    unawaited(cancelDownloadNotification(tafsirDownloadNotificationId));
   }
 
   Future<void> clearPackAndRefresh(OfflineTafsirPack pack) async {
-    if (isDownloading) {
-      if (activePack == pack) {
-        cancelDownload();
-        await _activeFuture;
-      } else {
-        return;
-      }
-    }
+    if (isDownloading) return;
     await clearPack(pack);
     errors = {...errors}..remove(pack);
     stats = {
       ...stats,
-      pack: const OfflineTafsirCacheStats(cachedSurahs: 0, totalBytes: 0),
+      pack: await getCachedCount(pack),
     };
     notifyListeners();
   }

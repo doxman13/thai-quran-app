@@ -1944,6 +1944,7 @@ class _MushafReaderSettingsSheetState
                                         repo: widget.foundationRepository!,
                                         mushafId: mushaf.id,
                                         isDark: isDarkTheme,
+                                        isThai: settings.isThai,
                                       ),
                                     )
                                 : null),

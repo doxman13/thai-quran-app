@@ -308,6 +308,7 @@ class _OfflineMushafSheetState extends State<OfflineMushafSheet> {
                                           repo: widget.repository,
                                           mushafId: mushaf.id,
                                           isDark: isDark,
+                                          isThai: isThai,
                                         ),
                                       )
                                   : null,

@@ -59,14 +59,6 @@ class _OfflineTafsirSheetState extends State<OfflineTafsirSheet> {
     unawaited(_manager.refreshAllCounts());
   }
 
-  @override
-  void dispose() {
-    if (_manager.isDownloading) {
-      _manager.cancelDownload();
-    }
-    super.dispose();
-  }
-
   bool _resolveIsThai(BuildContext context) {
     if (widget.isThai != null) return widget.isThai!;
     try {
@@ -366,7 +358,7 @@ class _OfflineTafsirSheetState extends State<OfflineTafsirSheet> {
                                 TextButton(
                                   onPressed: _manager.isCancelling
                                       ? null
-                                      : _manager.cancelDownload,
+                                      : () => _manager.cancelDownload(pack),
                                   style: TextButton.styleFrom(
                                     visualDensity: VisualDensity.compact,
                                     foregroundColor: colors.danger,
@@ -385,11 +377,25 @@ class _OfflineTafsirSheetState extends State<OfflineTafsirSheet> {
                                 ),
                               ],
                             ),
+                            Text(
+                              isThai
+                                  ? 'ดาวน์โหลดต่อในพื้นหลังได้แม้ปิดหน้าต่างนี้'
+                                  : 'Continues downloading in the background if you close this sheet',
+                              style: GoogleFonts.notoSansThai(
+                                fontSize: 11,
+                                color: colors.textMuted,
+                              ),
+                            ),
                           ] else if (!isLoadingCounts && !isComplete) ...[
                             const SizedBox(height: 10),
                             FilledButton.icon(
                               onPressed: !_manager.isDownloading
-                                  ? () => unawaited(_manager.startDownload(pack))
+                                  ? () => unawaited(
+                                        _manager.startDownload(
+                                          pack,
+                                          isThai: isThai,
+                                        ),
+                                      )
                                   : null,
                               style: FilledButton.styleFrom(
                                 backgroundColor: colors.primary,

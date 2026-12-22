@@ -11,6 +11,7 @@ import 'package:thai_quran_app/data/quran_foundation_repository.dart';
 import 'package:thai_quran_app/models/mushaf_models.dart';
 import 'package:thai_quran_app/providers/mushaf_reading_provider.dart';
 import 'package:thai_quran_app/screens/mushaf_reader_screen.dart';
+import 'package:thai_quran_app/services/background_download_service.dart';
 import 'package:thai_quran_app/services/mushaf_offline_download_manager.dart';
 import 'package:thai_quran_app/theme/app_theme.dart';
 import 'package:thai_quran_app/widgets/tajweed_color_guide_sheet.dart';
@@ -425,7 +426,13 @@ void main() {
   });
 
   group('MushafOfflineDownloadManager', () {
+    tearDown(debugResetDownloadNotificationsForTest);
+
     test('tracks progress, blocks duplicate concurrent downloads, and cleans up on finish/delete', () async {
+      final events = <DownloadNotificationEvent>[];
+      debugSkipPlatformNotificationPlugin = true;
+      debugDownloadNotificationObserver = events.add;
+
       final repo = _FakeOfflineRepository();
       final manager = MushafOfflineDownloadManager.forTest();
 
@@ -433,7 +440,11 @@ void main() {
       expect(manager.hasLoadedCounts, isTrue);
       expect(manager.counts, {1: 0, 19: 0});
 
-      final firstFuture = manager.startDownload(repo: repo, mushafId: 19);
+      final firstFuture = manager.startDownload(
+        repo: repo,
+        mushafId: 19,
+        isThai: true,
+      );
       expect(manager.isDownloading, isTrue);
       expect(manager.activeMushafId, 19);
 
@@ -452,9 +463,50 @@ void main() {
       expect(manager.activeMushafId, isNull);
       expect(manager.counts[19], 604);
 
+      expect(
+        events.every((e) => e.id == mushafDownloadNotificationId),
+        isTrue,
+      );
+      expect(
+        events.any(
+          (e) =>
+              e.kind == DownloadNotificationKind.progress && e.progress == 120,
+        ),
+        isTrue,
+      );
+      expect(events.last.kind, DownloadNotificationKind.complete);
+      expect(events.last.body, 'ดาวน์โหลดมุศหัฟครบ 604 หน้าแล้ว');
+
       await manager.deleteOfflineMushaf(repo, 19);
       expect(manager.counts[19], 0);
       expect(repo.deletedIds, [19]);
+    });
+
+    test('cancelling Mushaf download dismisses notification cleanly', () async {
+      final events = <DownloadNotificationEvent>[];
+      debugSkipPlatformNotificationPlugin = true;
+      debugDownloadNotificationObserver = events.add;
+
+      final repo = _FakeOfflineRepository();
+      final manager = MushafOfflineDownloadManager.forTest();
+
+      final future = manager.startDownload(
+        repo: repo,
+        mushafId: 1,
+        isThai: false,
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      repo.emitProgress(30, 604);
+      manager.cancelDownload();
+      expect(manager.isCancelling, isTrue);
+
+      repo.finishDownload(30);
+      await future;
+
+      expect(manager.isDownloading, isFalse);
+      expect(events.last.kind, DownloadNotificationKind.cancelled);
+      expect(events.last.id, mushafDownloadNotificationId);
     });
   });
 

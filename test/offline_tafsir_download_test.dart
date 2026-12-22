@@ -9,6 +9,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:thai_quran_app/services/background_download_service.dart';
 import 'package:thai_quran_app/services/ibn_kathir_tafsir_service.dart';
 import 'package:thai_quran_app/services/offline_tafsir_manager.dart';
 import 'package:thai_quran_app/services/tazkirul_tafsir_service.dart';
@@ -74,6 +75,7 @@ void main() {
   });
 
   tearDown(() async {
+    debugResetDownloadNotificationsForTest();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(pathProviderChannel, null);
     if (await tempSupportDir.exists()) {
@@ -302,17 +304,110 @@ void main() {
         closeTo(0.40, 0.001),
       );
     });
+
+    test(
+        'startDownload emits throttled progress and completion notifications, and clearPack is blocked while active',
+        () async {
+      final events = <DownloadNotificationEvent>[];
+      debugSkipPlatformNotificationPlugin = true;
+      debugDownloadNotificationObserver = events.add;
+
+      final client = MockClient((request) async {
+        final match = RegExp(r'/(\d+)\.json$').firstMatch(request.url.path);
+        final surahId = int.parse(match!.group(1)!);
+        return http.Response.bytes(
+          utf8.encode(_sampleTazkirulJson(surahId)),
+          200,
+        );
+      });
+
+      final downloadFuture = manager.startDownload(
+        OfflineTafsirPack.tazkirulEn,
+        isThai: true,
+        httpClient: client,
+      );
+      expect(manager.isDownloadingPack(OfflineTafsirPack.tazkirulEn), isTrue);
+
+      // Blocked while active
+      await manager.clearPack(OfflineTafsirPack.tazkirulEn);
+      expect(manager.isDownloadingPack(OfflineTafsirPack.tazkirulEn), isTrue);
+
+      await downloadFuture;
+
+      expect(manager.isDownloading, isFalse);
+      expect(
+        manager.cachedStats(OfflineTafsirPack.tazkirulEn).isComplete,
+        isTrue,
+      );
+      expect(events, isNotEmpty);
+      expect(
+        events.every((e) => e.id == tafsirDownloadNotificationId),
+        isTrue,
+      );
+      final progressEvents =
+          events.where((e) => e.kind == DownloadNotificationKind.progress);
+      expect(progressEvents, isNotEmpty);
+      // Throttled: far fewer than 114 progress notifications
+      expect(progressEvents.length, lessThan(40));
+      expect(events.last.kind, DownloadNotificationKind.complete);
+      expect(events.last.body, contains('114'));
+    });
+
+    test(
+        'startDownload cancel preserves completed surahs, cleans .tmp, and dismisses notification',
+        () async {
+      final events = <DownloadNotificationEvent>[];
+      debugSkipPlatformNotificationPlugin = true;
+      debugDownloadNotificationObserver = events.add;
+
+      var fetched = 0;
+      final client = MockClient((request) async {
+        fetched++;
+        final match = RegExp(r'/(\d+)\.json$').firstMatch(request.url.path);
+        final surahId = int.parse(match!.group(1)!);
+        if (fetched >= 8) {
+          manager.cancelDownload(OfflineTafsirPack.ibnKathirEn);
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+        return http.Response.bytes(
+          utf8.encode(_sampleIbnKathirJson(surahId, lang: 'en')),
+          200,
+        );
+      });
+
+      await manager.startDownload(
+        OfflineTafsirPack.ibnKathirEn,
+        isThai: false,
+        httpClient: client,
+      );
+
+      expect(manager.isDownloading, isFalse);
+      final stats = manager.cachedStats(OfflineTafsirPack.ibnKathirEn);
+      expect(stats.cachedSurahs, greaterThan(0));
+      expect(stats.cachedSurahs, lessThan(114));
+
+      final dir = Directory('${tempSupportDir.path}/tafsir/ibn_kathir');
+      final tmpFiles = (await dir.list().toList())
+          .where((e) => e.path.endsWith('.tmp'))
+          .toList();
+      expect(tmpFiles, isEmpty);
+      expect(events.last.kind, DownloadNotificationKind.cancelled);
+      expect(events.last.id, tafsirDownloadNotificationId);
+    });
   });
 
   group('OfflineTafsirSheet widget tests', () {
     setUp(() {
+      debugSkipPlatformNotificationPlugin = true;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(pathProviderChannel, null);
     });
 
     testWidgets('renders all 3 packs cleanly in Thai and English',
         (tester) async {
-      final fakeManager = _FakeWidgetTafsirManager();
+      final fakeManager = _FakeWidgetTafsirManager(
+        supportDirPathOverride: tempSupportDir.path,
+      );
 
       // Thai mode
       await tester.pumpWidget(
@@ -371,6 +466,7 @@ void main() {
         'shows partial resume copy, complete badge, and confirmation dialog for clearPack',
         (tester) async {
       final fakeManager = _FakeWidgetTafsirManager(
+        supportDirPathOverride: tempSupportDir.path,
         initialStats: {
           OfflineTafsirPack.ibnKathirTh: const OfflineTafsirCacheStats(
             cachedSurahs: 60,
@@ -428,10 +524,14 @@ void main() {
       );
     });
 
-    testWidgets('disposing OfflineTafsirSheet cancels active download cleanly',
+    testWidgets(
+        'closing OfflineTafsirSheet does NOT cancel background download and reopening shows live progress & completion',
         (tester) async {
       final gate = Completer<void>();
-      final fakeManager = _FakeWidgetTafsirManager(downloadGate: gate);
+      final fakeManager = _FakeWidgetTafsirManager(
+        downloadGate: gate,
+        supportDirPathOverride: tempSupportDir.path,
+      );
 
       await tester.pumpWidget(
         MaterialApp(
@@ -446,18 +546,96 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      unawaited(fakeManager.startDownload(OfflineTafsirPack.tazkirulEn));
+      final downloadFuture = fakeManager.startDownload(
+        OfflineTafsirPack.tazkirulEn,
+        isThai: true,
+      );
       await tester.pump();
       expect(fakeManager.isDownloading, isTrue);
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(
+        find.text('ดาวน์โหลดต่อในพื้นหลังได้แม้ปิดหน้าต่างนี้'),
+        findsOneWidget,
+      );
 
-      // Unmount / close sheet -> dispose() should trigger cancelDownload()
+      // Unmount / close sheet -> download MUST continue in background!
       await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      expect(fakeManager.isDownloading, isTrue);
+      expect(fakeManager.isCancelling, isFalse);
+
+      // Simulate progress while sheet is closed, then reopen sheet.
+      fakeManager.emitProgress(42);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: OfflineTafsirSheet(
+              colors: AppTheme.colors(isDark: false),
+              manager: fakeManager,
+              isThai: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.text('กำลังดาวน์โหลด 42/114 ซูเราะฮฺ...'), findsOneWidget);
+
+      // Complete download while reopened sheet is visible
+      gate.complete();
+      await downloadFuture;
+      await tester.pumpAndSettle();
+      expect(fakeManager.isDownloading, isFalse);
+      expect(find.text('ครบ 114 ซูเราะฮฺ · 1.0 MB'), findsOneWidget);
+    });
+
+    testWidgets('explicit Cancel button stops download and preserves progress',
+        (tester) async {
+      final gate = Completer<void>();
+      final fakeManager = _FakeWidgetTafsirManager(
+        downloadGate: gate,
+        supportDirPathOverride: tempSupportDir.path,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: OfflineTafsirSheet(
+              colors: AppTheme.colors(isDark: false),
+              manager: fakeManager,
+              isThai: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final downloadFuture = fakeManager.startDownload(
+        OfflineTafsirPack.tazkirulEn,
+        isThai: false,
+      );
+      await tester.pump();
+      expect(
+        find.text('Continues downloading in the background if you close this sheet'),
+        findsOneWidget,
+      );
+
+      fakeManager.emitProgress(25);
+      await tester.pump();
+      expect(find.text('Downloading 25/114 surahs...'), findsOneWidget);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
       expect(fakeManager.isCancelling, isTrue);
 
       gate.complete();
+      await downloadFuture;
       await tester.pumpAndSettle();
       expect(fakeManager.isDownloading, isFalse);
+      expect(
+        fakeManager.statsFor(OfflineTafsirPack.tazkirulEn).cachedSurahs,
+        25,
+      );
+      expect(find.text('Resume (25/114)'), findsOneWidget);
     });
   });
 }
@@ -465,16 +643,30 @@ void main() {
 class _FakeWidgetTafsirManager extends OfflineTafsirManager {
   final Map<OfflineTafsirPack, OfflineTafsirCacheStats> _backingStats;
   final Completer<void>? downloadGate;
+  void Function(int completed, int total)? _activeOnProgress;
+  OfflineTafsirPack? _activeFakePack;
 
   _FakeWidgetTafsirManager({
     Map<OfflineTafsirPack, OfflineTafsirCacheStats>? initialStats,
     this.downloadGate,
+    super.supportDirPathOverride,
   })  : _backingStats = {
           for (final pack in OfflineTafsirPack.values)
             pack: initialStats?[pack] ??
                 const OfflineTafsirCacheStats(cachedSurahs: 0, totalBytes: 0),
         },
         super.forTest();
+
+  void emitProgress(int completed) {
+    final pack = _activeFakePack;
+    if (pack != null) {
+      _backingStats[pack] = OfflineTafsirCacheStats(
+        cachedSurahs: completed,
+        totalBytes: completed * 1024,
+      );
+    }
+    _activeOnProgress?.call(completed, 114);
+  }
 
   @override
   Future<OfflineTafsirCacheStats> getCachedCount(OfflineTafsirPack pack) async {
@@ -495,10 +687,14 @@ class _FakeWidgetTafsirManager extends OfflineTafsirManager {
     bool Function()? isCancelled,
     http.Client? httpClient,
   }) async {
+    _activeFakePack = pack;
+    _activeOnProgress = onProgress;
     onProgress(_backingStats[pack]?.cachedSurahs ?? 0, 114);
     if (downloadGate != null) {
       await downloadGate!.future;
     }
+    _activeOnProgress = null;
+    _activeFakePack = null;
     if (isCancelled?.call() == true) return;
     _backingStats[pack] = const OfflineTafsirCacheStats(
       cachedSurahs: 114,

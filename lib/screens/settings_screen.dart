@@ -15,6 +15,7 @@ import '../providers/stats_provider.dart';
 import '../providers/supabase_provider.dart';
 import '../providers/translation_manager_provider.dart';
 import '../services/app_update_service.dart';
+import '../services/offline_tafsir_manager.dart';
 import '../services/remote_content_service.dart';
 import '../shared/shared.dart';
 import '../theme/app_theme.dart';
@@ -971,20 +972,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       colors: colors,
                     ),
                   ),
-                  _RevealListTile(
-                    icon: Icons.menu_book_outlined,
-                    iconBg: colors.primaryLight,
-                    iconColor: colors.primary,
-                    title: isThai
-                        ? 'ดาวน์โหลดตัฟซีรออฟไลน์'
-                        : 'Offline Tafsir Packs',
-                    subtitle: isThai
-                        ? 'บันทึกอิบนุกะษีรและตัซกีรุลกุรอานไว้อ่านไม่ใช้เน็ต'
-                        : 'Save Ibn Kathir & Tazkirul Quran for offline use',
-                    onTap: () => OfflineTafsirSheet.show(
-                      context,
-                      colors: colors,
-                    ),
+                  ListenableBuilder(
+                    listenable: OfflineTafsirManager.instance,
+                    builder: (context, _) {
+                      final tafsirDl = OfflineTafsirManager.instance;
+                      final subtitle = tafsirDl.activePack != null
+                          ? (isThai
+                              ? 'กำลังดาวน์โหลด ${tafsirDl.completed}/${tafsirDl.total} ซูเราะฮฺ...'
+                              : 'Downloading ${tafsirDl.completed}/${tafsirDl.total} surahs...')
+                          : (isThai
+                              ? 'บันทึกอิบนุกะษีรและตัซกีรุลกุรอานไว้อ่านไม่ใช้เน็ต'
+                              : 'Save Ibn Kathir & Tazkirul Quran for offline use');
+                      return _RevealListTile(
+                        icon: Icons.menu_book_outlined,
+                        iconBg: colors.primaryLight,
+                        iconColor: colors.primary,
+                        title: isThai
+                            ? 'ดาวน์โหลดตัฟซีรออฟไลน์'
+                            : 'Offline Tafsir Packs',
+                        subtitle: subtitle,
+                        onTap: () => OfflineTafsirSheet.show(
+                          context,
+                          colors: colors,
+                        ),
+                      );
+                    },
                   ),
                   _RevealListTile(
                     icon: Icons.restart_alt_rounded,
