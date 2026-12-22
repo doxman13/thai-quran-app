@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/settings_provider.dart';
@@ -257,7 +258,16 @@ class _TransliterationGuideSheetState extends State<TransliterationGuideSheet> {
 
     try {
       await _player.stop();
-      await _player.setUrl(item.audioUrl);
+      await _player.setAudioSource(
+        AudioSource.uri(
+          Uri.parse(item.audioUrl),
+          tag: MediaItem(
+            id: item.audioUrl,
+            title: '${item.symbol} (${item.transliteration})',
+            album: isThai ? 'คู่มืออ่านสัญลักษณ์' : 'Pronunciation Guide',
+          ),
+        ),
+      );
       if (!mounted) return;
       setState(() {
         _loadingIndex = null;
