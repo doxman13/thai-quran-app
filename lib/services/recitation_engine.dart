@@ -18,6 +18,8 @@ Future<int> _createOrtSessionInIsolate(
   required bool useDirectML,
 }) {
   return Isolate.run(() {
+    // Initialize the single process-wide OrtEnv here (the only isolate that
+    // calls OrtSession.fromFile / OrtEnv.instance.ptr).
     OrtEnv.instance.init();
     final opts = OrtSessionOptions()
       ..setIntraOpNumThreads(4)
@@ -38,7 +40,12 @@ Future<int> _createOrtSessionInIsolate(
       return address;
     } catch (_) {
       opts.release();
-      if (!useDirectML) rethrow;
+      if (!useDirectML) {
+        try {
+          OrtEnv.instance.release();
+        } catch (_) {}
+        rethrow;
+      }
       final fallbackOpts = OrtSessionOptions()
         ..setIntraOpNumThreads(4)
         ..setInterOpNumThreads(1)
@@ -46,6 +53,11 @@ Future<int> _createOrtSessionInIsolate(
       try {
         final session = OrtSession.fromFile(File(modelPath), fallbackOpts);
         return session.address;
+      } catch (_) {
+        try {
+          OrtEnv.instance.release();
+        } catch (_) {}
+        rethrow;
       } finally {
         fallbackOpts.release();
       }
@@ -432,10 +444,10 @@ class RecitationEngine {
     String? vocabPath,
   }) async {
     try {
-      // 1. Initialize ONNX environment
-      OrtEnv.instance.init();
-
-      // 2. Load CtcMatcher token dictionary and phoneme reference in background
+      // 1. Load CtcMatcher token dictionary and phoneme reference in background.
+      // (OrtEnv is initialized once inside _createOrtSessionInIsolate where
+      // OrtSession.fromFile consumes OrtEnv.instance.ptr, avoiding duplicate
+      // process-wide CreateEnv calls.)
       _matcher = await CtcMatcher.load(
         refPath: refPath,
         phrasesPath: phrasesPath,

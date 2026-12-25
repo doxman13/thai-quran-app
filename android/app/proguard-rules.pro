@@ -37,5 +37,9 @@
 -keep class * implements androidx.startup.Initializer { <init>(); }
 -keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
 
+# Keep ONNX Runtime classes/JNI references
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+
 # Ignore warnings from other libraries (like Firebase) that cause R8 to fail compilation
 -ignorewarnings

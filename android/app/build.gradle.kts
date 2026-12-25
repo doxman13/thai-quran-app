@@ -78,4 +78,19 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // Override onnxruntime_v2's transitive 1.23.2 AAR:
+    // 1.23.2 crashes with SIGILL on newer ARM64 SME chips (KleidiAI #26377) and
+    // SIGBUS on armeabi-v7a (unaligned LDRD on libc++ SSO short strings).
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+}
+
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "com.microsoft.onnxruntime" &&
+            requested.name == "onnxruntime-android"
+        ) {
+            useVersion("1.32.0")
+            because("Fix ARM64 KleidiAI SIGILL and armeabi-v7a unaligned LDRD SIGBUS present in 1.23.2")
+        }
+    }
 }
