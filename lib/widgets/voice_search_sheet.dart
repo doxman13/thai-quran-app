@@ -536,14 +536,14 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
   ) {
     final key = '${item.surah}:${item.ayah}';
     final details = _verseDetailsCache[key];
-    final preferredMushafId =
-        context.watch<MushafReadingProvider>().preferredMedinaMushafId();
-    final pageNumber = details?['page_number'] as int? ??
-        getMedinaMushafPageNumber(
-          item.surah,
-          item.ayah,
-          mushafId: preferredMushafId,
-        );
+    final displayMushafId =
+        context.watch<MushafReadingProvider>().displayMushafId;
+    final totalPages = getPagesCountForMushaf(displayMushafId);
+    final pageNumber = getMedinaMushafPageNumber(
+      item.surah,
+      item.ayah,
+      mushafId: displayMushafId,
+    ).clamp(1, totalPages);
 
     final surahNameEn = offlineSurahNamesEn[item.surah.toString()] ??
         widget.repository.getSurahName(item.surah.toString());

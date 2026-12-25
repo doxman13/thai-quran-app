@@ -5,6 +5,7 @@ import '../models/verse.dart';
 import '../data/quran_repository.dart';
 import '../providers/settings_provider.dart';
 import '../providers/translation_manager_provider.dart';
+import '../theme/thai_reading_typography.dart';
 import 'translation_constants.dart';
 import 'translation_hierarchy.dart';
 
@@ -301,7 +302,12 @@ TextStyle getTranslationTextStyle(
     );
   }
 
-  return GoogleFonts.notoSansThai(
+  final thaiFontFamily = Provider.of<SettingsProvider>(
+    context,
+    listen: false,
+  ).thaiFontFamily;
+  return thaiReadingTextStyle(
+    thaiFontFamily,
     fontSize: fontSize,
     height: height,
     fontWeight: fontWeight,

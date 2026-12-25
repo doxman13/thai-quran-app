@@ -22,7 +22,7 @@ class MushafOfflineDownloadManager extends ChangeNotifier {
   int completed = 0;
   int total = 604;
   bool _cancelled = false;
-  Map<int, int> counts = {1: 0, 19: 0};
+  Map<int, int> counts = {1: 0, 19: 0, 6: 0};
   bool hasLoadedCounts = false;
   Future<void>? _activeFuture;
 
@@ -35,7 +35,8 @@ class MushafOfflineDownloadManager extends ChangeNotifier {
   }) async {
     final c1 = await repo.countOfflinePages(mushafId: 1, isDark: isDark);
     final c19 = await repo.countOfflinePages(mushafId: 19, isDark: isDark);
-    counts = {1: c1, 19: c19};
+    final c6 = await repo.countOfflinePages(mushafId: 6, isDark: isDark);
+    counts = {1: c1, 19: c19, 6: c6};
     hasLoadedCounts = true;
     notifyListeners();
   }
@@ -61,11 +62,11 @@ class MushafOfflineDownloadManager extends ChangeNotifier {
     bool isThai = true,
   }) async {
     if (isDownloading) return;
-    if (mushafId != 1 && mushafId != 19) return;
+    if (mushafId != 1 && mushafId != 19 && mushafId != 6) return;
 
     activeMushafId = mushafId;
     completed = counts[mushafId] ?? 0;
-    total = 604;
+    total = mushafTypeById(mushafId).pageCount;
     _cancelled = false;
     notifyListeners();
 
@@ -146,8 +147,8 @@ class MushafOfflineDownloadManager extends ChangeNotifier {
             id: mushafDownloadNotificationId,
             title: editionTitle,
             body: isThai
-                ? 'ดาวน์โหลดมุศหัฟครบ 604 หน้าแล้ว'
-                : 'Mushaf download complete (604 pages)',
+                ? 'ดาวน์โหลดมุศหัฟครบ $total หน้าแล้ว'
+                : 'Mushaf download complete ($total pages)',
           );
         } else {
           await showDownloadFailedNotification(

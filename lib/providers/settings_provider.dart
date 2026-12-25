@@ -8,6 +8,7 @@ import '../data/translation_database.dart';
 import '../data/quran_repository.dart';
 import '../models/recitation_event.dart';
 import '../theme/app_theme.dart';
+import '../theme/thai_reading_typography.dart';
 import '../shared/translation_constants.dart';
 import '../shared/translation_hierarchy.dart';
 
@@ -265,7 +266,10 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
       _readingDisplayMode == quranTranslationMode;
   bool get alwaysShowArabic => showArabicText;
   bool get alwaysShowTranslation => showTranslationText;
-  String get arabicFontFamily => 'UthmanicHafs';
+  String _arabicFontFamily = 'UthmanicHafs';
+  String get arabicFontFamily => _arabicFontFamily;
+  int _preferredMushafId = 2;
+  int get preferredMushafId => _preferredMushafId;
   double get arabicFontSize => _arabicFontSize;
   double get translationFontSize => _translationFontSize;
   String _thaiFontFamily = 'Noto Sans Thai';
@@ -418,9 +422,9 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
           'keep_awake': _keepAwake,
           'reading_display_mode': _readingDisplayMode,
           'always_show_arabic': showArabicText,
-          'arabic_font_family': 'UthmanicHafs',
+          'arabic_font_family': _arabicFontFamily,
           'arabic_font_size': _arabicFontSize,
-          'thai_font_family': 'sans-serif',
+          'thai_font_family': _thaiFontFamily,
           'thai_font_size': _translationFontSize,
           'translation_font_size': _translationFontSize,
           // Legacy boolean columns kept for web backwards compat
@@ -435,6 +439,7 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
           'wbw_language': _wordByWordLanguage,
           'show_footnotes': _showFootnotes,
           'show_tajweed_colors': _showTajweedColors,
+          'preferred_mushaf_id': _preferredMushafId,
           'reciter_id': _reciterId,
           'updated_at': updatedAt.toUtc().toIso8601String(),
         };
@@ -448,6 +453,8 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
             ..remove('wbw_language')
             ..remove('show_footnotes')
             ..remove('show_tajweed_colors')
+            ..remove('preferred_mushaf_id')
+            ..remove('thai_font_family')
             ..remove('reciter_id');
           await client.from('user_settings').upsert(fallbackPayload, onConflict: 'user_id');
         }
@@ -534,12 +541,28 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
       _syncGlobalState();
 
       // Save to local SharedPreferences (excluding device-local isDarkMode)
+      _arabicFontFamily = _normalizeArabicFontFamily(
+        response['arabic_font_family']?.toString() ??
+            prefs.getString('arabicFontFamily'),
+      );
+      if (response['thai_font_family'] != null) {
+        _thaiFontFamily = normalizeThaiReadingFont(
+          response['thai_font_family']?.toString(),
+        );
+        await prefs.setString('thaiFontFamily', _thaiFontFamily);
+      }
+      if (response['preferred_mushaf_id'] != null) {
+        _preferredMushafId = _normalizePreferredMushafId(
+          int.tryParse(response['preferred_mushaf_id'].toString()),
+        );
+        await prefs.setInt('preferredMushafId', _preferredMushafId);
+      }
       await prefs.setString('themeColor', _themeColor);
       await prefs.setBool('keepAwake', _keepAwake);
       await prefs.setString('readingDisplayMode', _readingDisplayMode);
       await prefs.setBool('alwaysShowArabic', showArabicText);
       await prefs.setBool('alwaysShowTranslation', showTranslationText);
-      await prefs.setString('arabicFontFamily', 'UthmanicHafs');
+      await prefs.setString('arabicFontFamily', _arabicFontFamily);
       await prefs.setDouble('arabicFontSize', _arabicFontSize);
       await prefs.setDouble('translationFontSize', _translationFontSize);
       await prefs.setString('languageCode', _languageCode);
@@ -617,7 +640,15 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
     _showTransliteration = prefs.getBool('showTransliteration') ?? false;
     _showFootnotes = prefs.getBool('showFootnotes') ?? true;
     _showTajweedColors = prefs.getBool('showTajweedColors') ?? false;
-    _thaiFontFamily = prefs.getString('thaiFontFamily') ?? 'Noto Sans Thai';
+    _thaiFontFamily = normalizeThaiReadingFont(
+      prefs.getString('thaiFontFamily'),
+    );
+    _arabicFontFamily = _normalizeArabicFontFamily(
+      prefs.getString('arabicFontFamily'),
+    );
+    _preferredMushafId = _normalizePreferredMushafId(
+      prefs.getInt('preferredMushafId'),
+    );
     _voiceRecitationEnabled = prefs.getBool(_voiceRecitationEnabledKey) ?? true;
     _voiceRecitationAdaptiveNoise = true;
     final savedSensitivity = prefs.getString(_voiceRecitationSensitivityKey);
@@ -650,7 +681,6 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
           : quranTranslationMode;
       await prefs.setString('readingDisplayMode', _readingDisplayMode);
     }
-    await prefs.setString('arabicFontFamily', 'UthmanicHafs');
     _arabicFontSize = prefs.getDouble('arabicFontSize') ?? 28.0;
     _translationFontSize = prefs.getDouble('translationFontSize') ?? 16.0;
     _themeColor = _normalizeThemeColor(prefs.getString('themeColor') ?? 'teal');
@@ -853,11 +883,53 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
     );
   }
 
-  void setArabicFontFamily(String value) async {
-    if (value != 'UthmanicHafs') return;
+  static const Set<int> _validPreferredMushafIds = {1, 2, 6, 19, 21};
+
+  String _normalizeArabicFontFamily(String? value) =>
+      value == 'IndoPak' ? 'IndoPak' : 'UthmanicHafs';
+
+  int _normalizePreferredMushafId(int? id) =>
+      id != null && _validPreferredMushafIds.contains(id) ? id : 2;
+
+  Future<void> setArabicFontFamily(String family) async {
+    final normalized = _normalizeArabicFontFamily(family);
+    if (_arabicFontFamily == normalized) return;
+    _arabicFontFamily = normalized;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('arabicFontFamily', 'UthmanicHafs');
+    await prefs.setString('arabicFontFamily', normalized);
+    await _markSettingsChanged(prefs);
+    await _syncToSupabase();
+  }
+
+  Future<void> setArabicScriptStyle({
+    required String fontFamily,
+    required bool tajweedColors,
+  }) async {
+    final normalizedFont = _normalizeArabicFontFamily(fontFamily);
+    final normalizedTajweed =
+        normalizedFont == 'IndoPak' ? false : tajweedColors;
+    if (_arabicFontFamily == normalizedFont &&
+        _showTajweedColors == normalizedTajweed) {
+      return;
+    }
+    _arabicFontFamily = normalizedFont;
+    _showTajweedColors = normalizedTajweed;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('arabicFontFamily', normalizedFont);
+    await prefs.setBool('showTajweedColors', normalizedTajweed);
+    await _markSettingsChanged(prefs);
+    await _syncToSupabase();
+  }
+
+  Future<void> setPreferredMushafId(int mushafId) async {
+    final normalized = _normalizePreferredMushafId(mushafId);
+    if (_preferredMushafId == normalized) return;
+    _preferredMushafId = normalized;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('preferredMushafId', normalized);
     await _markSettingsChanged(prefs);
     await _syncToSupabase();
   }
@@ -922,27 +994,32 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
     await _markSettingsChanged(prefs);
   }
 
-  void setShowTajweedColors(bool value) async {
+  Future<void> setShowTajweedColors(bool value) async {
     if (_showTajweedColors == value) return;
     _showTajweedColors = value;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('showTajweedColors', value);
     await _markSettingsChanged(prefs);
+    await _syncToSupabase();
   }
 
-  void setThaiFontFamily(String value) async {
-    if (_thaiFontFamily == value) return;
-    _thaiFontFamily = value;
+  Future<void> setThaiFontFamily(String value) async {
+    final normalized = normalizeThaiReadingFont(value);
+    if (_thaiFontFamily == normalized) return;
+    _thaiFontFamily = normalized;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('thaiFontFamily', value);
+    await prefs.setString('thaiFontFamily', normalized);
     await _markSettingsChanged(prefs);
+    await _syncToSupabase();
   }
 
   /// Restores all typography, display mode, word-by-word, footnotes, keepAwake,
   /// and translation slots to default values (matching Web's handleResetDefaults).
   Future<void> resetToDefaults() async {
+    _arabicFontFamily = 'UthmanicHafs';
+    _preferredMushafId = 2;
     _arabicFontSize = 28.0;
     _translationFontSize = 18.0;
     _thaiFontFamily = 'Noto Sans Thai';
@@ -965,6 +1042,8 @@ class SettingsProvider extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
 
     final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('arabicFontFamily', _arabicFontFamily);
+    await prefs.setInt('preferredMushafId', _preferredMushafId);
     await prefs.setDouble('arabicFontSize', _arabicFontSize);
     await prefs.setDouble('translationFontSize', _translationFontSize);
     await prefs.setString('thaiFontFamily', _thaiFontFamily);

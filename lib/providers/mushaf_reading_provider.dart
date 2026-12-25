@@ -185,7 +185,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     final now = DateTime.now();
-    final type = mushafTypeById(mushafId);
+    final targetPage = _pageCountForMushaf(mushafId);
     final profile = MushafProfile(
       id: 'mushaf-free-$mushafId',
       userId: 'local',
@@ -194,7 +194,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
       mushafId: mushafId,
       planMode: 'free_read',
       startPage: 1,
-      targetPage: type.pageCount,
+      targetPage: targetPage,
       currentPage: 1,
       sortOrder: -1,
       isArchived: false,
@@ -404,14 +404,21 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  int _pageCountForMushaf(int mushafId) {
+    return visibleMushafTypeIds.contains(mushafId)
+        ? getPagesCountForMushaf(mushafId)
+        : mushafTypeById(mushafId).pageCount;
+  }
+
   int preferredMedinaMushafId() {
-    final current = mushafTypeById(_displayMushafId);
-    return current.pageCount == 604 ? _displayMushafId : 2;
+    return visibleMushafTypeIds.contains(_displayMushafId)
+        ? _displayMushafId
+        : 2;
   }
 
   int effectiveMushafIdForProfile(MushafProfile profile) {
     if (profile.isFreeRead) return profile.mushafId;
-    return mushafTypeById(profile.mushafId).pageCount == 604
+    return visibleMushafTypeIds.contains(profile.mushafId)
         ? preferredMedinaMushafId()
         : profile.mushafId;
   }
@@ -422,7 +429,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     int? overrideDisplayMushafId,
   }) {
     if (profile.isFreeRead ||
-        mushafTypeById(profile.mushafId).pageCount != 604) {
+        !visibleMushafTypeIds.contains(profile.mushafId)) {
       return (
         startPage: profile.startPage,
         targetPage: profile.targetPage,
@@ -460,7 +467,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     int? overrideDisplayMushafId,
   }) {
     if (profile.isFreeRead ||
-        mushafTypeById(profile.mushafId).pageCount != 604) {
+        !visibleMushafTypeIds.contains(profile.mushafId)) {
       return _clampInt(displayPage, profile.startPage, profile.targetPage);
     }
     final displayMushaf = overrideDisplayMushafId ?? preferredMedinaMushafId();
@@ -524,7 +531,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
   }) async {
     final targetMushafId = mushafId ?? preferredMedinaMushafId();
     final freeProfile = freeReadProfileForMushaf(targetMushafId);
-    final pageCount = mushafTypeById(targetMushafId).pageCount;
+    final pageCount = _pageCountForMushaf(targetMushafId);
     final page = _clampInt(pageNumber, 1, pageCount);
     final furthestPage = page > freeProfile.furthestUnreadPage
         ? page
@@ -553,12 +560,17 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   MushafRecentReading? latestRecentForSurah(int surahNumber) {
     final now = DateTime.now().toUtc();
-    final range = getMedinaSurahPageRange(surahNumber);
+    final canonicalRange = getMedinaSurahPageRange(surahNumber, mushafId: 2);
     final candidates = _recentReadings.where((reading) {
-      final mType = mushafTypeById(reading.mushafId);
-      if (mType.pageCount != 604) return false;
-      if (reading.pageNumber < range.startPage ||
-          reading.pageNumber > range.endPage) {
+      if (!visibleMushafTypeIds.contains(reading.mushafId)) return false;
+      final identity = _resolveRecentIdentity(reading);
+      final readingMushafId = identity.isFree ? reading.mushafId : 2;
+      final readingRange = getMedinaSurahPageRange(
+        surahNumber,
+        mushafId: readingMushafId,
+      );
+      if (reading.pageNumber < readingRange.startPage ||
+          reading.pageNumber > readingRange.endPage) {
         return false;
       }
       if (reading.surahId != null &&
@@ -566,7 +578,10 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
           reading.surahId! <= 114) {
         return reading.surahId == surahNumber;
       }
-      return getSurahsOnMedinaPage(reading.pageNumber).contains(surahNumber);
+      return getSurahsOnMedinaPage(
+        reading.pageNumber,
+        mushafId: readingMushafId,
+      ).contains(surahNumber);
     }).toList()
       ..sort(
         (a, b) => sanitizeSyncTimestamp(b.updatedAt, now: now).normalized
@@ -578,8 +593,11 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     // Check if active profiles have higher progress in this Surah
     for (final p in _profiles) {
       if (p.deletedAt != null || p.isArchived) continue;
+      if (!visibleMushafTypeIds.contains(p.mushafId)) continue;
+      final pMushafId = p.isFreeRead ? p.mushafId : 2;
+      final pRange = getMedinaSurahPageRange(surahNumber, mushafId: pMushafId);
       final pPage = p.lastViewedPage;
-      if (pPage > range.startPage && pPage <= range.endPage) {
+      if (pPage > pRange.startPage && pPage <= pRange.endPage) {
         if (newest == null ||
             pPage > newest.pageNumber ||
             p.updatedAt.isAfter(newest.updatedAt)) {
@@ -597,9 +615,13 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     if (newest == null) return null;
+    final newestIdentity = _resolveRecentIdentity(newest);
+    final newestRange = newestIdentity.isFree
+        ? getMedinaSurahPageRange(surahNumber, mushafId: newest.mushafId)
+        : canonicalRange;
     // Only offer resume when progress moved past the Surah's opening page.
-    return newest.pageNumber > range.startPage &&
-            newest.pageNumber <= range.endPage
+    return newest.pageNumber > newestRange.startPage &&
+            newest.pageNumber <= newestRange.endPage
         ? newest
         : null;
   }
@@ -628,7 +650,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     final profile = _profiles[index];
     if (profile.isFreeRead) return;
 
-    final pageCount = mushafTypeById(profile.mushafId).pageCount;
+    final pageCount = _pageCountForMushaf(profile.mushafId);
     final start = _clampInt(startPage, 1, pageCount);
     final target = _clampInt(targetPage, start, pageCount);
     final current = resetProgress
@@ -665,7 +687,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
         'Only $maxActiveMushafProfiles active Mushaf profiles are allowed.',
       );
     }
-    final pageCount = mushafTypeById(mushafId).pageCount;
+    final pageCount = _pageCountForMushaf(mushafId);
     final start = _clampInt(startPage, 1, pageCount);
     final target = _clampInt(targetPage, start, pageCount);
     final now = DateTime.now();
@@ -703,7 +725,9 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     required int surahNumber,
     required QuranFoundationRepository repository,
   }) async {
-    final pageCount = mushafTypeById(mushafId).pageCount;
+    final pageCount = visibleMushafTypeIds.contains(mushafId)
+        ? getPagesCountForMushaf(2)
+        : _pageCountForMushaf(mushafId);
     await createPageRangeProfile(
       name: name,
       mushafId: mushafId,
@@ -719,7 +743,9 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     required int juzNumber,
     required QuranFoundationRepository repository,
   }) async {
-    final pageCount = mushafTypeById(mushafId).pageCount;
+    final pageCount = visibleMushafTypeIds.contains(mushafId)
+        ? getPagesCountForMushaf(2)
+        : _pageCountForMushaf(mushafId);
     await createPageRangeProfile(
       name: name,
       mushafId: mushafId,
@@ -1095,7 +1121,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
   }) {
     final page = profile.lastViewedPage;
     final isFree = profile.isFreeRead || profile.isArchived;
-    final isMedina = mushafTypeById(profile.mushafId).pageCount == 604;
+    final isMedina = visibleMushafTypeIds.contains(profile.mushafId);
     final int? resolvedPreferredSurah = !isFree
         ? null
         : isMedina
@@ -1703,7 +1729,10 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
         if (pageNum <= 1) continue;
 
         final isFree = profile.isFreeRead;
-        final surahId = getPrimarySurahOnMedinaPage(pageNum);
+        final surahId = getPrimarySurahOnMedinaPage(
+          pageNum,
+          mushafId: isFree ? profile.mushafId : 2,
+        );
         final resolvedKey = isFree ? 'free:surah:$surahId' : 'profile:${profile.id}';
 
         final existingIndex = reconciledRecent.indexWhere((r) {

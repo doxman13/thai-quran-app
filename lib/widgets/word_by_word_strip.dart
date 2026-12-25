@@ -9,6 +9,7 @@ import '../providers/settings_provider.dart';
 import '../providers/translation_manager_provider.dart';
 import '../shared/quran_translation_helper.dart';
 import '../theme/app_theme.dart';
+import '../theme/thai_reading_typography.dart';
 
 /// Helper function to resolve the word-by-word language automatically
 /// based strictly on the currently selected primary translation.
@@ -354,10 +355,15 @@ class _WordByWordViewState extends State<WordByWordView> {
                               Expanded(
                                 child: Text(
                                   translationTh,
-                                  style: GoogleFonts.notoSansThai(
+                                  style: thaiReadingTextStyle(
+                                    Provider.of<SettingsProvider>(ctx).thaiFontFamily,
                                     fontSize: selectedLang == 'th' ? 15 : 13.5,
-                                    fontWeight: selectedLang == 'th' ? FontWeight.w700 : FontWeight.w500,
-                                    color: selectedLang == 'th' ? modalColors.textStrong : modalColors.foreground,
+                                    fontWeight: selectedLang == 'th'
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: selectedLang == 'th'
+                                        ? modalColors.textStrong
+                                        : modalColors.foreground,
                                   ),
                                 ),
                               ),
@@ -618,6 +624,10 @@ class _WordByWordViewState extends State<WordByWordView> {
     final audioUrl = _getCanonicalWordAudioUrl(widget.verseKey, wordIndexOneBased);
 
     final colors = context.appColors;
+    final thaiFont = context.watch<SettingsProvider>().thaiFontFamily;
+    final glossText = translation.isNotEmpty ? translation : transliteration;
+    final isThaiGloss = effectiveLang == 'th' ||
+        RegExp(r'[\u0E00-\u0E7F]').hasMatch(glossText);
     final baseColor = colors.surfaceMuted;
     final activeColor = colors.primaryLight;
 
@@ -672,16 +682,25 @@ class _WordByWordViewState extends State<WordByWordView> {
               const SizedBox(height: 4),
               // Word Translation (in selected translation language)
               Text(
-                translation.isNotEmpty ? translation : transliteration,
+                glossText,
                 textDirection: TextDirection.ltr,
                 textAlign: TextAlign.center,
-                style: GoogleFonts.notoSansThai(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
-                  color: isHidden
-                      ? Colors.transparent
-                      : (isPlaying ? colors.primary : colors.foreground),
-                ),
+                style: isThaiGloss
+                    ? thaiReadingTextStyle(
+                        thaiFont,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: isHidden
+                            ? Colors.transparent
+                            : (isPlaying ? colors.primary : colors.foreground),
+                      )
+                    : GoogleFonts.notoSans(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: isHidden
+                            ? Colors.transparent
+                            : (isPlaying ? colors.primary : colors.foreground),
+                      ),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -930,11 +949,18 @@ class _WordByWordSheetState extends State<WordByWordSheet> {
                       const SizedBox(height: 6),
                       Text(
                         translationToShow,
-                        style: GoogleFonts.notoSansThai(
-                          fontSize: 14.5,
-                          height: 1.6,
-                          color: colorScheme.onSurface,
-                        ),
+                        style: _currentLang == 'th'
+                            ? thaiReadingTextStyle(
+                                context.watch<SettingsProvider>().thaiFontFamily,
+                                fontSize: 14.5,
+                                height: 1.6,
+                                color: colorScheme.onSurface,
+                              )
+                            : GoogleFonts.notoSans(
+                                fontSize: 14.5,
+                                height: 1.6,
+                                color: colorScheme.onSurface,
+                              ),
                       ),
                       const SizedBox(height: 16),
                     ],

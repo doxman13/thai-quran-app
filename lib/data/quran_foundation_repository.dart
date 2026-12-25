@@ -12,7 +12,6 @@ import 'package:path_provider/path_provider.dart';
 import '../models/mushaf_models.dart';
 import '../providers/settings_provider.dart';
 import '../services/tajweed_service.dart';
-import 'package:qcf_quran/qcf_quran.dart' as qcf;
 import 'medina_mushaf_pages.dart';
 
 class QuranFoundationConfig {
@@ -220,6 +219,8 @@ class QuranFoundationRepository {
         ? 'qcf_v4_pages'
         : mushafId == 1
         ? 'qcf_v2_pages'
+        : mushafId == 6
+        ? 'indopak_15_pages'
         : null;
     if (folder == null) return null;
     final uri = Uri.parse('$_r2CdnBaseUrl/mushaf/$folder/page_$safePage.json');
@@ -261,7 +262,10 @@ class QuranFoundationRepository {
     final safePage = _clampInt(pageNumber, 1, pageCount);
     final cached = _memoryPageCache['$mushafId:$safePage'];
     if (cached == null) return null;
-    if (mushafId == qcfPackageMushafId || mushafId == 11 || mushafId == 21) {
+    if (mushafId == qcfPackageMushafId ||
+        mushafId == 11 ||
+        mushafId == 21 ||
+        mushafId == 6) {
       return cached;
     }
     final fontFamily = getFontFamily(
@@ -480,6 +484,7 @@ class QuranFoundationRepository {
 
     final cacheKey = '$_cachePrefix:page:$mushafId:$resolvedMushafId:$safePage';
     final requiresRemoteFont = mushafId == 1 || mushafId == 19;
+    final usesR2Pages = mushafId == 1 || mushafId == 19 || mushafId == 6;
     final stageKey = '$mushafId:$safePage';
     _fetchStages[stageKey] = 'start(m=$mushafId,p=$safePage,dark=$isDark)';
 
@@ -591,8 +596,8 @@ class QuranFoundationRepository {
       return parsed;
     }
 
-    // For 1422H (V2) & 1439H+ (V4), prefer our R2 static CDN page JSON first to avoid QF quota limits.
-    if (requiresRemoteFont) {
+    // For 1422H (V2), 1439H+ (V4), and IndoPak 15-Line (6), prefer our R2 static CDN page JSON first to avoid QF quota limits.
+    if (usesR2Pages) {
       _fetchStages[stageKey] = 'r2Json';
       final r2Json = await _fetchR2PageJson(mushafId, safePage);
       if (r2Json != null) {
@@ -604,7 +609,7 @@ class QuranFoundationRepository {
         );
         _fetchStages[stageKey] = 'r2Hit->awaitFont';
         final fontOk = await fontLoadFuture;
-        if (!fontOk) {
+        if (requiresRemoteFont && !fontOk) {
           _throwFontLoadFailed(mushafId, safePage, isDark, v4Tajweed: v4Tajweed);
         }
         _fetchStages[stageKey] = 'done:r2';
@@ -663,13 +668,16 @@ class QuranFoundationRepository {
     required int mushafId,
     bool isDark = false,
   }) async {
-    if (mushafId == 2 || mushafId == 11 || mushafId == 21) return 604;
+    final totalPages = mushafTypeById(mushafId).pageCount;
+    if (mushafId == 2 || mushafId == 11 || mushafId == 21) return totalPages;
     if (kIsWeb) return 0;
     try {
+      final requiresDiskFont = mushafId == 1 || mushafId == 19;
       final supportDir = await getApplicationSupportDirectory();
       final jsonDir = Directory('${supportDir.path}/mushaf_pages/$mushafId');
       final fontsDir = Directory('${supportDir.path}/fonts');
-      if (!await jsonDir.exists() || !await fontsDir.exists()) return 0;
+      if (!await jsonDir.exists()) return 0;
+      if (requiresDiskFont && !await fontsDir.exists()) return 0;
       final jsonFiles = <String>{};
       await for (final entity in jsonDir.list(followLinks: false)) {
         if (entity is File) {
@@ -677,15 +685,18 @@ class QuranFoundationRepository {
         }
       }
       final fontFiles = <String>{};
-      await for (final entity in fontsDir.list(followLinks: false)) {
-        if (entity is File) {
-          fontFiles.add(entity.uri.pathSegments.last);
+      if (requiresDiskFont) {
+        await for (final entity in fontsDir.list(followLinks: false)) {
+          if (entity is File) {
+            fontFiles.add(entity.uri.pathSegments.last);
+          }
         }
       }
       var ready = 0;
-      for (var p = 1; p <= 604; p++) {
+      for (var p = 1; p <= totalPages; p++) {
         if (!jsonFiles.contains('p$p.json')) continue;
-        if (fontFiles.contains(getDiskFontFileName(mushafId, p))) {
+        if (!requiresDiskFont ||
+            fontFiles.contains(getDiskFontFileName(mushafId, p))) {
           ready++;
         }
       }
@@ -701,16 +712,20 @@ class QuranFoundationRepository {
     void Function(int completed, int total)? onProgress,
     bool Function()? isCancelled,
   }) async {
-    if (mushafId != 1 && mushafId != 19) {
-      return (completed: 604, failed: 0);
+    final totalPages = mushafTypeById(mushafId).pageCount;
+    if (mushafId != 1 && mushafId != 19 && mushafId != 6) {
+      return (completed: totalPages, failed: 0);
     }
     if (kIsWeb) return (completed: 0, failed: 0);
 
+    final requiresDiskFont = mushafId == 1 || mushafId == 19;
     final supportDir = await getApplicationSupportDirectory();
     final jsonDir = Directory('${supportDir.path}/mushaf_pages/$mushafId');
     final fontsDir = Directory('${supportDir.path}/fonts');
     if (!await jsonDir.exists()) await jsonDir.create(recursive: true);
-    if (!await fontsDir.exists()) await fontsDir.create(recursive: true);
+    if (requiresDiskFont && !await fontsDir.exists()) {
+      await fontsDir.create(recursive: true);
+    }
 
     var completed = 0;
     var failed = 0;
@@ -722,7 +737,7 @@ class QuranFoundationRepository {
     Future<void> worker() async {
       while (true) {
         if (isCancelled != null && isCancelled()) return;
-        if (nextPage > 604) return;
+        if (nextPage > totalPages) return;
         final page = nextPage++;
 
         final jFile = File('${jsonDir.path}/p$page.json');
@@ -741,16 +756,18 @@ class QuranFoundationRepository {
         }
 
         if (isCancelled != null && isCancelled()) return;
-        final diskFileName = getDiskFontFileName(mushafId, page);
-        final fontUrl = getFontUrl(mushafId, page, isDark: isDark);
-        final fFile = File('${fontsDir.path}/$diskFileName');
-        if (fontUrl != null && !await fFile.exists()) {
-          final fontOk = await DynamicFontLoader.downloadFontToDiskOnly(
-            diskFileName: diskFileName,
-            url: fontUrl,
-            client: downloadClient,
-          );
-          if (!fontOk) pageOk = false;
+        if (requiresDiskFont) {
+          final diskFileName = getDiskFontFileName(mushafId, page);
+          final fontUrl = getFontUrl(mushafId, page, isDark: isDark);
+          final fFile = File('${fontsDir.path}/$diskFileName');
+          if (fontUrl != null && !await fFile.exists()) {
+            final fontOk = await DynamicFontLoader.downloadFontToDiskOnly(
+              diskFileName: diskFileName,
+              url: fontUrl,
+              client: downloadClient,
+            );
+            if (!fontOk) pageOk = false;
+          }
         }
 
         if (pageOk) {
@@ -758,7 +775,7 @@ class QuranFoundationRepository {
         } else {
           failed++;
         }
-        onProgress?.call(completed + failed, 604);
+        onProgress?.call(completed + failed, totalPages);
       }
     }
 
@@ -771,30 +788,34 @@ class QuranFoundationRepository {
   }
 
   Future<void> deleteOfflineMushaf(int mushafId) async {
-    if (mushafId != 1 && mushafId != 19) return;
+    if (mushafId != 1 && mushafId != 19 && mushafId != 6) return;
     _memoryPageCache.removeWhere((k, _) => k.startsWith('$mushafId:'));
     if (kIsWeb) return;
     try {
+      final totalPages = mushafTypeById(mushafId).pageCount;
       final supportDir = await getApplicationSupportDirectory();
       final jsonDir = Directory('${supportDir.path}/mushaf_pages/$mushafId');
       if (await jsonDir.exists()) {
         await jsonDir.delete(recursive: true);
       }
-      final fontsDir = Directory('${supportDir.path}/fonts');
-      if (await fontsDir.exists()) {
-        for (var p = 1; p <= 604; p++) {
-          final file = File('${fontsDir.path}/${getDiskFontFileName(mushafId, p)}');
-          if (await file.exists()) {
-            await file.delete();
-          }
-          if (mushafId == 19) {
-            for (final legacyName in [
-              'p$p-v4-light.ttf',
-              'p$p-v4-dark.ttf',
-            ]) {
-              final legacyFile = File('${fontsDir.path}/$legacyName');
-              if (await legacyFile.exists()) {
-                await legacyFile.delete();
+      if (mushafId == 1 || mushafId == 19) {
+        final fontsDir = Directory('${supportDir.path}/fonts');
+        if (await fontsDir.exists()) {
+          for (var p = 1; p <= totalPages; p++) {
+            final file =
+                File('${fontsDir.path}/${getDiskFontFileName(mushafId, p)}');
+            if (await file.exists()) {
+              await file.delete();
+            }
+            if (mushafId == 19) {
+              for (final legacyName in [
+                'p$p-v4-light.ttf',
+                'p$p-v4-dark.ttf',
+              ]) {
+                final legacyFile = File('${fontsDir.path}/$legacyName');
+                if (await legacyFile.exists()) {
+                  await legacyFile.delete();
+                }
               }
             }
           }
@@ -840,7 +861,10 @@ class QuranFoundationRepository {
       return null;
     } else if (mushafId == 19) {
       return '$_r2CdnBaseUrl/fonts/qcf_v4_plain_light/p$pageNumber.ttf';
-    } else if (mushafId == 3 || mushafId == 6 || mushafId == 7) {
+    } else if (mushafId == 6) {
+      // Bundled static asset font (`IndoPakNastaleeq` in pubspec.yaml) — no network download.
+      return null;
+    } else if (mushafId == 3 || mushafId == 7) {
       return 'https://verses.quran.foundation/fonts/quran/hafs/nastaleeq/indopak/indopak-nastaleeq-waqf-lazim-v4.2.1.ttf';
     }
     return null;
@@ -852,7 +876,7 @@ class QuranFoundationRepository {
     bool isDark = false,
     bool v4Tajweed = false,
   }) async {
-    if (mushafId == qcfPackageMushafId) return true;
+    if (mushafId == qcfPackageMushafId || mushafId == 6) return true;
     final fontFamily = getFontFamily(
       mushafId,
       pageNumber,
@@ -918,31 +942,29 @@ class QuranFoundationRepository {
     required String cacheSuffix,
     required Map<String, String> query,
   }) async {
-    if (mushafTypeById(mushafId).pageCount == 604) {
+    if (visibleMushafTypeIds.contains(mushafId)) {
       if (cacheSuffix.startsWith('surah:')) {
         final surahNumber = int.parse(cacheSuffix.substring(6));
-        final startPage = getMedinaMushafPageNumber(
-          surahNumber,
-          1,
-          mushafId: mushafId,
+        final range = getMedinaSurahPageRange(surahNumber, mushafId: mushafId);
+        return MushafPageRange(
+          startPage: range.startPage,
+          endPage: range.endPage,
         );
-        final totalVerses = qcf.getVerseCount(surahNumber);
-        final endPage = getMedinaMushafPageNumber(
-          surahNumber,
-          totalVerses,
-          mushafId: mushafId,
-        );
-        return MushafPageRange(startPage: startPage, endPage: endPage);
       } else if (cacheSuffix.startsWith('juz:')) {
-        final juzNumber = int.parse(cacheSuffix.substring(4));
-        const juzStartPages = [
-          1, 22, 42, 62, 82, 102, 121, 142, 162, 182,
-          201, 222, 242, 262, 282, 302, 322, 342, 362, 382,
-          402, 422, 442, 462, 482, 502, 522, 542, 562, 582
-        ];
-        final startPage = juzStartPages[juzNumber - 1];
-        final endPage = juzNumber == 30 ? 604 : juzStartPages[juzNumber] - 1;
-        return MushafPageRange(startPage: startPage, endPage: endPage);
+        final juzNumber = int.parse(cacheSuffix.substring(4)).clamp(1, 30);
+        final canonJuzStarts = getJuzStartPagesForMushaf(2);
+        final canonStart = canonJuzStarts[juzNumber - 1];
+        final canonEnd =
+            juzNumber == 30 ? 604 : canonJuzStarts[juzNumber] - 1;
+        final range = resolveMushafGoalDisplayRange(
+          canonStart,
+          canonEnd,
+          activeMushafId: mushafId,
+        );
+        return MushafPageRange(
+          startPage: range.startPage,
+          endPage: range.targetPage,
+        );
       } else if (cacheSuffix.startsWith('verses:')) {
         final parts = cacheSuffix.substring(7).split(':');
         if (parts.length >= 4) {
@@ -1794,6 +1816,16 @@ class QuranFoundationRepository {
   }
 
   String _wordText(Map<String, dynamic> map, int mushafId) {
+    if (mushafId == 6 || mushafId == 7) {
+      // Bypass _normalizeUthmaniGlyphs so IndoPak waqf/diacritic marks (U+06D6..U+06ED, etc.) are preserved intact.
+      return _stringValue(map, [
+        'text_indopak_nastaleeq',
+        'text_indopak',
+        'text',
+        'text_uthmani',
+      ]);
+    }
+
     final text = () {
       if (mushafId == 1) {
         return _stringValue(map, [
@@ -1828,8 +1860,6 @@ class QuranFoundationRepository {
           'code_v2',
           'code_v1',
         ]);
-      } else if (mushafId == 6 || mushafId == 7) {
-        return _stringValue(map, ['text', 'text_indopak', 'text_uthmani']);
       } else if (mushafId == 3) {
         return _stringValue(map, ['text_indopak', 'text_uthmani', 'text']);
       } else {
@@ -2043,7 +2073,15 @@ class DynamicFontLoader {
     return getApplicationSupportDirectory();
   }
 
-  static bool isFontLoaded(String fontFamily) => _loadedFonts.contains(fontFamily);
+  static const Set<String> _bundledStaticFonts = {
+    'IndoPakNastaleeq',
+    'Tajweed',
+    'UthmanicHafs',
+  };
+
+  static bool isFontLoaded(String fontFamily) =>
+      _bundledStaticFonts.contains(fontFamily) ||
+      _loadedFonts.contains(fontFamily);
 
   static String? lastFontStage(String fontFamily) => _fontStages[fontFamily];
 
@@ -2403,7 +2441,7 @@ class DynamicFontLoader {
     String? diskFileName,
     List<int>? cpalPalette0,
   }) {
-    if (_loadedFonts.contains(fontFamily)) return Future.value(true);
+    if (isFontLoaded(fontFamily)) return Future.value(true);
     final existing = _inFlightLoads[fontFamily];
     if (existing != null) return existing;
 

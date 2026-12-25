@@ -63,6 +63,7 @@ Future<void> _initializeAudioBackground() async {
     await JustAudioBackground.init(
       androidNotificationChannelId: 'com.thaiquran.app.channel.audio',
       androidNotificationChannelName: 'Audio playback',
+      androidNotificationIcon: 'drawable/ic_notification',
       androidNotificationOngoing: true,
     );
   } catch (error) {

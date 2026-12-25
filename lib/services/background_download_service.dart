@@ -85,7 +85,7 @@ Future<void> ensureDownloadNotificationsInitialized() async {
   final completer = Completer<void>();
   _notificationsInitFuture = completer.future;
   try {
-    const androidSettings = AndroidInitializationSettings('ic_launcher');
+    const androidSettings = AndroidInitializationSettings('ic_notification');
     const darwinSettings = DarwinInitializationSettings(
       requestAlertPermission: false,
       requestSoundPermission: false,

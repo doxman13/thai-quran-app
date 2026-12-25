@@ -27,10 +27,14 @@ import '../providers/stats_provider.dart';
 import '../providers/translation_manager_provider.dart';
 import '../providers/thai_text_protection_provider.dart';
 import '../services/footnote_service.dart';
+import '../services/indopak_text_service.dart';
 import '../services/mushaf_offline_download_manager.dart';
+import '../services/tajweed_service.dart';
 import '../models/verse.dart';
 import '../theme/app_theme.dart';
+import '../theme/thai_reading_typography.dart';
 import '../shared/shared.dart';
+import '../widgets/tajweed_text.dart';
 import '../widgets/tadabbur_panel.dart';
 import '../widgets/auth_bottom_sheet.dart';
 import '../widgets/verse_share_sheet.dart';
@@ -40,7 +44,7 @@ import 'settings_screen.dart';
 import '../widgets/reciter_picker_sheet.dart';
 import '../widgets/audio_playback_settings_sheet.dart';
 import '../widgets/tafsir_viewer.dart';
-import '../widgets/tajweed_color_guide_sheet.dart';
+import '../widgets/mushaf_edition_picker_sheet.dart';
 import '../widgets/word_by_word_strip.dart';
 
 class MushafReaderScreen extends StatefulWidget {
@@ -72,7 +76,11 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
   late PageController _pageController;
   bool _isTranslationView = false;
   bool _isMenuVisible = true;
+  bool _isLandscapeForced = false;
   bool _isVerseSheetOpen = false;
+  final TransformationController _zoomController = TransformationController();
+  final Set<int> _activePointers = <int>{};
+  bool _isPageZoomed = false;
   String? _highlightedVerseKey;
   Timer? _highlightTimer;
   Timer? _menuAutoHideTimer;
@@ -82,6 +90,60 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
   String? _activeProfileId;
   bool _isAudioDrivenPageChange = false;
   int? _preserveHighlightForPage;
+
+  void _resetZoom() {
+    if (!_isPageZoomed && _zoomController.value.getMaxScaleOnAxis() <= 1.001) {
+      return;
+    }
+    _zoomController.value = Matrix4.identity();
+    if (_isPageZoomed && mounted) {
+      setState(() => _isPageZoomed = false);
+    }
+  }
+
+  void _syncZoomState({bool snapIfNearOne = false}) {
+    final scale = _zoomController.value.getMaxScaleOnAxis();
+    if (snapIfNearOne && scale <= 1.04) {
+      _zoomController.value = Matrix4.identity();
+      if (_isPageZoomed && mounted) {
+        setState(() => _isPageZoomed = false);
+      }
+      return;
+    }
+    final zoomed = scale > 1.02;
+    if (zoomed != _isPageZoomed && mounted) {
+      setState(() => _isPageZoomed = zoomed);
+    }
+  }
+
+  Future<void> _setLandscapeMode(bool enableLandscape) async {
+    if (_isLandscapeForced == enableLandscape) return;
+    setState(() {
+      _isLandscapeForced = enableLandscape;
+    });
+    if (enableLandscape) {
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    } else {
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+      ]);
+      // Re-enable natural orientation after snapping back to portrait.
+      Future<void>.delayed(const Duration(milliseconds: 350), () {
+        if (!mounted || _isLandscapeForced) return;
+        unawaited(
+          SystemChrome.setPreferredOrientations([
+            DeviceOrientation.portraitUp,
+            DeviceOrientation.portraitDown,
+            DeviceOrientation.landscapeLeft,
+            DeviceOrientation.landscapeRight,
+          ]),
+        );
+      });
+    }
+  }
 
   void _startAutoHideTimer() {
     _menuAutoHideTimer?.cancel();
@@ -107,7 +169,12 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
   ({int startPage, int targetPage, int currentPage, int lastViewedPage})
   _displayRangeFor(MushafReadingProvider provider, MushafProfile? profile) {
     if (profile == null) {
-      return (startPage: 1, targetPage: 604, currentPage: 1, lastViewedPage: 1);
+      return (
+        startPage: 1,
+        targetPage: getPagesCountForMushaf(provider.displayMushafId),
+        currentPage: 1,
+        lastViewedPage: 1,
+      );
     }
     final activeMushaf = provider.effectiveMushafIdForProfile(profile);
     return provider.displayPagesForProfile(
@@ -147,7 +214,7 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
         final currentProfile = _getProfile();
         if (currentProfile != null) {
           final activeMushaf = readingProv.effectiveMushafIdForProfile(currentProfile);
-          if (mushafTypeById(activeMushaf).pageCount == 604) {
+          if (visibleMushafTypeIds.contains(activeMushaf)) {
             _activeSurahContext = getPrimarySurahOnMedinaPage(
               _pageNumber,
               preferredSurahId: _activeSurahContext,
@@ -204,6 +271,17 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
     _menuAutoHideTimer?.cancel();
     _pagePersistTimer?.cancel();
     _pageController.dispose();
+    _zoomController.dispose();
+    if (_isLandscapeForced) {
+      unawaited(
+        SystemChrome.setPreferredOrientations([
+          DeviceOrientation.portraitUp,
+          DeviceOrientation.portraitDown,
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]),
+      );
+    }
     super.dispose();
   }
 
@@ -225,6 +303,7 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
         effectiveIsAudioDriven || _preserveHighlightForPage == page;
     _preserveHighlightForPage = null;
     _highlightTimer?.cancel();
+    _resetZoom();
     setState(() {
       _pageNumber = page;
       if (!preserveHighlight) {
@@ -244,7 +323,7 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
         unawaited(audioProvider.cancelRangeLoopToDefault());
       }
     }
-    if (mushafTypeById(activeMushaf).pageCount == 604) {
+    if (visibleMushafTypeIds.contains(activeMushaf)) {
       _activeSurahContext = getPrimarySurahOnMedinaPage(
         page,
         preferredSurahId: _activeSurahContext,
@@ -334,7 +413,7 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
     final currentProfile = _getProfile();
     final oldMushafId = currentProfile != null
         ? provider.effectiveMushafIdForProfile(currentProfile)
-        : provider.preferredMedinaMushafId();
+        : provider.displayMushafId;
     debugPrint('[Mushaf] _switchMushaf $oldMushafId -> $newMushafId at page $_pageNumber');
     if (oldMushafId == newMushafId) return;
 
@@ -354,7 +433,9 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
       mushafId: newMushafId,
     );
 
+    final settings = context.read<SettingsProvider>();
     await provider.setDisplayMushafId(newMushafId);
+    unawaited(settings.setPreferredMushafId(newMushafId));
     if (!mounted) return;
 
     if (currentProfile != null && currentProfile.isFreeRead) {
@@ -915,10 +996,14 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (sheetContext) {
+        final currentlyLandscape =
+            MediaQuery.orientationOf(context) == Orientation.landscape;
         return _MushafReaderSettingsSheet(
           displayMushafId: provider.effectiveMushafIdForProfile(profile),
           currentPage: _pageNumber,
           profileName: profile.name,
+          isLandscape: currentlyLandscape,
+          onToggleLandscape: (val) => _setLandscapeMode(val),
           quranRepository: widget.quranRepository,
           foundationRepository: widget.foundationRepository,
           onDisplayMushafChanged: (mushafId) => _switchMushaf(mushafId),
@@ -982,9 +1067,13 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
     if (currentProfile == null) return;
 
     final activeMushafId = provider.effectiveMushafIdForProfile(currentProfile);
-    final safePage = _clampInt(targetPage, 1, 604);
+    final safePage = _clampInt(
+      targetPage,
+      1,
+      getPagesCountForMushaf(activeMushafId),
+    );
     final freeProfile = await provider.openFreeRead(activeMushafId);
-    if (mushafTypeById(activeMushafId).pageCount == 604) {
+    if (visibleMushafTypeIds.contains(activeMushafId)) {
       _activeSurahContext = getPrimarySurahOnMedinaPage(
         safePage,
         preferredSurahId: _activeSurahContext,
@@ -1193,9 +1282,28 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
       child: Scaffold(
         backgroundColor: canvasColor,
         body: Listener(
-          onPointerDown: (_) {
+          onPointerDown: (event) {
+            final hadMulti = _activePointers.length >= 2;
+            _activePointers.add(event.pointer);
+            if (!hadMulti && _activePointers.length >= 2 && mounted) {
+              setState(() {});
+            }
             if (_isMenuVisible) {
               _startAutoHideTimer();
+            }
+          },
+          onPointerUp: (event) {
+            final hadMulti = _activePointers.length >= 2;
+            _activePointers.remove(event.pointer);
+            if (hadMulti && _activePointers.length < 2 && mounted) {
+              setState(() {});
+            }
+          },
+          onPointerCancel: (event) {
+            final hadMulti = _activePointers.length >= 2;
+            _activePointers.remove(event.pointer);
+            if (hadMulti && _activePointers.length < 2 && mounted) {
+              setState(() {});
             }
           },
           child: Stack(
@@ -1215,6 +1323,7 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
                           ),
                           child: GestureDetector(
                             behavior: HitTestBehavior.translucent,
+                            onDoubleTap: _isPageZoomed ? _resetZoom : null,
                             onTap: () {
                               setState(() {
                                 _isMenuVisible = !_isMenuVisible;
@@ -1232,29 +1341,52 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
                                     textDirection: TextDirection.rtl,
                                     child: GestureDetector(
                                       behavior: HitTestBehavior.translucent,
-                                      onVerticalDragEnd: (details) {
-                                        final velocity =
-                                            details.primaryVelocity;
-                                        if (velocity != null &&
-                                            velocity.abs() > 100) {
-                                          setState(() {
-                                            _isMenuVisible = !_isMenuVisible;
-                                            if (_isMenuVisible) {
-                                              _startAutoHideTimer();
-                                            } else {
-                                              _cancelAutoHideTimer();
-                                            }
-                                          });
-                                        }
-                                      },
-                                      child: PageView.builder(
-                                        controller: _pageController,
-                                        allowImplicitScrolling: false,
-                                        physics: const BouncingScrollPhysics(
-                                          parent:
-                                              AlwaysScrollableScrollPhysics(),
-                                        ),
-                                        itemCount: pageCount,
+                                      onVerticalDragEnd:
+                                          (_isPageZoomed ||
+                                                  _activePointers.length >= 2)
+                                          ? null
+                                          : (details) {
+                                              final velocity =
+                                                  details.primaryVelocity;
+                                              if (velocity != null &&
+                                                  velocity.abs() > 100) {
+                                                setState(() {
+                                                  _isMenuVisible =
+                                                      !_isMenuVisible;
+                                                  if (_isMenuVisible) {
+                                                    _startAutoHideTimer();
+                                                  } else {
+                                                    _cancelAutoHideTimer();
+                                                  }
+                                                });
+                                              }
+                                            },
+                                      child: InteractiveViewer(
+                                        transformationController:
+                                            _zoomController,
+                                        minScale: 1.0,
+                                        maxScale: 3.0,
+                                        scaleEnabled: !_isTranslationView,
+                                        panEnabled:
+                                            _isPageZoomed ||
+                                            _activePointers.length >= 2,
+                                        onInteractionUpdate: (_) =>
+                                            _syncZoomState(),
+                                        onInteractionEnd: (_) =>
+                                            _syncZoomState(snapIfNearOne: true),
+                                        child: PageView.builder(
+                                          controller: _pageController,
+                                          allowImplicitScrolling: false,
+                                          physics:
+                                              (_isPageZoomed ||
+                                                      _activePointers.length >=
+                                                          2)
+                                              ? const NeverScrollableScrollPhysics()
+                                              : const BouncingScrollPhysics(
+                                                  parent:
+                                                      AlwaysScrollableScrollPhysics(),
+                                                ),
+                                          itemCount: pageCount,
                                         onPageChanged: (index) =>
                                             _handlePageChanged(
                                               profile,
@@ -1371,6 +1503,7 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
                                                 _switchMushaf(2),
                                           );
                                         },
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -1531,10 +1664,16 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
                               audioProvider.currentPageNumber == _pageNumber &&
                               audioProvider.isContinuous,
                           onPlay: _playCurrentPage,
+                          isLandscape: isLandscape,
+                          onToggleLandscape: () =>
+                              _setLandscapeMode(!isLandscape),
                           showTranslationList: _isTranslationView,
-                          onToggleTranslation: () => setState(
-                            () => _isTranslationView = !_isTranslationView,
-                          ),
+                          onToggleTranslation: () {
+                            _resetZoom();
+                            setState(
+                              () => _isTranslationView = !_isTranslationView,
+                            );
+                          },
                         ),
                       ),
                     ),
@@ -1572,8 +1711,7 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
                               ? () => _goToPage(_pageNumber + 1)
                               : null,
                           onDone: () async {
-                            if (mushafTypeById(displayMushafId).pageCount ==
-                                604) {
+                            if (visibleMushafTypeIds.contains(displayMushafId)) {
                               _activeSurahContext =
                                   getPrimarySurahOnMedinaPage(
                                     _pageNumber,
@@ -1603,62 +1741,152 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
                 ),
               ),
               // Small persistent "menu" handle when the chrome is hidden.
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: SafeArea(
-                  bottom: false,
-                  child: Center(
-                    child: AnimatedOpacity(
-                      opacity: _isMenuVisible ? 0 : 1,
-                      duration: const Duration(milliseconds: 220),
-                      child: IgnorePointer(
-                        ignoring: _isMenuVisible,
-                        child: GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _isMenuVisible = true;
-                              _startAutoHideTimer();
-                            });
-                          },
-                          behavior: HitTestBehavior.opaque,
-                          child: Container(
-                            margin: const EdgeInsets.only(top: 6),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.surface.withValues(alpha: 0.94),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: colors.borderSoft),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.10),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  size: 16,
-                                  color: colors.primary,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  context.tr('menu'),
-                                  style: GoogleFonts.notoSansThai(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: colors.primary,
+              // In landscape, dock it in the right side margin so it never covers the Mushaf text.
+              if (isLandscape)
+                Positioned(
+                  right: 8,
+                  top: 0,
+                  bottom: 0,
+                  child: SafeArea(
+                    left: false,
+                    child: Center(
+                      child: AnimatedOpacity(
+                        opacity: _isMenuVisible ? 0 : 1,
+                        duration: const Duration(milliseconds: 220),
+                        child: IgnorePointer(
+                          ignoring: _isMenuVisible,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              GestureDetector(
+                                onTap: () {
+                                  setState(() {
+                                    _isMenuVisible = true;
+                                    _startAutoHideTimer();
+                                  });
+                                },
+                                behavior: HitTestBehavior.opaque,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: colors.surface.withValues(alpha: 0.94),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: colors.borderSoft),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(alpha: 0.10),
+                                        blurRadius: 8,
+                                        offset: const Offset(0, 2),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.menu_rounded,
+                                        size: 16,
+                                        color: colors.primary,
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        context.tr('menu'),
+                                        style: GoogleFonts.notoSansThai(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: colors.primary,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ],
+                              ),
+                              const SizedBox(height: 8),
+                              GestureDetector(
+                                onTap: () => _setLandscapeMode(false),
+                                behavior: HitTestBehavior.opaque,
+                                child: Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: colors.surface.withValues(alpha: 0.94),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: colors.borderSoft),
+                                  ),
+                                  child: Icon(
+                                    Icons.stay_current_portrait_rounded,
+                                    size: 16,
+                                    color: colors.textMuted,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Center(
+                      child: AnimatedOpacity(
+                        opacity: _isMenuVisible ? 0 : 1,
+                        duration: const Duration(milliseconds: 220),
+                        child: IgnorePointer(
+                          ignoring: _isMenuVisible,
+                          child: GestureDetector(
+                            onTap: () {
+                              setState(() {
+                                _isMenuVisible = true;
+                                _startAutoHideTimer();
+                              });
+                            },
+                            behavior: HitTestBehavior.opaque,
+                            child: Container(
+                              margin: const EdgeInsets.only(top: 4),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.surface.withValues(alpha: 0.94),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: colors.borderSoft),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.08),
+                                    blurRadius: 6,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                ],
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 15,
+                                    color: colors.primary,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    context.tr('menu'),
+                                    style: GoogleFonts.notoSansThai(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: colors.primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -1666,22 +1894,53 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
                     ),
                   ),
                 ),
-              ),
-              // 24px left-edge horizontal swipe detector for swipe back
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: 24,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onHorizontalDragEnd: (details) {
-                    if ((details.primaryVelocity ?? 0) > 250) {
-                      _handleBackAndExit();
-                    }
-                  },
+              // Floating 1x zoom reset badge shown only while pinched-in
+              if (_isPageZoomed && !_isTranslationView)
+                Positioned(
+                  right: 14,
+                  bottom: _isMenuVisible ? 76 : 18,
+                  child: SafeArea(
+                    top: false,
+                    child: Material(
+                      color: colors.surface.withValues(alpha: 0.94),
+                      borderRadius: BorderRadius.circular(18),
+                      elevation: 2,
+                      child: InkWell(
+                        onTap: _resetZoom,
+                        borderRadius: BorderRadius.circular(18),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: colors.borderSoft),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.zoom_out_map_rounded,
+                                size: 15,
+                                color: colors.primary,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                settings.isThai ? 'รีเซ็ตซูม 1×' : 'Reset 1×',
+                                style: GoogleFonts.notoSansThai(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -1713,6 +1972,8 @@ class _MushafReaderSettingsSheet extends StatefulWidget {
   final int displayMushafId;
   final int currentPage;
   final String profileName;
+  final bool isLandscape;
+  final ValueChanged<bool> onToggleLandscape;
   final ValueChanged<int> onDisplayMushafChanged;
   final VoidCallback onSeeAllProfiles;
   final QuranRepository? quranRepository;
@@ -1722,6 +1983,8 @@ class _MushafReaderSettingsSheet extends StatefulWidget {
     required this.displayMushafId,
     required this.currentPage,
     required this.profileName,
+    required this.isLandscape,
+    required this.onToggleLandscape,
     required this.onDisplayMushafChanged,
     required this.onSeeAllProfiles,
     this.quranRepository,
@@ -1736,11 +1999,13 @@ class _MushafReaderSettingsSheet extends StatefulWidget {
 class _MushafReaderSettingsSheetState
     extends State<_MushafReaderSettingsSheet> {
   late int _mushafId;
+  late bool _isLandscape;
 
   @override
   void initState() {
     super.initState();
     _mushafId = widget.displayMushafId;
+    _isLandscape = widget.isLandscape;
     final repo = widget.foundationRepository;
     if (repo != null) {
       unawaited(MushafOfflineDownloadManager.instance.refreshCounts(repo));
@@ -1752,7 +2017,7 @@ class _MushafReaderSettingsSheetState
     final settings = Provider.of<SettingsProvider>(context);
     final readingProvider = context.watch<MushafReadingProvider>();
     final colors = settings.getAppColors();
-    final type = mushafTypeById(_mushafId);
+    final isThai = settings.isThai;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -1854,429 +2119,94 @@ class _MushafReaderSettingsSheetState
           ),
           const SizedBox(height: 16),
 
-          // Dark Mode Toggle Card
+          // Clean compact toggles: Dark Mode + Landscape Mode
           Container(
             decoration: BoxDecoration(
               color: colors.surfaceMuted,
               borderRadius: BorderRadius.circular(AppTheme.radius),
               border: Border.all(color: colors.borderSoft),
             ),
-            child: SwitchListTile(
-              activeTrackColor: colors.primary,
-              secondary: Icon(
-                settings.isDarkMode ? Icons.dark_mode : Icons.light_mode,
-                color: colors.primary,
-              ),
-              title: Text(
-                context.tr('dark_mode'),
-                style: GoogleFonts.notoSansThai(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 14,
-                  color: colors.textStrong,
+            child: Column(
+              children: [
+                SwitchListTile(
+                  dense: true,
+                  activeTrackColor: colors.primary,
+                  secondary: Icon(
+                    settings.isDarkMode ? Icons.dark_mode : Icons.light_mode,
+                    color: colors.primary,
+                    size: 20,
+                  ),
+                  title: Text(
+                    context.tr('dark_mode'),
+                    style: GoogleFonts.notoSansThai(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13.5,
+                      color: colors.textStrong,
+                    ),
+                  ),
+                  value: settings.isDarkMode,
+                  onChanged: (val) => settings.toggleDarkMode(val),
                 ),
-              ),
-              subtitle: Text(
-                context.tr('optimize_brightness'),
-                style: GoogleFonts.notoSansThai(
-                  fontSize: 12,
-                  color: colors.foreground,
+                Divider(height: 1, color: colors.borderSoft),
+                SwitchListTile(
+                  dense: true,
+                  activeTrackColor: colors.primary,
+                  secondary: Icon(
+                    _isLandscape
+                        ? Icons.stay_current_landscape_rounded
+                        : Icons.screen_rotation_rounded,
+                    color: colors.primary,
+                    size: 20,
+                  ),
+                  title: Text(
+                    isThai ? 'อ่านแนวนอน (ขยายใหญ่)' : 'Landscape View (Larger)',
+                    style: GoogleFonts.notoSansThai(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13.5,
+                      color: colors.textStrong,
+                    ),
+                  ),
+                  value: _isLandscape,
+                  onChanged: (val) {
+                    setState(() => _isLandscape = val);
+                    Navigator.pop(context);
+                    widget.onToggleLandscape(val);
+                  },
                 ),
-              ),
-              value: settings.isDarkMode,
-              onChanged: (val) {
-                settings.toggleDarkMode(val);
-              },
+              ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
           // Reciter Quick Selector
           const ReciterSelectorTile(),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
 
           // Display Mushaf Selection Label
           Text(
             context.tr('mushaf_font_layout'),
             style: GoogleFonts.notoSansThai(
               color: colors.textStrong,
-              fontSize: 14,
+              fontSize: 13.5,
               fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 8),
 
-          // Editorial 4-edition Mushaf Selector Cards
-          ListenableBuilder(
-            listenable: MushafOfflineDownloadManager.instance,
-            builder: (context, _) {
-              final dl = MushafOfflineDownloadManager.instance;
-              final isDarkTheme =
-                  Theme.of(context).brightness == Brightness.dark;
-              final isLoadingCounts =
-                  widget.foundationRepository != null && !dl.hasLoadedCounts;
-
-              return Column(
-                children: visibleMushafTypes.map((mushaf) {
-                  final isRemoteEdition = mushaf.id == 1 || mushaf.id == 19;
-                  final offlineCount =
-                      isRemoteEdition ? (dl.counts[mushaf.id] ?? 0) : 604;
-                  final isReady = !isRemoteEdition || offlineCount >= 604;
-                  final isSelected = isReady && mushaf.id == _mushafId;
-                  final isDownloadingThis = dl.activeMushafId == mushaf.id;
-                  final canStartDownload =
-                      !isReady &&
-                      !isLoadingCounts &&
-                      !dl.isDownloading &&
-                      widget.foundationRepository != null;
-
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: InkWell(
-                      onTap: isReady
-                          ? () {
-                              if (mushaf.id == _mushafId) return;
-                              setState(() => _mushafId = mushaf.id);
-                              widget.onDisplayMushafChanged(mushaf.id);
-                            }
-                          : (canStartDownload
-                                ? () => unawaited(
-                                      dl.startDownload(
-                                        repo: widget.foundationRepository!,
-                                        mushafId: mushaf.id,
-                                        isDark: isDarkTheme,
-                                        isThai: settings.isThai,
-                                      ),
-                                    )
-                                : null),
-                      borderRadius: BorderRadius.circular(AppTheme.radius),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 11,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? colors.primary.withValues(alpha: 0.08)
-                              : colors.surface,
-                          borderRadius: BorderRadius.circular(AppTheme.radius),
-                          border: Border.all(
-                            color: isSelected
-                                ? colors.primary
-                                : colors.borderSoft,
-                            width: isSelected ? 1.5 : 1.0,
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    mushaf.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.notoSansThai(
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: isSelected
-                                          ? colors.primary
-                                          : (isReady || isDownloadingThis
-                                                ? colors.textStrong
-                                                : colors.foreground),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                if (isReady) ...[
-                                  if (isRemoteEdition &&
-                                      widget.foundationRepository != null) ...[
-                                    IconButton(
-                                      icon: Icon(
-                                        Icons.delete_outline_rounded,
-                                        size: 18,
-                                        color: colors.danger,
-                                      ),
-                                      tooltip: settings.isThai
-                                          ? 'ลบแคชออฟไลน์'
-                                          : 'Remove offline cache',
-                                      visualDensity: VisualDensity.compact,
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(
-                                        minWidth: 28,
-                                        minHeight: 28,
-                                      ),
-                                      onPressed: !dl.isDownloading
-                                          ? () async {
-                                              await dl.deleteOfflineMushaf(
-                                                widget.foundationRepository!,
-                                                mushaf.id,
-                                              );
-                                              if (!mounted) return;
-                                              if (_mushafId == mushaf.id) {
-                                                setState(() => _mushafId = 2);
-                                                widget.onDisplayMushafChanged(
-                                                  2,
-                                                );
-                                              }
-                                            }
-                                          : null,
-                                    ),
-                                    const SizedBox(width: 4),
-                                  ],
-                                  Icon(
-                                    isSelected
-                                        ? Icons.check_circle_rounded
-                                        : Icons.radio_button_unchecked_rounded,
-                                    size: 20,
-                                    color: isSelected
-                                        ? colors.primary
-                                        : colors.textMuted,
-                                  ),
-                                ] else if (isLoadingCounts) ...[
-                                  Text(
-                                    '...',
-                                    style: GoogleFonts.notoSansThai(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: colors.textMuted,
-                                    ),
-                                  ),
-                                ] else if (!isDownloadingThis) ...[
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 9,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: canStartDownload
-                                          ? colors.primary.withValues(
-                                              alpha: 0.1,
-                                            )
-                                          : colors.surfaceMuted,
-                                      borderRadius: BorderRadius.circular(
-                                        AppTheme.radiusSm,
-                                      ),
-                                      border: Border.all(
-                                        color: canStartDownload
-                                            ? colors.primary.withValues(
-                                                alpha: 0.3,
-                                              )
-                                            : colors.borderSoft,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          Icons.download_for_offline_outlined,
-                                          size: 14,
-                                          color: canStartDownload
-                                              ? colors.primary
-                                              : colors.textMuted,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          offlineCount > 0
-                                              ? '$offlineCount/604'
-                                              : (settings.isThai
-                                                    ? 'ดาวน์โหลด'
-                                                    : 'Download'),
-                                          style: GoogleFonts.notoSansThai(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w600,
-                                            color: canStartDownload
-                                                ? colors.primary
-                                                : colors.textMuted,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            if (isDownloadingThis) ...[
-                              const SizedBox(height: 8),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(4),
-                                child: LinearProgressIndicator(
-                                  value: dl.total > 0
-                                      ? (dl.completed / dl.total).clamp(
-                                          0.0,
-                                          1.0,
-                                        )
-                                      : 0.0,
-                                  minHeight: 5,
-                                  backgroundColor: colors.surfaceMuted,
-                                  valueColor: AlwaysStoppedAnimation(
-                                    colors.primary,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    settings.isThai
-                                        ? 'กำลังดาวน์โหลด ${dl.completed}/${dl.total}'
-                                        : 'Downloading ${dl.completed}/${dl.total}',
-                                    style: GoogleFonts.notoSansThai(
-                                      fontSize: 11,
-                                      color: colors.foreground,
-                                    ),
-                                  ),
-                                  GestureDetector(
-                                    onTap: dl.isCancelling
-                                        ? null
-                                        : dl.cancelDownload,
-                                    child: Text(
-                                      dl.isCancelling
-                                          ? (settings.isThai
-                                                ? 'กำลังยกเลิก...'
-                                                : 'Cancelling...')
-                                          : (settings.isThai
-                                                ? 'ยกเลิก'
-                                                : 'Cancel'),
-                                      style: GoogleFonts.notoSansThai(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: colors.danger,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                settings.isThai
-                                    ? 'สามารถปิดหน้าต่างนี้เพื่ออ่านต่อได้'
-                                    : 'You can close this sheet and keep reading',
-                                style: GoogleFonts.notoSansThai(
-                                  fontSize: 10.5,
-                                  color: colors.textMuted,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              );
+          MushafEditionPickerContent(
+            colors: colors,
+            selectedMushafId: _mushafId,
+            v4TajweedEnabled: readingProvider.v4TajweedEnabled,
+            foundationRepository: widget.foundationRepository,
+            onMushafChanged: (newId) {
+              if (newId == _mushafId) return;
+              setState(() => _mushafId = newId);
+              widget.onDisplayMushafChanged(newId);
             },
+            onV4TajweedChanged: (val) =>
+                readingProvider.setV4TajweedEnabled(val),
           ),
-          const SizedBox(height: 12),
-          if (_mushafId == 19) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: colors.mushafGoldSoft,
-                borderRadius: BorderRadius.circular(AppTheme.radius),
-                border: Border.all(color: colors.mushafGoldBorder),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          settings.isThai
-                              ? 'สีตัจญ์วีด (ฉบับ 1439H+)'
-                              : 'Tajweed Colors (1439H+)',
-                          style: GoogleFonts.notoSansThai(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            color: colors.mushafGold,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          settings.isThai
-                              ? 'แสดงสีหลักตัจญ์วีดบนอักษรมุศหัฟ'
-                              : 'Show color-coded Tajweed rules',
-                          style: GoogleFonts.notoSansThai(
-                            fontSize: 11.5,
-                            color: colors.foreground,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Switch(
-                    activeTrackColor: colors.primary,
-                    value: readingProvider.v4TajweedEnabled,
-                    onChanged: (val) =>
-                        readingProvider.setV4TajweedEnabled(val),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-          ],
-          if (_mushafId == 21 ||
-              (_mushafId == 19 && readingProvider.v4TajweedEnabled)) ...[
-            OutlinedButton.icon(
-              onPressed: () {
-                showModalBottomSheet<void>(
-                  context: context,
-                  isScrollControlled: true,
-                  backgroundColor: colors.surface,
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: BorderRadius.vertical(
-                      top: Radius.circular(20),
-                    ),
-                  ),
-                  builder: (_) => TajweedColorGuideSheet(colors: colors),
-                );
-              },
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                side: BorderSide(color: colors.mushafGoldBorder),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppTheme.radiusSm),
-                ),
-              ),
-              icon: Icon(
-                Icons.palette_outlined,
-                size: 18,
-                color: colors.mushafGold,
-              ),
-              label: Text(
-                settings.isThai ? 'คู่มือสีตัจญ์วีด' : 'Tajweed Color Guide',
-                style: GoogleFonts.notoSansThai(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: colors.mushafGold,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
-          Text(
-            context.tr(
-              'current_view',
-              args: {
-                'name': type.name,
-                'page': '${widget.currentPage.clamp(1, type.pageCount)}',
-              },
-            ),
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.notoSansThai(
-              color: colors.foreground,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           OutlinedButton.icon(
             onPressed: () {
               Navigator.pop(context);
@@ -2343,6 +2273,8 @@ class _ReaderTopBar extends StatelessWidget {
   final bool isAudioPlaying;
   final bool isAudioLoading;
   final VoidCallback onPlay;
+  final bool isLandscape;
+  final VoidCallback onToggleLandscape;
   final bool showTranslationList;
   final VoidCallback onToggleTranslation;
 
@@ -2363,6 +2295,8 @@ class _ReaderTopBar extends StatelessWidget {
     required this.isAudioPlaying,
     required this.isAudioLoading,
     required this.onPlay,
+    required this.isLandscape,
+    required this.onToggleLandscape,
     required this.showTranslationList,
     required this.onToggleTranslation,
   });
@@ -2376,8 +2310,8 @@ class _ReaderTopBar extends StatelessWidget {
       isThai: settings.isThai,
       mushafId: type.id,
     );
-    final juz = getOfflineJuzForPage(pageNumber);
-    final hizb = getOfflineHizbForPage(pageNumber);
+    final juz = getOfflineJuzForPage(pageNumber, mushafId: type.id);
+    final hizb = getOfflineHizbForPage(pageNumber, mushafId: type.id);
     final hizbLabel = settings.languageCode == 'th'
         ? 'ฮิซบฺ'
         : 'Hizb';
@@ -2480,6 +2414,21 @@ class _ReaderTopBar extends StatelessWidget {
             },
           ),
         IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: settings.isThai
+              ? (isLandscape ? 'กลับเป็นแนวตั้ง' : 'หมุนเป็นแนวนอน (ขยายใหญ่)')
+              : (isLandscape ? 'Portrait View' : 'Landscape View (Larger)'),
+          icon: Icon(
+            isLandscape
+                ? Icons.stay_current_portrait_rounded
+                : Icons.stay_current_landscape_rounded,
+            color: isLandscape ? colors.primary : colors.foreground,
+            size: 22,
+          ),
+          onPressed: onToggleLandscape,
+        ),
+        IconButton(
+          visualDensity: VisualDensity.compact,
           tooltip: 'Toggle Translation',
           icon: Icon(
             showTranslationList
@@ -2490,6 +2439,7 @@ class _ReaderTopBar extends StatelessWidget {
           onPressed: onToggleTranslation,
         ),
         IconButton(
+          visualDensity: VisualDensity.compact,
           tooltip: context.tr('mushaf_settings'),
           icon: Icon(Icons.settings_rounded, color: colors.primary),
           onPressed: onSettings,
@@ -3022,7 +2972,9 @@ class _MushafRemotePageViewState extends State<_MushafRemotePageView> {
             colors: widget.colors,
             message: snapshot.error.toString(),
             onRetry: () => setState(_initFuture),
-            onFallbackTo1405: (widget.mushafId == 1 || widget.mushafId == 19)
+            onFallbackTo1405: (widget.mushafId == 1 ||
+                    widget.mushafId == 19 ||
+                    widget.mushafId == 6)
                 ? widget.onFallbackTo1405
                 : null,
           );
@@ -3033,7 +2985,9 @@ class _MushafRemotePageViewState extends State<_MushafRemotePageView> {
             colors: widget.colors,
             message: 'No words found for this Mushaf page.',
             onRetry: () => setState(_initFuture),
-            onFallbackTo1405: (widget.mushafId == 1 || widget.mushafId == 19)
+            onFallbackTo1405: (widget.mushafId == 1 ||
+                    widget.mushafId == 19 ||
+                    widget.mushafId == 6)
                 ? widget.onFallbackTo1405
                 : null,
           );
@@ -3096,7 +3050,8 @@ class MushafPageView extends StatelessWidget {
         : page.lines
               .map((l) => l.first.lineNumber)
               .reduce((a, b) => a > b ? a : b);
-    final int? bottomFrameSurah = (mushafTypeById(mushafId).pageCount == 604 &&
+    final int? bottomFrameSurah = (!isIndoPak15Layout(mushafId) &&
+            mushafTypeById(mushafId).pageCount == 604 &&
             page.pageNumber >= 3 &&
             page.pageNumber <= 600 &&
             maxLineNumber == 14)
@@ -3129,10 +3084,12 @@ class MushafPageView extends StatelessWidget {
                   QcfSurahHeader(
                     surahNumber: int.tryParse(surahId) ?? 0,
                     colors: colors,
-                    showSurahFrame: surahId == '1' ||
+                    showSurahFrame: isIndoPak15Layout(mushafId) ||
+                        surahId == '1' ||
                         surahId == '9' ||
                         line.first.lineNumber != 2,
                     showBismillahText: true,
+                    isIndoPak: isIndoPak15Layout(mushafId),
                   ),
                 Builder(
                   builder: (context) {
@@ -3348,12 +3305,12 @@ class MushafLayoutProfile {
         wordPadding: 0.0,
       ),
       6 => const MushafLayoutProfile(
-        pageWidth: 390,
-        lineWidth: 358,
-        lineHeight: 1.7,
-        lineVerticalPadding: 2,
+        pageWidth: 410,
+        lineWidth: 410,
+        lineHeight: 1.74,
+        lineVerticalPadding: 2.8,
         horizontalPadding: 16,
-        wordPadding: 0.0,
+        wordPadding: 0,
       ),
       _ => const MushafLayoutProfile(
         pageWidth: 390,
@@ -3372,6 +3329,7 @@ class QcfSurahHeader extends StatelessWidget {
   final AppThemeColors colors;
   final bool showSurahFrame;
   final bool showBismillahText;
+  final bool isIndoPak;
 
   const QcfSurahHeader({
     super.key,
@@ -3379,6 +3337,7 @@ class QcfSurahHeader extends StatelessWidget {
     required this.colors,
     this.showSurahFrame = true,
     this.showBismillahText = true,
+    this.isIndoPak = false,
   });
 
   @override
@@ -3466,18 +3425,40 @@ class QcfSurahHeader extends StatelessWidget {
           if (showBismillah)
             Padding(
               padding: const EdgeInsets.only(top: 7, bottom: 2),
-              child: Text(
-                '\ufc41  \ufc42\ufc43\ufc44',
-                textAlign: TextAlign.center,
-                textDirection: TextDirection.rtl,
-                style: TextStyle(
-                  fontFamily: 'QCF_P001',
-                  package: 'qcf_quran',
-                  fontSize: 23,
-                  height: 1.05,
-                  color: bismillahColor,
-                ),
-              ),
+              child: isIndoPak
+                  ? Text(
+                      'بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِیْمِ',
+                      textAlign: TextAlign.center,
+                      textDirection: TextDirection.rtl,
+                      strutStyle: const StrutStyle(
+                        fontFamily: 'IndoPakNastaleeq',
+                        fontSize: 24,
+                        height: 1.55,
+                        forceStrutHeight: true,
+                      ),
+                      textHeightBehavior: const TextHeightBehavior(
+                        applyHeightToFirstAscent: false,
+                        applyHeightToLastDescent: false,
+                      ),
+                      style: TextStyle(
+                        fontFamily: 'IndoPakNastaleeq',
+                        fontSize: 24,
+                        height: 1.55,
+                        color: bismillahColor,
+                      ),
+                    )
+                  : Text(
+                      '\ufc41  \ufc42\ufc43\ufc44',
+                      textAlign: TextAlign.center,
+                      textDirection: TextDirection.rtl,
+                      style: TextStyle(
+                        fontFamily: 'QCF_P001',
+                        package: 'qcf_quran',
+                        fontSize: 23,
+                        height: 1.05,
+                        color: bismillahColor,
+                      ),
+                    ),
             ),
         ],
       ),
@@ -3549,49 +3530,146 @@ class MushafLine extends StatelessWidget {
     this.enableVerseTap = false,
   });
 
+  /// Fits an IndoPak opening-page line (pages 1–2) to its justified
+  /// [targetWidth] by deriving the font size from the line's natural width.
+  /// This keeps inter-word gaps tight (~0.16em) instead of stretching short
+  /// lines (e.g. Fatiha lines 3 & 5) with large gaps.
+  double _fitIndoPakOpeningFontSize({
+    required double baseFontSize,
+    required double targetWidth,
+  }) {
+    final refStyle = TextStyle(fontFamily: fontFamily, fontSize: 100);
+    double totalEm = 0;
+    int groupedEndCount = 0;
+    int unitCount = 0;
+    for (int i = 0; i < line.length; i++) {
+      final word = line[i];
+      final isEndWord = verseEndWords.contains(word);
+      final painter = TextPainter(
+        text: TextSpan(text: word.text, style: refStyle),
+        textDirection: TextDirection.rtl,
+      )..layout();
+      double wordEm = painter.width / 100;
+      painter.dispose();
+      if (!isEndWord &&
+          RegExp(r'\s[\u0610-\u061A\u06D6-\u06ED]+$').hasMatch(word.text)) {
+        wordEm += 0.24;
+      }
+      final grouped =
+          isEndWord &&
+          unitCount > 0 &&
+          i > 0 &&
+          line[i - 1].verseKey == word.verseKey;
+      if (grouped) {
+        groupedEndCount++;
+      } else {
+        unitCount++;
+      }
+      totalEm += wordEm;
+    }
+    if (unitCount <= 1) return baseFontSize;
+    final gapCount = unitCount - 1;
+    const double targetGapEm = 0.16;
+    final double fitted =
+        (targetWidth - groupedEndCount * 4.0) /
+        (totalEm + gapCount * targetGapEm);
+    return fitted.clamp(baseFontSize * 0.85, baseFontSize * 1.35).toDouble();
+  }
+
   @override
   Widget build(BuildContext context) {
+    final bool isIndoPak = mushafId == 6;
+    final bool isIndoPakSurah1Bismillah =
+        isIndoPak &&
+        pageNumber == 1 &&
+        line.isNotEmpty &&
+        line.every((w) => w.verseKey == '1:1');
+    final double effectiveLineWidth =
+        (isIndoPak && pageNumber <= 2) ? lineWidth * 0.80 : lineWidth;
+    final double effectiveLineHeight =
+        (isIndoPak && pageNumber <= 2) ? 1.92 : lineHeight;
+    final double effectiveLineVerticalPadding =
+        (isIndoPak && pageNumber <= 2) ? 7.0 : lineVerticalPadding;
     bool isShortLine = false;
 
     if (line.isNotEmpty) {
-      final isLastLineOfSurahOnPage = surahStartsByLine.containsKey(
-        line.first.lineNumber + 1,
-      );
+      if (isIndoPak) {
+        if (isIndoPakSurah1Bismillah) {
+          isShortLine = true;
+        } else if (pageNumber <= 2) {
+          isShortLine = false;
+        } else {
+          final nonEndWords =
+              line.where((w) => !verseEndWords.contains(w)).length;
+          final baseChars = line
+              .map((w) => w.text)
+              .join(' ')
+              .replaceAll(RegExp(r'[\u064B-\u065F\u0670\u06D6-\u06ED]'), '')
+              .length;
+          final containsFinalVerseOfSurah = line.any((w) {
+            if (!verseEndWords.contains(w)) return false;
+            final parts = w.verseKey.split(':');
+            if (parts.length != 2) return false;
+            final sId = int.tryParse(parts[0]) ?? 0;
+            final vNum = int.tryParse(parts[1]) ?? 0;
+            return sId >= 1 && sId <= 114 && vNum == getSurahVerseCount(sId);
+          });
+          isShortLine = nonEndWords <= 3 ||
+              (containsFinalVerseOfSurah &&
+                  (baseChars < 36 || nonEndWords <= 5));
+        }
+      } else {
+        final isLastLineOfSurahOnPage = surahStartsByLine.containsKey(
+          line.first.lineNumber + 1,
+        );
 
-      if (pageNumber == 1 || pageNumber == 2) {
-        isShortLine = true;
-      } else if (pageNumber >= 582) {
-        // Juz 30
-        isShortLine = true;
-      } else if (isLastLineOfSurahOnPage) {
-        isShortLine = true;
-      } else if (line.length < 4) {
-        isShortLine = true;
+        if (pageNumber == 1 || pageNumber == 2) {
+          isShortLine = true;
+        } else if (pageNumber >= 582) {
+          // Juz 30
+          isShortLine = true;
+        } else if (isLastLineOfSurahOnPage) {
+          isShortLine = true;
+        } else if (line.length < 4) {
+          isShortLine = true;
+        }
       }
     }
 
+    final double indoPakOpeningFontSize = effectiveLineWidth / 9.6;
     final fontSize = switch (mushafId) {
       1 => pageNumber <= 2 ? 34.0 : 25.2,
       2 => pageNumber <= 2 ? 38.0 : 30.5,
       4 => 23.5,
-      6 => 25.0,
+      6 => isIndoPakSurah1Bismillah
+          ? indoPakOpeningFontSize
+          // Opening pages: derive base type size from the 80% column so it
+          // stays ~9.6em like thai-quran-web, then fit each justified line
+          // so its word gaps stay tight instead of stretching to the edges.
+          : (pageNumber <= 2
+                ? _fitIndoPakOpeningFontSize(
+                    baseFontSize: indoPakOpeningFontSize,
+                    targetWidth: effectiveLineWidth,
+                  )
+                : 30.0),
       11 || 21 => pageNumber <= 2 ? 36.0 : 30.5,
       19 => pageNumber <= 2 ? 34.0 : 25.2,
       _ => 22.5,
     };
     final bool isQcf = mushafId == 1 || mushafId == 2 || mushafId == 19 || mushafId == 11 || mushafId == 21;
+    final bool usesExplicitMetrics = isQcf || isIndoPak;
     final isUthmaniTajweed = mushafId == 11 || mushafId == 21;
     final baseStyle = TextStyle(
       fontFamily: fontFamily,
       fontSize: fontSize,
-      height: isQcf ? lineHeight : null,
+      height: usesExplicitMetrics ? effectiveLineHeight : null,
       color: Theme.of(context).textTheme.bodyMedium?.color,
       fontWeight: isUthmaniTajweed ? FontWeight.w500 : FontWeight.w400,
     );
-    final strutStyle = isQcf
+    final strutStyle = usesExplicitMetrics
         ? StrutStyle.fromTextStyle(baseStyle, forceStrutHeight: true)
         : null;
-    final textHeightBehavior = isQcf
+    final textHeightBehavior = usesExplicitMetrics
         ? const TextHeightBehavior(
             applyHeightToFirstAscent: false,
             applyHeightToLastDescent: false,
@@ -3600,6 +3678,7 @@ class MushafLine extends StatelessWidget {
 
     final textSpans = <InlineSpan>[];
     final wordWidgets = <Widget>[];
+    final wordUnitWidths = <double>[];
     final highlightRuns = <_MushafHighlightRun>[];
     final appColors = context.appColors;
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
@@ -3785,47 +3864,122 @@ class MushafLine extends StatelessWidget {
       );
       charCursor += 1;
 
-      if (wordHighlightStyle != null) {
-        final prevRun = highlightRuns.isNotEmpty ? highlightRuns.last : null;
-        if (prevRun != null &&
-            !wordHighlightStyle.isHiddenWord &&
-            !prevRun.isHiddenWord &&
-            prevRun.endWordIndex == i - 1 &&
-            prevRun.fillColor == wordHighlightStyle.fillColor &&
-            prevRun.borderColor == wordHighlightStyle.borderColor) {
-          highlightRuns[highlightRuns.length - 1] = _MushafHighlightRun(
-            startWordIndex: prevRun.startWordIndex,
-            endWordIndex: i,
-            startCharOffset: prevRun.startCharOffset,
-            endCharOffset: wordEndOffset,
-            fillColor: prevRun.fillColor,
-            borderColor: prevRun.borderColor,
-            isHiddenWord: false,
-          );
-        } else {
-          highlightRuns.add(
-            _MushafHighlightRun(
-              startWordIndex: i,
-              endWordIndex: i,
-              startCharOffset: wordStartOffset,
-              endCharOffset: wordEndOffset,
-              fillColor: wordHighlightStyle.fillColor,
-              borderColor: wordHighlightStyle.borderColor,
-              isHiddenWord: wordHighlightStyle.isHiddenWord,
-            ),
-          );
-        }
-      }
-
-      wordWidgets.add(
-        RichText(
+      final bool hasTrailingWaqfMark =
+          isIndoPak &&
+          !isEndWord &&
+          RegExp(r'\s[\u0610-\u061A\u06D6-\u06ED]+$').hasMatch(word.text);
+      // Waqf signs (ۖ ۗ ۘ ۙ ۚ ۛ ؕ ؗ) are zero-width OpenType marks that overhang
+      // ~0.37em into the next word's space. Reserve 0.24em (mirrors
+      // thai-quran-web) only on words carrying a trailing waqf sign.
+      final double waqfSpacing = hasTrailingWaqfMark ? fontSize * 0.24 : 0.0;
+      final Widget currentWordWidget = Padding(
+        padding: EdgeInsets.only(left: waqfSpacing),
+        child: RichText(
           textDirection: TextDirection.rtl,
           strutStyle: strutStyle,
           textHeightBehavior: textHeightBehavior,
           softWrap: false,
+          overflow: isIndoPak ? TextOverflow.visible : TextOverflow.clip,
           text: TextSpan(children: wordSpans),
         ),
       );
+
+      double currentWordWidth = 0;
+      if (isIndoPak) {
+        final wordPainter = TextPainter(
+          text: TextSpan(children: wordSpans),
+          textDirection: TextDirection.rtl,
+          strutStyle: strutStyle,
+          textHeightBehavior: textHeightBehavior,
+        )..layout();
+        currentWordWidth = wordPainter.width + waqfSpacing;
+        wordPainter.dispose();
+      }
+
+      final bool groupedWithPrevious =
+          isIndoPak &&
+          isEndWord &&
+          wordWidgets.isNotEmpty &&
+          i > 0 &&
+          line[i - 1].verseKey == word.verseKey;
+
+      if (groupedWithPrevious) {
+        final prevWidget = wordWidgets.removeLast();
+        if (isIndoPak) {
+          wordUnitWidths[wordUnitWidths.length - 1] += 4.0 + currentWordWidth;
+        }
+        wordWidgets.add(
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            textDirection: TextDirection.rtl,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              prevWidget,
+              Padding(
+                padding: const EdgeInsets.only(right: 4.0),
+                child: currentWordWidget,
+              ),
+            ],
+          ),
+        );
+        if (wordHighlightStyle != null && highlightRuns.isNotEmpty) {
+          final prevRun = highlightRuns.last;
+          if (!wordHighlightStyle.isHiddenWord &&
+              !prevRun.isHiddenWord &&
+              prevRun.endWordIndex == wordWidgets.length - 1 &&
+              prevRun.fillColor == wordHighlightStyle.fillColor &&
+              prevRun.borderColor == wordHighlightStyle.borderColor) {
+            highlightRuns[highlightRuns.length - 1] = _MushafHighlightRun(
+              startWordIndex: prevRun.startWordIndex,
+              endWordIndex: prevRun.endWordIndex,
+              startCharOffset: prevRun.startCharOffset,
+              endCharOffset: wordEndOffset,
+              fillColor: prevRun.fillColor,
+              borderColor: prevRun.borderColor,
+              isHiddenWord: false,
+            );
+          }
+        }
+      } else {
+        final unitIdx = wordWidgets.length;
+        wordWidgets.add(currentWordWidget);
+        if (isIndoPak) {
+          wordUnitWidths.add(currentWordWidth);
+        }
+
+        if (wordHighlightStyle != null) {
+          final prevRun = highlightRuns.isNotEmpty ? highlightRuns.last : null;
+          if (prevRun != null &&
+              !wordHighlightStyle.isHiddenWord &&
+              !prevRun.isHiddenWord &&
+              prevRun.endWordIndex == unitIdx - 1 &&
+              prevRun.fillColor == wordHighlightStyle.fillColor &&
+              prevRun.borderColor == wordHighlightStyle.borderColor) {
+            highlightRuns[highlightRuns.length - 1] = _MushafHighlightRun(
+              startWordIndex: prevRun.startWordIndex,
+              endWordIndex: unitIdx,
+              startCharOffset: prevRun.startCharOffset,
+              endCharOffset: wordEndOffset,
+              fillColor: prevRun.fillColor,
+              borderColor: prevRun.borderColor,
+              isHiddenWord: false,
+            );
+          } else {
+            highlightRuns.add(
+              _MushafHighlightRun(
+                startWordIndex: unitIdx,
+                endWordIndex: unitIdx,
+                startCharOffset: wordStartOffset,
+                endCharOffset: wordEndOffset,
+                fillColor: wordHighlightStyle.fillColor,
+                borderColor: wordHighlightStyle.borderColor,
+                isHiddenWord: wordHighlightStyle.isHiddenWord,
+              ),
+            );
+          }
+        }
+      }
     }
 
     final richText = RichText(
@@ -3838,20 +3992,67 @@ class MushafLine extends StatelessWidget {
       text: TextSpan(children: textSpans),
     );
 
-    final bool isTajweedJustified =
-        (mushafId == 11 || mushafId == 21) && !isShortLine && line.length > 1;
+    final bool isJustifiedRow =
+        (mushafId == 11 || mushafId == 21) &&
+        !isShortLine &&
+        wordWidgets.length > 1;
     Widget contentWidget;
-    if (isTajweedJustified) {
+    double lineBoxWidth = lineWidth;
+    if (isIndoPak && wordWidgets.isNotEmpty) {
+      if (wordWidgets.length == 1) {
+        contentWidget = Row(
+          mainAxisSize: MainAxisSize.min,
+          textDirection: TextDirection.rtl,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: wordWidgets,
+        );
+      } else {
+        final pureWordsWidth = wordUnitWidths.fold<double>(0, (s, w) => s + w);
+        final gapCount = wordWidgets.length - 1;
+        // Measure words without IndoPakNastaleeq's wide U+0020 space glyph (~0.30em)
+        // so normal/dense lines do not fall back to richText and shrink via FittedBox.
+        final double minRowWidth = pureWordsWidth + gapCount * 4.5;
+        final double rowWidth;
+        if (pageNumber <= 2 && !isShortLine) {
+          rowWidth = math.max(minRowWidth, effectiveLineWidth);
+          // Mirror web's lineFit: if an opening line is naturally wider than
+          // the 80% opening column, fit that line down to the column width
+          // instead of letting it overhang the justified edges.
+          if (minRowWidth > effectiveLineWidth) {
+            lineBoxWidth = effectiveLineWidth;
+          }
+        } else {
+          final double maxRowWidth =
+              pureWordsWidth + gapCount * (isShortLine ? 5.0 : 7.0);
+          rowWidth = minRowWidth >= effectiveLineWidth
+              ? minRowWidth
+              : math.min(effectiveLineWidth, maxRowWidth);
+        }
+        contentWidget = SizedBox(
+          width: rowWidth,
+          child: Row(
+            textDirection: TextDirection.rtl,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: wordWidgets,
+          ),
+        );
+      }
+    } else if (isJustifiedRow) {
       final painter = TextPainter(
         text: TextSpan(children: textSpans),
         textDirection: TextDirection.rtl,
+        strutStyle: strutStyle,
+        textHeightBehavior: textHeightBehavior,
       )..layout();
       final naturalWidth = painter.width;
       painter.dispose();
 
-      if (naturalWidth < lineWidth) {
+      if (naturalWidth < effectiveLineWidth) {
         contentWidget = SizedBox(
-          width: lineWidth,
+          width: effectiveLineWidth,
           child: Row(
             textDirection: TextDirection.rtl,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -3862,13 +4063,13 @@ class MushafLine extends StatelessWidget {
         );
       } else {
         contentWidget = ConstrainedBox(
-          constraints: BoxConstraints(minWidth: lineWidth),
+          constraints: BoxConstraints(minWidth: effectiveLineWidth),
           child: richText,
         );
       }
     } else {
       contentWidget = ConstrainedBox(
-        constraints: BoxConstraints(minWidth: lineWidth),
+        constraints: BoxConstraints(minWidth: effectiveLineWidth),
         child: richText,
       );
     }
@@ -3877,11 +4078,12 @@ class MushafLine extends StatelessWidget {
       2 => (5.0, 4.5),
       11 || 21 => (5.5, 4.5),
       1 || 19 => (0.0, 0.0),
+      6 => (1.5, 1.5),
       _ => (1.0, 1.0),
     };
 
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: lineVerticalPadding),
+      padding: EdgeInsets.symmetric(vertical: effectiveLineVerticalPadding),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onLongPressStart: enableVerseTap
@@ -3899,7 +4101,8 @@ class MushafLine extends StatelessWidget {
                 }
               },
         child: SizedBox(
-          width: lineWidth,
+          width: lineBoxWidth,
+          height: isIndoPak ? fontSize * effectiveLineHeight : null,
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.center,
@@ -3909,7 +4112,7 @@ class MushafLine extends StatelessWidget {
               bottomOutset: bottomOutset,
               cornerRadius: 8.0,
               isShortLine: isShortLine,
-              totalWords: line.length,
+              totalWords: wordWidgets.length,
               child: contentWidget,
             ),
           ),
@@ -4405,12 +4608,6 @@ int getStartPageForSurah(int surahNumber) {
   return surahStartPages[surahNumber - 1];
 }
 
-const List<int> _juzStartPages = [
-  1, 22, 42, 62, 82, 102, 122, 142, 162, 182,
-  202, 222, 242, 262, 282, 302, 322, 342, 362, 382,
-  402, 422, 442, 462, 482, 502, 522, 542, 562, 582,
-];
-
 int getSurahNumberForPage(int pageNumber) {
   int surahId = 1;
   for (int i = 1; i <= 114; i++) {
@@ -4859,7 +5056,11 @@ class _MushafNavigatorSheetState extends State<_MushafNavigatorSheet>
   }
 
   Widget _buildJuzsTab(bool isDark, bool isThai) {
-    final currentJuz = getOfflineJuzForPage(widget.currentPage);
+    final currentJuz = getOfflineJuzForPage(
+      widget.currentPage,
+      mushafId: widget.mushafId,
+    );
+    final juzStarts = getJuzStartPagesForMushaf(widget.mushafId);
 
     return GridView.builder(
       padding: const EdgeInsets.all(16),
@@ -4872,7 +5073,7 @@ class _MushafNavigatorSheetState extends State<_MushafNavigatorSheet>
       itemCount: 30,
       itemBuilder: (context, index) {
         final juzNum = index + 1;
-        final startPage = _juzStartPages[index];
+        final startPage = juzStarts[index];
         final isCurrent = juzNum == currentJuz;
 
         return InkWell(
@@ -4923,16 +5124,25 @@ class _MushafNavigatorSheetState extends State<_MushafNavigatorSheet>
   }
 
   Widget _buildPagesTab(bool isDark, bool isThai) {
+    final totalPages = getPagesCountForMushaf(widget.mushafId);
+    final p1 = getMedinaMushafStartPageForSurah(1, mushafId: widget.mushafId);
+    final p2 = getMedinaMushafStartPageForSurah(2, mushafId: widget.mushafId);
+    final p3 = getMedinaMushafStartPageForSurah(3, mushafId: widget.mushafId);
+    final p5 = getMedinaMushafStartPageForSurah(5, mushafId: widget.mushafId);
+    final p17 = getMedinaMushafStartPageForSurah(17, mushafId: widget.mushafId);
+    final p18 = getMedinaMushafStartPageForSurah(18, mushafId: widget.mushafId);
+    final p36 = getMedinaMushafStartPageForSurah(36, mushafId: widget.mushafId);
+    final p78 = getMedinaMushafPageNumber(78, 1, mushafId: widget.mushafId);
     final milestones = [
-      {'page': 1, 'label': isThai ? '1. อัล-ฟาติหะฮฺ (หน้า 1)' : '1. Al-Fatihah (p. 1)'},
-      {'page': 2, 'label': isThai ? '2. อัล-บะเกาะเราะฮฺ (หน้า 2)' : '2. Al-Baqarah (p. 2)'},
-      {'page': 50, 'label': isThai ? '3. อาลิ อิมรอน (หน้า 50)' : '3. Ali \'Imran (p. 50)'},
-      {'page': 106, 'label': isThai ? '5. อัล-มาอิดะฮฺ (หน้า 106)' : '5. Al-Ma\'idah (p. 106)'},
-      {'page': 282, 'label': isThai ? '17. อัล-อิสรออ์ / กึ่งกลาง (หน้า 282)' : '17. Al-Isra / Midpoint (p. 282)'},
-      {'page': 293, 'label': isThai ? '18. อัล-กะฮฺฟ์ (หน้า 293)' : '18. Al-Kahf (p. 293)'},
-      {'page': 440, 'label': isThai ? '36. ยาซีน (หน้า 440)' : '36. Ya-Sin (p. 440)'},
-      {'page': 582, 'label': isThai ? '78. ญุซอ์ อัมมา (หน้า 582)' : '78. Juz \'Amma (p. 582)'},
-      {'page': 604, 'label': isThai ? '114. อัน-นาส / จบเล่ม (หน้า 604)' : '114. An-Nas / End (p. 604)'},
+      {'page': p1, 'label': isThai ? '1. อัล-ฟาติหะฮฺ (หน้า $p1)' : '1. Al-Fatihah (p. $p1)'},
+      {'page': p2, 'label': isThai ? '2. อัล-บะเกาะเราะฮฺ (หน้า $p2)' : '2. Al-Baqarah (p. $p2)'},
+      {'page': p3, 'label': isThai ? '3. อาลิ อิมรอน (หน้า $p3)' : '3. Ali \'Imran (p. $p3)'},
+      {'page': p5, 'label': isThai ? '5. อัล-มาอิดะฮฺ (หน้า $p5)' : '5. Al-Ma\'idah (p. $p5)'},
+      {'page': p17, 'label': isThai ? '17. อัล-อิสรออ์ / กึ่งกลาง (หน้า $p17)' : '17. Al-Isra / Midpoint (p. $p17)'},
+      {'page': p18, 'label': isThai ? '18. อัล-กะฮฺฟ์ (หน้า $p18)' : '18. Al-Kahf (p. $p18)'},
+      {'page': p36, 'label': isThai ? '36. ยาซีน (หน้า $p36)' : '36. Ya-Sin (p. $p36)'},
+      {'page': p78, 'label': isThai ? '78. ญุซอ์ อัมมา (หน้า $p78)' : '78. Juz \'Amma (p. $p78)'},
+      {'page': totalPages, 'label': isThai ? '114. อัน-นาส / จบเล่ม (หน้า $totalPages)' : '114. An-Nas / End (p. $totalPages)'},
     ];
 
     return SingleChildScrollView(
@@ -4942,8 +5152,8 @@ class _MushafNavigatorSheetState extends State<_MushafNavigatorSheet>
         children: [
           Text(
             isThai
-                ? 'ระบุเลขหน้าโดยตรง (1 - 604):'
-                : 'Jump directly to page (1 - 604):',
+                ? 'ระบุเลขหน้าโดยตรง (1 - $totalPages):'
+                : 'Jump directly to page (1 - $totalPages):',
             style: GoogleFonts.notoSansThai(
               fontSize: 13,
               fontWeight: FontWeight.bold,
@@ -4963,7 +5173,7 @@ class _MushafNavigatorSheetState extends State<_MushafNavigatorSheet>
                     color: widget.colors.textStrong,
                   ),
                   decoration: InputDecoration(
-                    hintText: isThai ? 'ใส่เลขหน้า 1 - 604...' : 'Enter page number 1 - 604...',
+                    hintText: isThai ? 'ใส่เลขหน้า 1 - $totalPages...' : 'Enter page number 1 - $totalPages...',
                     hintStyle: GoogleFonts.notoSansThai(
                       fontSize: 13,
                       color: widget.colors.textMuted,
@@ -4987,7 +5197,7 @@ class _MushafNavigatorSheetState extends State<_MushafNavigatorSheet>
                   ),
                   onSubmitted: (val) {
                     final p = int.tryParse(val.trim());
-                    if (p != null && p >= 1 && p <= 604) {
+                    if (p != null && p >= 1 && p <= totalPages) {
                       Navigator.pop(context, MushafNavigationResult(pageNumber: p));
                     }
                   },
@@ -5004,7 +5214,7 @@ class _MushafNavigatorSheetState extends State<_MushafNavigatorSheet>
                 ),
                 onPressed: () {
                   final p = int.tryParse(_pageInputController.text.trim());
-                  if (p != null && p >= 1 && p <= 604) {
+                  if (p != null && p >= 1 && p <= totalPages) {
                     Navigator.pop(context, MushafNavigationResult(pageNumber: p));
                   }
                 },
@@ -5094,82 +5304,21 @@ class _MushafNavigatorSheetState extends State<_MushafNavigatorSheet>
   }
 }
 
-int getOfflineJuzForPage(int pageNumber) {
-  const starts = [
-    1,
-    22,
-    42,
-    62,
-    82,
-    102,
-    122,
-    142,
-    162,
-    182,
-    202,
-    222,
-    242,
-    262,
-    282,
-    302,
-    322,
-    342,
-    362,
-    382,
-    402,
-    422,
-    442,
-    462,
-    482,
-    502,
-    522,
-    542,
-    562,
-    582,
-  ];
+int getOfflineJuzForPage(int pageNumber, {int? mushafId}) {
+  final starts = getJuzStartPagesForMushaf(mushafId);
   for (int i = starts.length - 1; i >= 0; i--) {
     if (pageNumber >= starts[i]) return i + 1;
   }
   return 1;
 }
 
-int getOfflineHizbForPage(int pageNumber) {
-  final juz = getOfflineJuzForPage(pageNumber);
-  const starts = [
-    1,
-    22,
-    42,
-    62,
-    82,
-    102,
-    122,
-    142,
-    162,
-    182,
-    202,
-    222,
-    242,
-    262,
-    282,
-    302,
-    322,
-    342,
-    362,
-    382,
-    402,
-    422,
-    442,
-    462,
-    482,
-    502,
-    522,
-    542,
-    562,
-    582,
-  ];
+int getOfflineHizbForPage(int pageNumber, {int? mushafId}) {
+  final juz = getOfflineJuzForPage(pageNumber, mushafId: mushafId);
+  final starts = getJuzStartPagesForMushaf(mushafId);
+  final totalPages = getPagesCountForMushaf(mushafId);
   final juzIndex = juz - 1;
   final startPage = starts[juzIndex];
-  final endPage = juzIndex < 29 ? starts[juzIndex + 1] - 1 : 604;
+  final endPage = juzIndex < 29 ? starts[juzIndex + 1] - 1 : totalPages;
   final midPage = startPage + (endPage - startPage) ~/ 2;
 
   if (pageNumber > midPage) {
@@ -5616,6 +5765,8 @@ class _PageTranslationListViewState extends State<_PageTranslationListView> {
                     key: _keyForVerse(verseKey),
                     verse: verse,
                     verseKey: verseKey,
+                    mushafId: widget.mushafId,
+                    v4TajweedEnabled: readingProvider.v4TajweedEnabled,
                     quranRepository: widget.quranRepository,
                     settings: widget.settings,
                     colors: colors,
@@ -5674,6 +5825,8 @@ class _PageTranslationListViewState extends State<_PageTranslationListView> {
 class _TranslationVerseRow extends StatefulWidget {
   final Verse verse;
   final String verseKey;
+  final int mushafId;
+  final bool v4TajweedEnabled;
   final QuranRepository quranRepository;
   final SettingsProvider settings;
   final AppThemeColors colors;
@@ -5692,6 +5845,8 @@ class _TranslationVerseRow extends StatefulWidget {
     super.key,
     required this.verse,
     required this.verseKey,
+    required this.mushafId,
+    required this.v4TajweedEnabled,
     required this.quranRepository,
     required this.settings,
     required this.colors,
@@ -5743,11 +5898,27 @@ class _TranslationVerseRowState extends State<_TranslationVerseRow> {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final useIndoPak =
+        widget.mushafId == 6 || settings.arabicFontFamily == 'IndoPak';
+    if (useIndoPak && !IndoPakTextService.instance.isLoaded) {
+      unawaited(
+        IndoPakTextService.instance.ensureLoaded().then((_) {
+          if (mounted) setState(() {});
+        }),
+      );
+    }
+    final useTajweed =
+        !useIndoPak &&
+        (widget.mushafId == 21 ||
+            (widget.mushafId == 19 && widget.v4TajweedEnabled) ||
+            settings.showTajweedColors);
     final arabicStyle = TextStyle(
-      fontFamily: 'UthmanicHafs',
+      fontFamily: useIndoPak ? 'IndoPakNastaleeq' : 'UthmanicHafs',
       fontWeight: FontWeight.w400,
-      fontSize: widget.settings.arabicFontSize,
-      height: 2.0,
+      fontSize: useIndoPak
+          ? settings.arabicFontSize * 1.08
+          : settings.arabicFontSize,
+      height: useIndoPak ? 1.85 : 2.0,
       color: widget.colors.textStrong,
     );
 
@@ -5898,10 +6069,33 @@ class _TranslationVerseRowState extends State<_TranslationVerseRow> {
                     );
                   }
                   final text = snapshot.data ?? '';
-                  final cleanArabicText = formatArabicAyahText(
-                    text,
-                    verseNumber: widget.verse.id,
-                  );
+                  final sId = int.tryParse(widget.verse.surahId) ?? 1;
+                  final vId = int.tryParse(widget.verse.id) ?? 1;
+                  if (useTajweed) {
+                    final tajweedText = TajweedService.getVerse(sId, vId);
+                    if (tajweedText != null && tajweedText.isNotEmpty) {
+                      return Directionality(
+                        textDirection: TextDirection.rtl,
+                        child: TajweedText(
+                          text: tajweedText,
+                          fontSize: arabicStyle.fontSize ?? 26.0,
+                          verseNumber: widget.verse.id,
+                          textColor: arabicStyle.color,
+                          height: arabicStyle.height ?? 2.0,
+                        ),
+                      );
+                    }
+                  }
+                  final indoPakText = useIndoPak
+                      ? IndoPakTextService.instance.getVerseText(sId, vId)
+                      : null;
+                  final cleanArabicText =
+                      (indoPakText != null && indoPakText.isNotEmpty)
+                          ? '${indoPakText.trim()} ${toArabicDigits(widget.verse.id)}'
+                          : formatArabicAyahText(
+                              text,
+                              verseNumber: widget.verse.id,
+                            );
                   return Directionality(
                     textDirection: TextDirection.rtl,
                     child: RichText(
@@ -5972,8 +6166,9 @@ class _VerseActionMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isThai = context.watch<SettingsProvider>().isThai;
     return PopupMenuButton<String>(
-      tooltip: 'Verse actions',
+      tooltip: isThai ? 'ตัวเลือกอายะฮฺ' : 'Verse actions',
       icon: isAudioLoading
           ? SizedBox(
               width: 20,
@@ -6005,7 +6200,9 @@ class _VerseActionMenu extends StatelessWidget {
             icon: isAudioPlaying
                 ? Icons.pause_circle_filled_rounded
                 : Icons.play_circle_fill_rounded,
-            label: isAudioPlaying ? 'Pause verse' : 'Play verse',
+            label: isThai
+                ? (isAudioPlaying ? 'หยุดเสียง' : 'ฟังอายะฮฺ')
+                : (isAudioPlaying ? 'Pause verse' : 'Play verse'),
             colors: colors,
           ),
         ),
@@ -6013,7 +6210,9 @@ class _VerseActionMenu extends StatelessWidget {
           value: 'bookmark',
           child: _VerseActionMenuItem(
             icon: bookmarked ? Icons.bookmark_rounded : Icons.bookmark_border,
-            label: bookmarked ? 'Remove bookmark' : 'Bookmark',
+            label: isThai
+                ? (bookmarked ? 'ลบบุ๊กมาร์ก' : 'บุ๊กมาร์ก')
+                : (bookmarked ? 'Remove bookmark' : 'Bookmark'),
             colors: colors,
           ),
         ),
@@ -6023,7 +6222,9 @@ class _VerseActionMenu extends StatelessWidget {
             icon: favorited
                 ? Icons.favorite_rounded
                 : Icons.favorite_border_rounded,
-            label: favorited ? 'Remove favorite' : 'Favorite',
+            label: isThai
+                ? (favorited ? 'ลบรายการโปรด' : 'บันทึกตะดับบุร / ถูกใจ')
+                : (favorited ? 'Remove favorite' : 'Favorite'),
             colors: colors,
           ),
         ),
@@ -6031,7 +6232,7 @@ class _VerseActionMenu extends StatelessWidget {
           value: 'share',
           child: _VerseActionMenuItem(
             icon: Icons.share_outlined,
-            label: 'Share',
+            label: isThai ? 'แชร์' : 'Share',
             colors: colors,
           ),
         ),
@@ -6308,44 +6509,80 @@ class _MushafVerseDetailSheetState extends State<_MushafVerseDetailSheet> {
                   children: [
                     // Arabic Box
                     if (_arabicText.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceMuted,
-                          borderRadius: BorderRadius.circular(AppTheme.radius),
-                          border: Border.all(color: colors.borderSoft),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Directionality(
-                              textDirection: TextDirection.rtl,
-                              child: Text(
-                                formatArabicAyahText(
-                                  _arabicText,
-                                  verseNumber: widget.verseId,
-                                ),
-                                textAlign: TextAlign.right,
-                                locale: const Locale('ar'),
-                                style: TextStyle(
-                                  fontFamily: 'UthmanicHafs',
-                                  fontWeight: FontWeight.w400,
-                                  fontSize: 24,
-                                  height: 2.0,
-                                  color: colors.textStrong,
-                                ),
+                      Builder(
+                        builder: (context) {
+                          final mushafProv =
+                              context.watch<MushafReadingProvider>();
+                          final useIndoPak =
+                              mushafProv.displayMushafId == 6 ||
+                              settings.arabicFontFamily == 'IndoPak';
+                          if (useIndoPak &&
+                              !IndoPakTextService.instance.isLoaded) {
+                            unawaited(
+                              IndoPakTextService.instance.ensureLoaded().then((
+                                _,
+                              ) {
+                                if (mounted) setState(() {});
+                              }),
+                            );
+                          }
+                          final sId = int.tryParse(widget.surahId) ?? 1;
+                          final vId = int.tryParse(widget.verseId) ?? 1;
+                          final indoPakText = useIndoPak
+                              ? IndoPakTextService.instance.getVerseText(
+                                  sId,
+                                  vId,
+                                )
+                              : null;
+                          final displayArabic =
+                              (indoPakText != null && indoPakText.isNotEmpty)
+                                  ? '${indoPakText.trim()} ${toArabicDigits(widget.verseId)}'
+                                  : formatArabicAyahText(
+                                      _arabicText,
+                                      verseNumber: widget.verseId,
+                                    );
+                          return Container(
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: colors.surfaceMuted,
+                              borderRadius: BorderRadius.circular(
+                                AppTheme.radius,
                               ),
+                              border: Border.all(color: colors.borderSoft),
                             ),
-                            if (settings.showTransliteration) ...[
-                              const SizedBox(height: 10),
-                              VerseTransliterationLine(
-                                verseKey: widget.verseKey,
-                                fontSize: (settings.translationFontSize - 0.5)
-                                    .clamp(13.0, 18.0),
-                              ),
-                            ],
-                          ],
-                        ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Directionality(
+                                  textDirection: TextDirection.rtl,
+                                  child: Text(
+                                    displayArabic,
+                                    textAlign: TextAlign.right,
+                                    locale: const Locale('ar'),
+                                    style: TextStyle(
+                                      fontFamily: useIndoPak
+                                          ? 'IndoPakNastaleeq'
+                                          : 'UthmanicHafs',
+                                      fontWeight: FontWeight.w400,
+                                      fontSize: useIndoPak ? 26 : 24,
+                                      height: useIndoPak ? 1.85 : 2.0,
+                                      color: colors.textStrong,
+                                    ),
+                                  ),
+                                ),
+                                if (settings.showTransliteration) ...[
+                                  const SizedBox(height: 10),
+                                  VerseTransliterationLine(
+                                    verseKey: widget.verseKey,
+                                    fontSize:
+                                        (settings.translationFontSize - 0.5)
+                                            .clamp(13.0, 18.0),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          );
+                        },
                       ),
                     if (_arabicText.isEmpty && settings.showTransliteration) ...[
                       const SizedBox(height: 8),
@@ -6399,7 +6636,8 @@ class _MushafVerseDetailSheetState extends State<_MushafVerseDetailSheet> {
                           const SizedBox(height: 8),
                           Text(
                             widget.translationText,
-                            style: GoogleFonts.notoSansThai(
+                            style: thaiReadingTextStyle(
+                              settings.thaiFontFamily,
                               fontSize: 15,
                               height: 1.6,
                               color: colors.textStrong,

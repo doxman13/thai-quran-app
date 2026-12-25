@@ -90,6 +90,7 @@ flutter:
     - assets/en_haleem.json
     - assets/ms_basmeih.json
     - assets/en_usmani.json
+    - assets/quran_indopak.json
     - assets/models/
     - assets/fonts/
 
@@ -103,3 +104,6 @@ flutter:
     - family: QcfSurahName
       fonts:
         - asset: assets/fonts/surah-name-v2.ttf
+    - family: IndoPakNastaleeq
+      fonts:
+        - asset: assets/fonts/indopak-nastaleeq-waqf-lazim-v4.2.1.ttf

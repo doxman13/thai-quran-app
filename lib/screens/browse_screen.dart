@@ -166,9 +166,9 @@ class BrowseScreenState extends State<BrowseScreen> {
       return;
     }
     final mushafProvider = context.read<MushafReadingProvider>();
-    final targetMushafId = mushafProvider.preferredMedinaMushafId();
+    final targetMushafId = mushafProvider.displayMushafId;
     final profile = mushafProvider.freeReadProfileForMushaf(targetMushafId);
-    unawaited(mushafProvider.openUnifiedFreeRead());
+    unawaited(mushafProvider.openFreeRead(targetMushafId));
     if (!mounted) return;
     Navigator.push(
       context,
@@ -183,12 +183,64 @@ class BrowseScreenState extends State<BrowseScreen> {
     );
   }
 
+  QuranPageRef? _parsePageReferenceForMushaf(String query, int mushafId) {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return null;
+
+    final match =
+        RegExp(r'^(?:p\.?|page|หน้า)\s*([1-9]\d{0,2})$', caseSensitive: false)
+            .firstMatch(trimmed) ??
+        RegExp(r'^([1-9]\d{0,2})$').firstMatch(trimmed);
+
+    if (match == null) return null;
+    final pageNum = int.tryParse(match.group(1)!);
+    final maxPages = getPagesCountForMushaf(mushafId);
+    if (pageNum == null || pageNum < 1 || pageNum > maxPages) return null;
+
+    final surahId = getPrimarySurahOnMedinaPage(pageNum, mushafId: mushafId);
+    final sStr = surahId.toString();
+    final juzStarts = getJuzStartPagesForMushaf(mushafId);
+    var juzNumber = 1;
+    for (int j = 0; j < juzStarts.length; j++) {
+      if (juzStarts[j] <= pageNum) {
+        juzNumber = j + 1;
+      } else {
+        break;
+      }
+    }
+
+    return QuranPageRef(
+      page: pageNum,
+      juzNumber: juzNumber,
+      surahId: surahId,
+      surahNameThai: offlineSurahNamesTh[sStr] ?? 'ซูเราะฮฺ $sStr',
+      surahNameEn: offlineSurahNamesEn[sStr] ?? 'Surah $sStr',
+    );
+  }
+
   void _onSearchQueryChanged(String query) {
     final trimmed = query.trim();
+    final displayMushafId =
+        context.read<MushafReadingProvider>().displayMushafId;
 
     // Direct reference and page reference evaluated immediately
-    final dRef = parseQuranReference(trimmed);
-    final pRef = dRef == null ? parsePageReference(trimmed) : null;
+    final rawDirectRef = parseQuranReference(trimmed);
+    final dRef = rawDirectRef != null
+        ? QuranDirectRef(
+            surahId: rawDirectRef.surahId,
+            verseId: rawDirectRef.verseId,
+            surahNameThai: rawDirectRef.surahNameThai,
+            surahNameEn: rawDirectRef.surahNameEn,
+            matchedText: rawDirectRef.matchedText,
+            pageNumber: getMedinaMushafPageNumber(
+              rawDirectRef.surahId,
+              rawDirectRef.verseId,
+              mushafId: displayMushafId,
+            ),
+          )
+        : null;
+    final pRef =
+        dRef == null ? _parsePageReferenceForMushaf(trimmed, displayMushafId) : null;
 
     setState(() {
       _directRef = dRef;
@@ -250,6 +302,13 @@ class BrowseScreenState extends State<BrowseScreen> {
     QuranDirectRef ref,
     bool isThai,
   ) {
+    final displayMushafId =
+        context.watch<MushafReadingProvider>().displayMushafId;
+    final displayPage = getMedinaMushafPageNumber(
+      ref.surahId,
+      ref.verseId,
+      mushafId: displayMushafId,
+    );
     return Container(
       decoration: BoxDecoration(
         color: widget.colors.surface,
@@ -312,7 +371,7 @@ class BrowseScreenState extends State<BrowseScreen> {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  isThai ? 'หน้า ${ref.pageNumber}' : 'Page ${ref.pageNumber}',
+                  isThai ? 'หน้า $displayPage' : 'Page $displayPage',
                   style: GoogleFonts.notoSansThai(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -439,7 +498,7 @@ class BrowseScreenState extends State<BrowseScreen> {
     final sId = int.tryParse(surahId) ?? 1;
     final vId = int.tryParse(verseId) ?? 1;
     final mushafProvider = context.read<MushafReadingProvider>();
-    final targetMushafId = mushafProvider.preferredMedinaMushafId();
+    final targetMushafId = mushafProvider.displayMushafId;
     final pageNumber = getMedinaMushafPageNumber(
       sId,
       vId,
@@ -452,7 +511,7 @@ class BrowseScreenState extends State<BrowseScreen> {
     }
 
     final profile = mushafProvider.freeReadProfileForMushaf(targetMushafId);
-    unawaited(mushafProvider.openUnifiedFreeRead());
+    unawaited(mushafProvider.openFreeRead(targetMushafId));
     if (!mounted) return;
     Navigator.push(
       context,
@@ -580,6 +639,9 @@ class BrowseScreenState extends State<BrowseScreen> {
     required bool isCompleted,
   }) {
     final settings = context.read<SettingsProvider>();
+    final isIndoPak = isIndoPak15Layout(
+      context.read<MushafReadingProvider>().displayMushafId,
+    );
     final isThai = settings.languageCode == 'th';
     final colors = settings.getAppColors();
     final theme = Theme.of(context);
@@ -798,7 +860,13 @@ class BrowseScreenState extends State<BrowseScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  isThai ? 'อ่านมุศหัฟมะดีนะฮฺ' : 'Medina Mushaf (Page View)',
+                                  isIndoPak
+                                      ? (isThai
+                                            ? 'อ่านมุศหัฟอินโดปาก 15 บรรทัด'
+                                            : 'IndoPak 15-Line Mushaf')
+                                      : (isThai
+                                            ? 'อ่านมุศหัฟมะดีนะฮฺ'
+                                            : 'Medina Mushaf (Page View)'),
                                   style: GoogleFonts.notoSansThai(
                                     fontSize: 14.5,
                                     fontWeight: FontWeight.bold,
@@ -807,9 +875,13 @@ class BrowseScreenState extends State<BrowseScreen> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  isThai
-                                      ? 'เปิดอ่าน 15 บรรทัดมาตรฐาน (หน้าที่ $startPage)'
-                                      : 'Standard 15-line Medina Mushaf (Page $startPage)',
+                                  isIndoPak
+                                      ? (isThai
+                                            ? 'เปิดอ่านมุศหัฟ 15 บรรทัด 610 หน้า (หน้าที่ $startPage)'
+                                            : '15-line IndoPak Majeedi script (Page $startPage)')
+                                      : (isThai
+                                            ? 'เปิดอ่าน 15 บรรทัดมาตรฐาน (หน้าที่ $startPage)'
+                                            : 'Standard 15-line Medina Mushaf (Page $startPage)'),
                                   style: GoogleFonts.notoSansThai(
                                     fontSize: 12,
                                     color: colors.foreground.withValues(alpha: 0.65),
@@ -930,6 +1002,9 @@ class BrowseScreenState extends State<BrowseScreen> {
     required int endPage,
   }) {
     final settings = context.read<SettingsProvider>();
+    final isIndoPak = isIndoPak15Layout(
+      context.read<MushafReadingProvider>().displayMushafId,
+    );
     final isThai = settings.languageCode == 'th';
     final colors = settings.getAppColors();
 
@@ -1077,7 +1152,11 @@ class BrowseScreenState extends State<BrowseScreen> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  isThai ? 'อ่านมุศหัฟมะดีนะฮฺ' : 'Medina Mushaf',
+                                  isIndoPak
+                                      ? (isThai
+                                            ? 'อ่านมุศหัฟอินโดปาก 15 บรรทัด'
+                                            : 'IndoPak 15-Line Mushaf')
+                                      : (isThai ? 'อ่านมุศหัฟมะดีนะฮฺ' : 'Medina Mushaf'),
                                   style: GoogleFonts.notoSansThai(
                                     fontSize: 14.5,
                                     fontWeight: FontWeight.bold,
@@ -1192,8 +1271,10 @@ class BrowseScreenState extends State<BrowseScreen> {
         .toSet();
 
     // Build surah list with optional translation search and filter
-    final preferredMushafId =
-        context.watch<MushafReadingProvider>().preferredMedinaMushafId();
+    final displayMushafId =
+        context.watch<MushafReadingProvider>().displayMushafId;
+    final totalPages = getPagesCountForMushaf(displayMushafId);
+    final juzStartPages = getJuzStartPagesForMushaf(displayMushafId);
     final surahs = [
       for (var id = 1; id <= 114; id++)
         (
@@ -1204,10 +1285,9 @@ class BrowseScreenState extends State<BrowseScreen> {
           nameTh: offlineSurahNamesTh[id.toString()] ?? '',
           arabic: offlineSurahNamesAr[id.toString()] ?? '',
           count: widget.repository.getSurahVerses(id.toString()).length,
-          startPage: getMedinaMushafPageNumber(
+          startPage: getMedinaMushafStartPageForSurah(
             id,
-            1,
-            mushafId: preferredMushafId,
+            mushafId: displayMushafId,
           ),
         ),
     ].where((surah) {
@@ -1230,19 +1310,9 @@ class BrowseScreenState extends State<BrowseScreen> {
           final end = BrowseScreenState.getJuzEnd(index);
           final eSurah = end != null ? end[0] : 114;
           final eAyah = end != null ? end[1] : 6;
-          final startPage = getMedinaMushafPageNumber(
-            sSurah,
-            sAyah,
-            mushafId: preferredMushafId,
-          );
-          final endPage = index < 29
-              ? getMedinaMushafPageNumber(
-                    BrowseScreenState._juzStarts[index + 1][0],
-                    BrowseScreenState._juzStarts[index + 1][1],
-                    mushafId: preferredMushafId,
-                  ) -
-                  1
-              : 604;
+          final startPage = juzStartPages[index];
+          final endPage =
+              index < 29 ? juzStartPages[index + 1] - 1 : totalPages;
           return (
             id: index + 1,
             startSurah: sSurah.toString(),

@@ -13,6 +13,7 @@ import '../services/ibn_kathir_tafsir_service.dart';
 import '../services/tazkirul_tafsir_service.dart';
 import '../shared/quran_translation_helper.dart';
 import '../theme/app_theme.dart';
+import '../theme/thai_reading_typography.dart';
 import 'offline_tafsir_sheet.dart';
 
 /// Multi-source Tafsir switcher (Al-Mukhtasar, Tazkirul Quran & Ibn Kathir)
@@ -481,10 +482,12 @@ class _TafsirViewerState extends State<TafsirViewer> {
   }) {
     final isThaiText = RegExp(r'[\u0E00-\u0E7F]').hasMatch(text);
     final protectedText = isThaiText ? thaiProtection.protect(text) : text;
+    final thaiFont = context.watch<SettingsProvider>().thaiFontFamily;
     return SelectableText(
       protectedText,
       style: isThaiText
-          ? GoogleFonts.notoSansThai(
+          ? thaiReadingTextStyle(
+              thaiFont,
               fontSize: widget.isModal ? 17.0 : 15.0,
               height: widget.isModal ? 1.85 : 1.75,
               fontWeight: FontWeight.w400,
@@ -506,6 +509,7 @@ class _TafsirViewerState extends State<TafsirViewer> {
   }) {
     final segments = splitEditorialNoteSegments(paragraph);
     final isContentThai = _activeTafsirLang == 'th';
+    final thaiFont = context.watch<SettingsProvider>().thaiFontFamily;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: segments.map((seg) {
@@ -557,7 +561,8 @@ class _TafsirViewerState extends State<TafsirViewer> {
                 TextSpan(
                   text: noteText,
                   style: isContentThai
-                      ? GoogleFonts.notoSansThai(
+                      ? thaiReadingTextStyle(
+                          thaiFont,
                           fontSize: widget.isModal ? 14.5 : 13.5,
                           height: 1.7,
                           color: colors.foreground,
@@ -851,7 +856,8 @@ class _TafsirViewerState extends State<TafsirViewer> {
             maxLines: widget.isModal ? 5 : 3,
             overflow: TextOverflow.ellipsis,
             style: isContentThai
-                ? GoogleFonts.sarabun(
+                ? thaiReadingTextStyle(
+                    context.watch<SettingsProvider>().thaiFontFamily,
                     fontSize: widget.isModal ? 15.5 : 14.5,
                     height: 1.75,
                     color: colors.foreground,

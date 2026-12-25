@@ -82,9 +82,9 @@ const mushafTypes = [
   ),
   MushafType(
     id: 6,
-    name: 'IndoPak',
+    name: 'IndoPak 15-Line (Majeedi)',
     pageCount: 610,
-    description: 'IndoPak 15-line Mushaf',
+    description: 'IndoPak 15-line Majeedi script (610 pages)',
   ),
   MushafType(
     id: 7,
@@ -118,8 +118,8 @@ const mushafTypes = [
   ),
 ];
 
-const visibleMushafOrder = [2, 1, 19, 21];
-const visibleMushafTypeIds = {2, 1, 19, 21};
+const visibleMushafOrder = [2, 1, 19, 21, 6];
+const visibleMushafTypeIds = {2, 1, 19, 21, 6};
 
 List<MushafType> get visibleMushafTypes {
   return visibleMushafOrder.map(mushafTypeById).toList(growable: false);

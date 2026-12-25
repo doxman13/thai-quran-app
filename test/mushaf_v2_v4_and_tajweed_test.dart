@@ -85,11 +85,13 @@ void main() {
       );
     });
 
-    test('exposes visible 4 Mushaf editions ordered with 1405 first', () {
-      expect(visibleMushafTypeIds, {2, 1, 19, 21});
-      expect(visibleMushafTypes.map((m) => m.id).toList(), [2, 1, 19, 21]);
+    test('exposes visible 5 Mushaf editions ordered with 1405 first and IndoPak 15-Line', () {
+      expect(visibleMushafTypeIds, {2, 1, 19, 21, 6});
+      expect(visibleMushafTypes.map((m) => m.id).toList(), [2, 1, 19, 21, 6]);
       expect(mushafTypeById(1).name, 'Mushaf Al Madinah (1422H)');
       expect(mushafTypeById(19).name, 'Mushaf Al Madinah (1439H+)');
+      expect(mushafTypeById(6).name, 'IndoPak 15-Line (Majeedi)');
+      expect(mushafTypeById(6).pageCount, 610);
     });
   });
 
@@ -438,7 +440,7 @@ void main() {
 
       await manager.refreshCounts(repo);
       expect(manager.hasLoadedCounts, isTrue);
-      expect(manager.counts, {1: 0, 19: 0});
+      expect(manager.counts, {1: 0, 19: 0, 6: 0});
 
       final firstFuture = manager.startDownload(
         repo: repo,

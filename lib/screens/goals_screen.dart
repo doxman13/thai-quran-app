@@ -44,6 +44,96 @@ class _GoalPreset {
   final int? startPage;
   final int? targetPage;
 
+  String resolvedTitle(bool isThai, int displayMushafId) {
+    if (id == 'ramadan_khatam_mushaf') {
+      final totalPages = getPagesCountForMushaf(displayMushafId);
+      return isThai ? 'ค็อตม์มุศหัฟ $totalPages หน้า' : '$totalPages-Page Mushaf Khatam';
+    }
+    if (id == 'mushaf_habit_2pages') {
+      final range = resolveMushafGoalDisplayRange(
+        1,
+        60,
+        activeMushafId: displayMushafId,
+      );
+      final count = range.targetPage - range.startPage + 1;
+      return isThai
+          ? 'ฝึกอ่านมุศหัฟ $count หน้าแรก'
+          : 'First $count Pages Mushaf Habit';
+    }
+    if (id == 'mushaf_juz_amma') {
+      final range = resolveMushafGoalDisplayRange(
+        582,
+        604,
+        activeMushafId: displayMushafId,
+      );
+      return isThai
+          ? 'มุศหัฟญุซอ์ 30 (หน้า ${range.startPage}–${range.targetPage})'
+          : 'Mushaf Juz 30 (Pages ${range.startPage}–${range.targetPage})';
+    }
+    return isThai ? titleTh : titleEn;
+  }
+
+  String resolvedDesc(bool isThai, int displayMushafId) {
+    if (id == 'ramadan_khatam_mushaf') {
+      final totalPages = getPagesCountForMushaf(displayMushafId);
+      return isThai
+          ? 'อ่านหน้ามุศหัฟจริงตั้งแต่หน้า 1 ถึง $totalPages (วันละ 20 หน้า)'
+          : 'Read Mushaf from page 1 to $totalPages.';
+    }
+    if (id == 'mushaf_habit_2pages') {
+      final range = resolveMushafGoalDisplayRange(
+        1,
+        60,
+        activeMushafId: displayMushafId,
+      );
+      return isThai
+          ? 'อ่านมุศหัฟวันละ 2 หน้า ต่อเนื่อง 30 วัน (หน้า ${range.startPage}–${range.targetPage})'
+          : 'Read 2 Mushaf pages daily for 30 days (Pages ${range.startPage}–${range.targetPage}).';
+    }
+    if (id == 'mushaf_juz_amma') {
+      final range = resolveMushafGoalDisplayRange(
+        582,
+        604,
+        activeMushafId: displayMushafId,
+      );
+      final count = range.targetPage - range.startPage + 1;
+      return isThai
+          ? 'อ่านและทบทวนหน้ามุศหัฟเฉพาะญุซอ์อัมมา $count หน้า'
+          : 'Read and review the $count pages of Juz Amma in Mushaf.';
+    }
+    return isThai ? descTh : descEn;
+  }
+
+  String resolvedBadge(bool isThai, int displayMushafId) {
+    if (id == 'ramadan_khatam_mushaf') {
+      final totalPages = getPagesCountForMushaf(displayMushafId);
+      return isThai
+          ? '$totalPages หน้า • 20 หน้า/วัน'
+          : '$totalPages Pages • 20p/day';
+    }
+    if (id == 'mushaf_habit_2pages') {
+      final range = resolveMushafGoalDisplayRange(
+        1,
+        60,
+        activeMushafId: displayMushafId,
+      );
+      final count = range.targetPage - range.startPage + 1;
+      return isThai
+          ? '$count หน้า • 2 หน้า/วัน'
+          : '$count Pages • 2p/day';
+    }
+    if (id == 'mushaf_juz_amma') {
+      final range = resolveMushafGoalDisplayRange(
+        582,
+        604,
+        activeMushafId: displayMushafId,
+      );
+      final count = range.targetPage - range.startPage + 1;
+      return isThai ? '$count หน้า' : '$count Pages';
+    }
+    return isThai ? badgeTh : badgeEn;
+  }
+
   const _GoalPreset({
     required this.id,
     required this.kind,
@@ -90,7 +180,9 @@ const List<_GoalPreset> _goalPresets = [
     badgeTh: '604 หน้า • 20 หน้า/วัน',
     badgeEn: '604 Pages • 20p/day',
     icon: Icons.import_contacts_rounded,
-    mushafPlanMode: 'page_range',
+    mushafPlanMode: 'juz_range',
+    startJuz: 1,
+    targetJuz: 30,
     startPage: 1,
     targetPage: 604,
   ),
@@ -434,15 +526,23 @@ class _GoalsScreenState extends State<GoalsScreen> {
     MushafProfile profile, {
     MushafReadingProvider? mushafProv,
   }) {
+    final displayMushafId = mushafProv != null &&
+            visibleMushafTypeIds.contains(profile.mushafId)
+        ? mushafProv.displayMushafId
+        : profile.mushafId;
+    final maxPages = getPagesCountForMushaf(displayMushafId);
     final mapped = mushafProv != null
-        ? mushafProv.displayPagesForProfile(profile)
+        ? mushafProv.displayPagesForProfile(
+            profile,
+            overrideDisplayMushafId: displayMushafId,
+          )
         : (
             startPage: profile.startPage,
             targetPage: profile.targetPage,
             currentPage: profile.currentPage,
             lastViewedPage: profile.lastViewedPage,
           );
-    final total = (mapped.targetPage - mapped.startPage + 1).clamp(1, 604);
+    final total = (mapped.targetPage - mapped.startPage + 1).clamp(1, maxPages);
     final done = (mapped.currentPage - mapped.startPage + 1).clamp(
       0,
       total,
@@ -496,7 +596,13 @@ class _GoalsScreenState extends State<GoalsScreen> {
     final mushafProv = context.read<MushafReadingProvider>();
     await mushafProv.setActiveProfile(profile.id);
     if (!mounted) return;
-    final mapped = mushafProv.displayPagesForProfile(profile);
+    final displayMushafId = visibleMushafTypeIds.contains(profile.mushafId)
+        ? mushafProv.displayMushafId
+        : profile.mushafId;
+    final mapped = mushafProv.displayPagesForProfile(
+      profile,
+      overrideDisplayMushafId: displayMushafId,
+    );
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -531,6 +637,8 @@ class _GoalsScreenState extends State<GoalsScreen> {
 
     final readingProv = context.read<LocalReadingProvider>();
     final mushafProv = context.read<MushafReadingProvider>();
+    final displayMushafId = mushafProv.displayMushafId;
+    final displayTotalPages = getPagesCountForMushaf(displayMushafId);
 
     String selectedKind = editingMushafProfile != null
         ? 'mushaf'
@@ -544,7 +652,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
       text: editingMeaningProfile?.name ??
           editingMushafProfile?.name ??
           (initialPreset != null
-              ? (isThai ? initialPreset.titleTh : initialPreset.titleEn)
+              ? initialPreset.resolvedTitle(isThai, displayMushafId)
               : ''),
     );
 
@@ -577,7 +685,9 @@ class _GoalsScreenState extends State<GoalsScreen> {
         initialPreset?.mushafPlanMode) {
       'by_juz' || 'juz_range' => 'juz_range',
       'by_surah' || 'surah_range' => 'surah_range',
-      _ => 'page_range',
+      'page_range' when editingMushafProfile != null || initialPreset != null =>
+        'page_range',
+      _ => 'juz_range',
     };
     int mushafStartPage =
         editingMushafProfile?.startPage ?? initialPreset?.startPage ?? 1;
@@ -607,7 +717,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
       setModalState(() {
         selectedPresetId = preset.id;
         selectedKind = preset.kind;
-        nameController.text = isThai ? preset.titleTh : preset.titleEn;
+        nameController.text = preset.resolvedTitle(isThai, displayMushafId);
         formError = null;
         showCustomScope = false;
         if (preset.kind == 'meaning') {
@@ -619,7 +729,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
             meaningTargetSurah = preset.targetSurah!;
           }
         } else {
-          mushafPlanMode = preset.mushafPlanMode ?? 'page_range';
+          mushafPlanMode = preset.mushafPlanMode ?? 'juz_range';
           if (preset.startPage != null) mushafStartPage = preset.startPage!;
           if (preset.targetPage != null) mushafTargetPage = preset.targetPage!;
           if (preset.startJuz != null) mushafStartJuz = preset.startJuz!;
@@ -670,16 +780,22 @@ class _GoalsScreenState extends State<GoalsScreen> {
                     '${widget.repository.getSurahName(meaningStartSurah)}:$meaningStartVerse – ${widget.repository.getSurahName(meaningTargetSurah)}:$meaningTargetVerse',
                 };
               }
-              return switch (mushafPlanMode) {
-                'juz_range' => isThai
+              if (mushafPlanMode == 'juz_range') {
+                return isThai
                     ? 'ญุซอ์ $mushafStartJuz – $mushafTargetJuz'
-                    : 'Juz $mushafStartJuz – $mushafTargetJuz',
-                'surah_range' =>
-                  '${widget.repository.getSurahName(mushafStartSurah)} – ${widget.repository.getSurahName(mushafTargetSurah)}',
-                _ => isThai
-                    ? 'หน้า $mushafStartPage – $mushafTargetPage'
-                    : 'Pages $mushafStartPage – $mushafTargetPage',
-              };
+                    : 'Juz $mushafStartJuz – $mushafTargetJuz';
+              }
+              if (mushafPlanMode == 'surah_range') {
+                return '${widget.repository.getSurahName(mushafStartSurah)} – ${widget.repository.getSurahName(mushafTargetSurah)}';
+              }
+              final displayRange = resolveMushafGoalDisplayRange(
+                mushafStartPage,
+                mushafTargetPage,
+                activeMushafId: displayMushafId,
+              );
+              return isThai
+                  ? 'หน้า ${displayRange.startPage} – ${displayRange.targetPage}'
+                  : 'Pages ${displayRange.startPage} – ${displayRange.targetPage}';
             }
 
             return Padding(
@@ -752,7 +868,9 @@ class _GoalsScreenState extends State<GoalsScreen> {
                                 (
                                   'mushaf',
                                   Icons.import_contacts_rounded,
-                                  isThai ? 'มุศหัฟ 604 หน้า' : 'Mushaf 604p',
+                                  isThai
+                                      ? 'มุศหัฟ $displayTotalPages หน้า'
+                                      : 'Mushaf ${displayTotalPages}p',
                                   const Color(0xFF8A6530),
                                 ),
                               ])
@@ -874,9 +992,10 @@ class _GoalsScreenState extends State<GoalsScreen> {
                                           const SizedBox(width: 6),
                                           Expanded(
                                             child: Text(
-                                              isThai
-                                                  ? preset.titleTh
-                                                  : preset.titleEn,
+                                              preset.resolvedTitle(
+                                                isThai,
+                                                displayMushafId,
+                                              ),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: GoogleFonts.notoSansThai(
@@ -889,7 +1008,10 @@ class _GoalsScreenState extends State<GoalsScreen> {
                                         ],
                                       ),
                                       Text(
-                                        isThai ? preset.badgeTh : preset.badgeEn,
+                                        preset.resolvedBadge(
+                                          isThai,
+                                          displayMushafId,
+                                        ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: GoogleFonts.notoSansThai(
@@ -931,8 +1053,8 @@ class _GoalsScreenState extends State<GoalsScreen> {
                                   ? 'เช่น ค็อตม์เดือนรอมฎอน, อ่านซูเราะฮฺยาว'
                                   : 'e.g. Ramadan Khatam')
                             : (isThai
-                                  ? 'เช่น ค็อตม์มุศหัฟ 604 หน้า'
-                                  : 'e.g. 604 Pages Khatam'),
+                                  ? 'เช่น ค็อตม์มุศหัฟ $displayTotalPages หน้า'
+                                  : 'e.g. $displayTotalPages Pages Khatam'),
                         filled: true,
                         fillColor: colors.surfaceMuted,
                         contentPadding: const EdgeInsets.symmetric(
@@ -964,8 +1086,12 @@ class _GoalsScreenState extends State<GoalsScreen> {
                         color: colors.surfaceMuted,
                         borderRadius: BorderRadius.circular(14),
                         child: InkWell(
-                          onTap: () =>
-                              setModalState(() => showCustomScope = true),
+                          onTap: () => setModalState(() {
+                            showCustomScope = true;
+                            if (!isEditing && mushafPlanMode == 'page_range') {
+                              mushafPlanMode = 'juz_range';
+                            }
+                          }),
                           borderRadius: BorderRadius.circular(14),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
@@ -1073,6 +1199,8 @@ class _GoalsScreenState extends State<GoalsScreen> {
                               colorScheme: colorScheme,
                               activeAccent: activeAccent,
                               maxPages: maxPages,
+                              allowLegacyPageRange:
+                                  isEditing && mushafPlanMode == 'page_range',
                               mushafPlanMode: mushafPlanMode,
                               mushafStartPage: mushafStartPage,
                               mushafTargetPage: mushafTargetPage,
@@ -1591,6 +1719,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
     required ColorScheme colorScheme,
     required Color activeAccent,
     required int maxPages,
+    required bool allowLegacyPageRange,
     required String mushafPlanMode,
     required int mushafStartPage,
     required int mushafTargetPage,
@@ -1607,7 +1736,8 @@ class _GoalsScreenState extends State<GoalsScreen> {
     required ValueChanged<String> onTargetSurahChanged,
   }) {
     final modes = [
-      ('page_range', isThai ? 'ช่วงหน้า (1-604)' : 'Page Range'),
+      if (allowLegacyPageRange)
+        ('page_range', isThai ? 'ช่วงหน้า (เดิม)' : 'Page Range (Legacy)'),
       ('juz_range', isThai ? 'ตามญุซอ์' : 'By Juz'),
       ('surah_range', isThai ? 'ตามซูเราะฮฺ' : 'By Surah'),
     ];
@@ -2052,7 +2182,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                     icon: Icons.import_contacts_rounded,
                     accentColor: const Color(0xFF8A6530),
                     title: isThai
-                        ? 'เป้าหมายโหมดมุศหัฟ 604 หน้า'
+                        ? 'เป้าหมายโหมดมุศหัฟ ${getPagesCountForMushaf(mushafProv.displayMushafId)} หน้า'
                         : 'Mushaf Reading Goals',
                     countLabel: isThai
                         ? '${mushafGoals.length}/$maxActiveMushafProfiles เป้าหมาย'
@@ -2064,6 +2194,8 @@ class _GoalsScreenState extends State<GoalsScreen> {
                     _buildEmptyGoalCard(
                       isThai: isThai,
                       isMeaning: false,
+                      displayTotalPages:
+                          getPagesCountForMushaf(mushafProv.displayMushafId),
                       colorScheme: colorScheme,
                       colors: colors,
                       onAddTap: () => _showUnifiedGoalModal(
@@ -2175,6 +2307,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
   Widget _buildEmptyGoalCard({
     required bool isThai,
     required bool isMeaning,
+    int displayTotalPages = 604,
     required ColorScheme colorScheme,
     required AppThemeColors colors,
     required VoidCallback onAddTap,
@@ -2211,7 +2344,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                       ? 'ยังไม่มีเป้าหมายโหมดแปลความหมาย'
                       : 'No Meaning reading goals yet')
                 : (isThai
-                      ? 'ยังไม่มีเป้าหมายโหมดมุศหัฟ 604 หน้า'
+                      ? 'ยังไม่มีเป้าหมายโหมดมุศหัฟ $displayTotalPages หน้า'
                       : 'No Mushaf reading goals yet'),
             style: GoogleFonts.notoSansThai(
               fontSize: 14,
@@ -2226,8 +2359,8 @@ class _GoalsScreenState extends State<GoalsScreen> {
                       ? 'เริ่มต้นตั้งเป้าหมายการอ่านคำแปลรายญุซอ์ หรือรายซูเราะฮฺ'
                       : 'Track your Quran meaning reading by Juz, Surah, or Ayahs.')
                 : (isThai
-                      ? 'เริ่มต้นวางแผนการอ่านมุศหัฟตามหน้าจริง (1–604 หน้า)'
-                      : 'Plan your Madinah Mushaf reading across 604 pages.'),
+                      ? 'เริ่มต้นวางแผนการอ่านมุศหัฟตามหน้าจริง (1–$displayTotalPages หน้า)'
+                      : 'Plan your Mushaf reading across $displayTotalPages pages.'),
             textAlign: TextAlign.center,
             style: GoogleFonts.notoSansThai(
               fontSize: 12,
@@ -2249,8 +2382,8 @@ class _GoalsScreenState extends State<GoalsScreen> {
               isMeaning
                   ? (isThai ? 'เริ่มค็อตม์ 30 ญุซอ์' : 'Start 30 Juz Khatam')
                   : (isThai
-                        ? 'เริ่มตั้งเป้าหมาย 604 หน้า'
-                        : 'Start 604 Pages Khatam'),
+                        ? 'เริ่มตั้งเป้าหมาย $displayTotalPages หน้า'
+                        : 'Start $displayTotalPages Pages Khatam'),
               style: GoogleFonts.notoSansThai(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
@@ -2349,6 +2482,8 @@ class _GoalsScreenState extends State<GoalsScreen> {
     required ColorScheme colorScheme,
     required AppThemeColors colors,
   }) {
+    final displayMushafId =
+        context.watch<MushafReadingProvider>().displayMushafId;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -2425,7 +2560,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            isThai ? preset.titleTh : preset.titleEn,
+                            preset.resolvedTitle(isThai, displayMushafId),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.notoSansThai(
@@ -2436,7 +2571,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            isThai ? preset.descTh : preset.descEn,
+                            preset.resolvedDesc(isThai, displayMushafId),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.notoSansThai(
@@ -2695,7 +2830,13 @@ class _GoalsScreenState extends State<GoalsScreen> {
     required MushafReadingProvider mushafProv,
   }) {
     final progress = _calculateMushafProgress(profile, mushafProv: mushafProv);
-    final mappedRange = mushafProv.displayPagesForProfile(profile);
+    final displayMushafId = visibleMushafTypeIds.contains(profile.mushafId)
+        ? mushafProv.displayMushafId
+        : profile.mushafId;
+    final mappedRange = mushafProv.displayPagesForProfile(
+      profile,
+      overrideDisplayMushafId: displayMushafId,
+    );
     const amber = Color(0xFF8A6530);
     final isActive = mushafProv.primaryGoal?.id == profile.id;
 
@@ -2792,7 +2933,7 @@ class _GoalsScreenState extends State<GoalsScreen> {
                         ),
                       ),
                       Text(
-                        '${isThai ? 'อ่านถึงหน้าที่' : 'Page'} ${profile.lastViewedPage}',
+                        '${isThai ? 'อ่านถึงหน้าที่' : 'Page'} ${mappedRange.lastViewedPage}',
                         style: GoogleFonts.notoSansThai(
                           fontSize: 10,
                           color: colorScheme.onSurfaceVariant,

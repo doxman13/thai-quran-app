@@ -4,9 +4,11 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../data/medina_mushaf_pages.dart';
 import '../data/quran_foundation_repository.dart';
 import '../data/quran_repository.dart';
 import '../database/hifz_repository.dart';
+import '../models/mushaf_models.dart';
 import '../providers/local_reading_provider.dart';
 import '../providers/mushaf_reading_provider.dart';
 import '../providers/notes_provider.dart';
@@ -19,8 +21,10 @@ import '../services/offline_tafsir_manager.dart';
 import '../services/remote_content_service.dart';
 import '../shared/shared.dart';
 import '../theme/app_theme.dart';
+import '../theme/thai_reading_typography.dart';
+import '../widgets/mushaf_edition_picker_sheet.dart';
+import '../widgets/reading_typography_pickers.dart';
 import '../widgets/support_dialog.dart';
-import '../widgets/tajweed_color_guide_sheet.dart';
 import '../widgets/transliteration_guide_sheet.dart';
 import '../widgets/offline_mushaf_sheet.dart';
 import '../widgets/offline_tafsir_sheet.dart';
@@ -62,7 +66,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _appVersion = '1.0.3';
   String _appBuildNumber = '14';
 
-  static const String _previewArabic = 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ';
   static const String _previewTranslationTh =
       'ด้วยพระนามของอัลลอฮฺ ผู้ทรงกรุณาปรานี ผู้ทรงเมตตาเสมอ';
 
@@ -206,6 +209,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
       await statsProv.flushPendingSave();
 
       await settingsProv.syncWithSupabase(supabaseProv.userId);
+      if (visibleMushafTypeIds.contains(settingsProv.preferredMushafId) &&
+          settingsProv.preferredMushafId != mushafProv.displayMushafId) {
+        final targetId = settingsProv.preferredMushafId;
+        final isBundled = targetId == 2 || targetId == 21;
+        if (isBundled ||
+            await QuranFoundationRepository().countOfflinePages(
+                  mushafId: targetId,
+                ) >=
+                mushafTypeById(targetId).pageCount) {
+          await mushafProv.setDisplayMushafId(targetId);
+        }
+      }
       await readingProv.syncBookmarksAndProfilesWithSupabase(
         supabaseProv.userId,
       );
@@ -816,17 +831,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   _RevealListTile(
                     icon: Icons.text_fields_rounded,
-                    iconBg: const Color(0xFFE0E7FF),
-                    iconColor: const Color(0xFF4F46E5),
+                    iconBg: colors.primaryLight,
+                    iconColor: colors.primary,
                     title: isThai ? 'แบบอักษร & ขนาด' : 'Typography & Font Size',
-                    subtitle: isThai
-                        ? 'อาหรับ ${settings.arabicFontSize.round()}px • แปล ${settings.translationFontSize.round()}px'
-                        : 'Arabic ${settings.arabicFontSize.round()}px • Trans ${settings.translationFontSize.round()}px',
+                    subtitle: _typographySummarySubtitle(settings, isThai),
                     onTap: () => _showTypographySheet(
                       context,
                       settings,
                       colors,
                       isThai,
+                    ),
+                  ),
+                  _RevealListTile(
+                    icon: Icons.auto_stories_rounded,
+                    iconBg: colors.mushafGoldSoft,
+                    iconColor: colors.mushafGold,
+                    title: isThai
+                        ? 'ฉบับมุศหัฟเริ่มต้น'
+                        : 'Default Mushaf Edition',
+                    subtitle: _mushafEditionSummarySubtitle(
+                      mushafProv.displayMushafId,
+                      mushafProv.v4TajweedEnabled,
+                      isThai,
+                    ),
+                    onTap: () => MushafEditionPickerSheet.show(
+                      context,
+                      colors: colors,
+                      repository: _foundationRepository,
                     ),
                   ),
                   _RevealListTile(
@@ -919,30 +950,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       !settings.showTransliteration,
                     ),
                   ),
-                  _RevealListTile(
-                    icon: Icons.auto_awesome_rounded,
-                    iconBg: const Color(0xFFFEF3C7),
-                    iconColor: const Color(0xFFB45309),
-                    title: isThai ? 'สัญลักษณ์สีตัจญ์วีด' : 'Tajweed Colors',
-                    subtitle: isThai
-                        ? 'ไฮไลต์กฎการออกเสียง (แตะดูกฎ)'
-                        : 'Color pronunciation rules',
-                    trailing: Switch.adaptive(
-                      value: settings.showTajweedColors,
-                      activeThumbColor: colors.primary,
-                      onChanged: (val) => settings.setShowTajweedColors(val),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                    child: ArabicScriptStyleSelector(
+                      settings: settings,
+                      colors: colors,
+                      isThai: isThai,
+                      isDark: settings.isDarkMode,
+                      showPreview: false,
                     ),
-                    onTap: () {
-                      showModalBottomSheet(
-                        context: context,
-                        isScrollControlled: true,
-                        backgroundColor: colors.surface,
-                        shape: const RoundedRectangleBorder(
-                          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-                        ),
-                        builder: (_) => TajweedColorGuideSheet(colors: colors),
-                      );
-                    },
                   ),
                 ],
               ),
@@ -1402,6 +1418,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
         : id;
   }
 
+  String _typographySummarySubtitle(
+    SettingsProvider settings,
+    bool isThai,
+  ) {
+    final scriptLabel = settings.arabicFontFamily == 'IndoPak'
+        ? (isThai ? 'มะญีดี' : 'Majeedi')
+        : (settings.showTajweedColors
+            ? (isThai ? 'ตัจญ์วีด' : 'Tajweed')
+            : (isThai ? 'อุษมานี' : 'Uthmani'));
+    final thaiFontLabel = normalizeThaiReadingFont(settings.thaiFontFamily);
+    return '$scriptLabel · $thaiFontLabel · ${settings.arabicFontSize.round()}/${settings.translationFontSize.round()}px';
+  }
+
+  String _mushafEditionSummarySubtitle(
+    int mushafId,
+    bool v4TajweedEnabled,
+    bool isThai,
+  ) {
+    final pages = getPagesCountForMushaf(mushafId);
+    final pagesSuffix = isThai ? '$pages หน้า' : '$pages pages';
+    switch (mushafId) {
+      case 6:
+        return isThai
+            ? 'มะญีดี 15 บรรทัด · $pagesSuffix'
+            : 'Majeedi 15-Line · $pagesSuffix';
+      case 1:
+        return isThai
+            ? 'มุศหัฟมะดีนะฮฺ 1422H · $pagesSuffix'
+            : 'Madinah 1422H · $pagesSuffix';
+      case 19:
+        final tajweedSuffix =
+            v4TajweedEnabled ? (isThai ? ' (ตัจญ์วีด)' : ' (Tajweed)') : '';
+        return isThai
+            ? 'มุศหัฟมะดีนะฮฺ 1439H+$tajweedSuffix · $pagesSuffix'
+            : 'Madinah 1439H+$tajweedSuffix · $pagesSuffix';
+      case 21:
+        return isThai
+            ? 'มุศหัฟมะดีนะฮฺ 1405H (ตัจญ์วีด) · $pagesSuffix'
+            : 'Madinah 1405H (Tajweed) · $pagesSuffix';
+      case 2:
+      default:
+        return isThai
+            ? 'มุศหัฟมะดีนะฮฺ 1405H · $pagesSuffix'
+            : 'Madinah 1405H · $pagesSuffix';
+    }
+  }
+
   // ── Bottom Sheet: Typography & Font Size ───────────────────────────────────
   void _showTypographySheet(
     BuildContext context,
@@ -1417,11 +1480,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
+        return Consumer<SettingsProvider>(
+          builder: (context, liveSettings, _) {
             return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  16,
+                  20,
+                  24 + MediaQuery.of(context).viewInsets.bottom,
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1446,7 +1514,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               : 'Typography & Font Size',
                           style: GoogleFonts.notoSansThai(
                             fontSize: 17,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: colors.textStrong,
                           ),
                         ),
@@ -1468,28 +1536,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       child: Column(
                         children: [
-                          Text(
-                            _previewArabic,
-                            textAlign: TextAlign.center,
-                            textDirection: TextDirection.rtl,
-                            style: GoogleFonts.amiri(
-                              fontSize: settings.arabicFontSize,
-                              color: colors.textStrong,
-                              height: 1.8,
-                            ),
+                          ArabicScriptPreviewText(
+                            arabicFontFamily: liveSettings.arabicFontFamily,
+                            showTajweedColors: liveSettings.showTajweedColors,
+                            fontSize: liveSettings.arabicFontSize,
+                            textColor: colors.textStrong,
+                            isDark: liveSettings.isDarkMode,
                           ),
                           const SizedBox(height: 8),
                           Text(
                             _previewTranslationTh,
                             textAlign: TextAlign.center,
-                            style: GoogleFonts.notoSansThai(
-                              fontSize: settings.translationFontSize,
+                            locale: const Locale('th', 'TH'),
+                            style: thaiReadingTextStyle(
+                              liveSettings.thaiFontFamily,
+                              fontSize: liveSettings.translationFontSize,
                               color: colors.textMuted,
-                              height: 1.5,
+                              height: 1.55,
                             ),
                           ),
                         ],
                       ),
+                    ),
+                    const SizedBox(height: 18),
+
+                    // 3-Way Arabic Script Selector (Uthmani / Tajweed / IndoPak)
+                    ArabicScriptStyleSelector(
+                      settings: liveSettings,
+                      colors: colors,
+                      isThai: isThai,
+                      isDark: liveSettings.isDarkMode,
+                      showPreview: false,
+                    ),
+                    const SizedBox(height: 18),
+
+                    // 2-Way Thai Translation Font Selector (Noto Sans Thai / Sarabun)
+                    ThaiReadingFontSelector(
+                      settings: liveSettings,
+                      colors: colors,
+                      isThai: isThai,
+                      showPreview: false,
                     ),
                     const SizedBox(height: 20),
 
@@ -1506,34 +1592,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ),
                         Text(
-                          '${settings.arabicFontSize.round()} px',
+                          '${liveSettings.arabicFontSize.round()} px',
                           style: GoogleFonts.notoSansThai(
                             fontSize: 14,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: colors.primary,
                           ),
                         ),
                       ],
                     ),
                     Slider(
-                      value: settings.arabicFontSize,
+                      value: liveSettings.arabicFontSize,
                       min: 18.0,
                       max: 44.0,
                       activeColor: colors.primary,
-                      onChanged: (val) {
-                        settings.setArabicFontSize(val);
-                        setSheetState(() {});
-                      },
+                      onChanged: (val) => liveSettings.setArabicFontSize(val),
                     ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [22.0, 28.0, 34.0, 40.0].map((sz) {
-                        final isSel = (settings.arabicFontSize - sz).abs() < 2;
+                        final isSel =
+                            (liveSettings.arabicFontSize - sz).abs() < 2;
                         return InkWell(
-                          onTap: () {
-                            settings.setArabicFontSize(sz);
-                            setSheetState(() {});
-                          },
+                          onTap: () => liveSettings.setArabicFontSize(sz),
                           borderRadius: BorderRadius.circular(8),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
@@ -1571,35 +1652,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ),
                         Text(
-                          '${settings.translationFontSize.round()} px',
+                          '${liveSettings.translationFontSize.round()} px',
                           style: GoogleFonts.notoSansThai(
                             fontSize: 14,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                             color: colors.primary,
                           ),
                         ),
                       ],
                     ),
                     Slider(
-                      value: settings.translationFontSize,
+                      value: liveSettings.translationFontSize,
                       min: 12.0,
                       max: 26.0,
                       activeColor: colors.primary,
-                      onChanged: (val) {
-                        settings.setTranslationFontSize(val);
-                        setSheetState(() {});
-                      },
+                      onChanged: (val) =>
+                          liveSettings.setTranslationFontSize(val),
                     ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [13.0, 15.0, 18.0, 22.0].map((sz) {
                         final isSel =
-                            (settings.translationFontSize - sz).abs() < 1.5;
+                            (liveSettings.translationFontSize - sz).abs() < 1.5;
                         return InkWell(
-                          onTap: () {
-                            settings.setTranslationFontSize(sz);
-                            setSheetState(() {});
-                          },
+                          onTap: () => liveSettings.setTranslationFontSize(sz),
                           borderRadius: BorderRadius.circular(8),
                           child: Container(
                             padding: const EdgeInsets.symmetric(

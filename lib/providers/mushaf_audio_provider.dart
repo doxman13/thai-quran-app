@@ -570,7 +570,7 @@ class MushafAudioProvider extends ChangeNotifier {
       return pageVerses.any((v) => isVerseKeyInRange(v.verseKey, range));
     }
     final effectiveMushafId = mushafId ?? _mushafId ?? 2;
-    if (mushafTypeById(effectiveMushafId).pageCount == 604) {
+    if (visibleMushafTypeIds.contains(effectiveMushafId)) {
       final rangeStartPage = getMedinaMushafPageNumber(
         range.surahId,
         range.startVerse,

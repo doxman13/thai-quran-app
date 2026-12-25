@@ -20,11 +20,14 @@ import '../widgets/verse_card.dart';
 import '../data/quran_repository.dart';
 import '../data/quran_foundation_repository.dart';
 import '../data/offline_surah_names.dart';
+import '../services/indopak_text_service.dart';
 import '../services/offline_quran_database_service.dart';
 import '../services/remote_content_service.dart';
 import '../services/tajweed_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/thai_reading_typography.dart';
 import '../shared/shared.dart';
+import '../widgets/reading_typography_pickers.dart';
 import '../widgets/reciter_picker_sheet.dart';
 import '../widgets/audio_playback_settings_sheet.dart';
 import '../widgets/translation_download_dialog.dart';
@@ -145,8 +148,14 @@ class _ReadingScreenState extends State<ReadingScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         final settings = Provider.of<SettingsProvider>(context, listen: false);
+    if (settings.arabicFontFamily == 'IndoPak') {
+      unawaited(IndoPakTextService.instance.ensureLoaded());
+    }
         if (settings.keepAwake) {
           WakelockPlus.enable();
+        }
+        if (settings.arabicFontFamily == 'IndoPak') {
+          unawaited(IndoPakTextService.instance.ensureLoaded());
         }
         final transManager = Provider.of<TranslationManagerProvider>(context, listen: false);
         if (settings.primaryTranslationId.isNotEmpty) {
@@ -473,6 +482,9 @@ class _ReadingScreenState extends State<ReadingScreen> {
     provider.setCurrentSurah(surahId);
 
     final settings = Provider.of<SettingsProvider>(context, listen: false);
+    if (settings.arabicFontFamily == 'IndoPak') {
+      unawaited(IndoPakTextService.instance.ensureLoaded());
+    }
     final surahNum = int.tryParse(surahId);
     if (surahNum != null &&
         (settings.showWordByWord || settings.showTransliteration)) {
@@ -658,6 +670,9 @@ class _ReadingScreenState extends State<ReadingScreen> {
       final surahName = widget.repository.getSurahName(surahId, isThai: isThai);
       final ayahCount = widget.repository.getSurahVerses(surahId).length;
       final settings = Provider.of<SettingsProvider>(context, listen: false);
+    if (settings.arabicFontFamily == 'IndoPak') {
+      unawaited(IndoPakTextService.instance.ensureLoaded());
+    }
       final isThaiLang = settings.languageCode == 'th';
       final cleanSurahName = surahName.replaceFirst(RegExp(r'^\d+\.\s*'), '');
 
@@ -910,10 +925,17 @@ class _ReadingScreenState extends State<ReadingScreen> {
                         arabicName,
                         textDirection: TextDirection.rtl,
                         textAlign: TextAlign.center,
+                        locale: const Locale('ar'),
                         style: TextStyle(
-                          fontFamily: 'UthmanicHafs',
-                          fontSize: isLandscape ? 26 : 30,
-                          height: 1.35,
+                          fontFamily: settings.arabicFontFamily == 'IndoPak'
+                              ? 'IndoPakNastaleeq'
+                              : 'UthmanicHafs',
+                          fontSize: settings.arabicFontFamily == 'IndoPak'
+                              ? (isLandscape ? 28 : 32)
+                              : (isLandscape ? 26 : 30),
+                          height: settings.arabicFontFamily == 'IndoPak'
+                              ? 1.65
+                              : 1.35,
                           color: colors.primary,
                         ),
                       ),
@@ -964,12 +986,20 @@ class _ReadingScreenState extends State<ReadingScreen> {
                         objective.text,
                         textAlign: TextAlign.center,
                         locale: isNonThaiObj ? null : const Locale('th', 'TH'),
-                        style: GoogleFonts.notoSansThai(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                          height: 1.6,
-                          color: colors.textStrong,
-                        ),
+                        style: isNonThaiObj
+                            ? GoogleFonts.notoSans(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                                height: 1.6,
+                                color: colors.textStrong,
+                              )
+                            : thaiReadingTextStyle(
+                                settings.thaiFontFamily,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                                height: 1.6,
+                                color: colors.textStrong,
+                              ),
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -1207,6 +1237,9 @@ class _ReadingScreenState extends State<ReadingScreen> {
 
   String _ayahLeftLabel(int count) {
     final settings = Provider.of<SettingsProvider>(context, listen: false);
+    if (settings.arabicFontFamily == 'IndoPak') {
+      unawaited(IndoPakTextService.instance.ensureLoaded());
+    }
     if (settings.languageCode == 'th') {
       return 'เหลืออีก $count อายะฮฺ';
     }
@@ -1387,20 +1420,26 @@ class _ReadingScreenState extends State<ReadingScreen> {
                                   ],
                                 ),
                               ),
-                              Divider(height: 1, thickness: 1, color: colors.borderSoft, indent: 56),
-                              _buildQuickSettingTile(
-                                icon: Icons.auto_awesome_rounded,
-                                iconBg: const Color(0xFFFEF3C7),
-                                iconColor: const Color(0xFFB45309),
-                                title: isThai ? 'สัญลักษณ์สีตัจญ์วีด' : 'Tajweed Colors',
-                                colors: colors,
-                                trailing: Switch.adaptive(
-                                  value: settings.showTajweedColors,
-                                  activeThumbColor: colors.primary,
-                                  onChanged: (val) => settings.setShowTajweedColors(val),
-                                ),
-                              ),
                             ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // ── Arabic Script Picker (Uthmani / Tajweed / IndoPak) ──
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceMuted,
+                            borderRadius: BorderRadius.circular(AppTheme.radius),
+                            border: Border.all(color: colors.borderSoft),
+                          ),
+                          child: ArabicScriptStyleSelector(
+                            settings: settings,
+                            colors: colors,
+                            isThai: isThai,
+                            isDark: settings.isDarkMode,
+                            showPreview: true,
+                            previewFontSize: 22.0,
                           ),
                         ),
                         const SizedBox(height: 14),
@@ -1732,6 +1771,13 @@ class _ReadingScreenState extends State<ReadingScreen> {
                                     ),
                                   );
                                 }).toList(),
+                              ),
+                              const SizedBox(height: 16),
+                              ThaiReadingFontSelector(
+                                settings: settings,
+                                colors: colors,
+                                isThai: isThai,
+                                showPreview: true,
                               ),
                             ],
                           ),
@@ -2291,10 +2337,26 @@ class _ReadingScreenState extends State<ReadingScreen> {
                                             if (arName.isNotEmpty)
                                               Text(
                                                 arName,
+                                                locale: const Locale('ar'),
                                                 style: TextStyle(
-                                                  fontFamily: 'UthmanicHafs',
-                                                  fontSize: 12,
-                                                  color: const Color(0xFF8A6530).withValues(alpha: 0.8),
+                                                  fontFamily:
+                                                      Provider.of<SettingsProvider>(
+                                                                context,
+                                                              )
+                                                              .arabicFontFamily ==
+                                                          'IndoPak'
+                                                      ? 'IndoPakNastaleeq'
+                                                      : 'UthmanicHafs',
+                                                  fontSize:
+                                                      Provider.of<SettingsProvider>(
+                                                                context,
+                                                              )
+                                                              .arabicFontFamily ==
+                                                          'IndoPak'
+                                                      ? 13
+                                                      : 12,
+                                                  color: colors.mushafGold
+                                                      .withValues(alpha: 0.85),
                                                 ),
                                               ),
                                           ],
@@ -3225,21 +3287,6 @@ class _ReadingScreenState extends State<ReadingScreen> {
                             },
                           ),
                         ),
-                      // 24px left-edge horizontal swipe detector for swipe back
-                      Positioned(
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
-                        width: 24,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          onHorizontalDragEnd: (details) {
-                            if ((details.primaryVelocity ?? 0) > 250) {
-                              _closeReader();
-                            }
-                          },
-                        ),
-                      ),
                     ],
                   ),
                 ),

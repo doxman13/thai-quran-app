@@ -27,7 +27,9 @@ import 'word_by_word_strip.dart';
 import 'tajweed_text.dart';
 import 'tafsir_viewer.dart';
 import '../services/footnote_service.dart';
+import '../services/indopak_text_service.dart';
 import '../services/tajweed_service.dart';
+import '../theme/thai_reading_typography.dart';
 import '../providers/supabase_provider.dart';
 import 'auth_bottom_sheet.dart';
 
@@ -135,7 +137,25 @@ class _VerseCardState extends State<VerseCard> {
 
   bool _isSavingAudit = false;
   bool _auditSaved = false;
+  bool _indoPakLoadInFlight = false;
   String? _lastTrackedVerseKey;
+
+  void _ensureIndoPakLoadedIfNeeded(SettingsProvider settings) {
+    if (settings.arabicFontFamily != 'IndoPak' ||
+        IndoPakTextService.instance.isLoaded ||
+        _indoPakLoadInFlight) {
+      return;
+    }
+    _indoPakLoadInFlight = true;
+    unawaited(
+      IndoPakTextService.instance.ensureLoaded().whenComplete(() {
+        _indoPakLoadInFlight = false;
+        if (mounted) {
+          setState(() {});
+        }
+      }),
+    );
+  }
 
   bool _isActiveCard() {
     if (!mounted) return false;
@@ -205,6 +225,7 @@ class _VerseCardState extends State<VerseCard> {
       if (settings.showArabicText) {
         _loadArabic();
       }
+      _ensureIndoPakLoadedIfNeeded(settings);
       if (_isActiveCard()) {
         _bindController();
       }
@@ -843,6 +864,7 @@ class _VerseCardState extends State<VerseCard> {
     }
 
     final settings = Provider.of<SettingsProvider>(context);
+    _ensureIndoPakLoadedIfNeeded(settings);
     final notesProv = Provider.of<NotesProvider>(context, listen: false);
     final localReading = Provider.of<LocalReadingProvider>(
       context,
@@ -924,11 +946,14 @@ class _VerseCardState extends State<VerseCard> {
       });
     }
 
+    final isIndoPak = settings.arabicFontFamily == 'IndoPak';
     final arabicStyle = TextStyle(
-      fontFamily: 'UthmanicHafs',
+      fontFamily: isIndoPak ? 'IndoPakNastaleeq' : 'UthmanicHafs',
       fontWeight: FontWeight.w400,
-      fontSize: settings.arabicFontSize,
-      height: 2.0,
+      fontSize: isIndoPak
+          ? settings.arabicFontSize * 1.08
+          : settings.arabicFontSize,
+      height: isIndoPak ? 1.85 : 2.0,
       letterSpacing: 0,
       color: arabicTextColor,
     );
@@ -1296,7 +1321,8 @@ class _VerseCardState extends State<VerseCard> {
               ),
             ),
           )
-        else if (settings.showTajweedColors) ...[
+        else if (settings.showTajweedColors &&
+            settings.arabicFontFamily != 'IndoPak') ...[
           Builder(
             builder: (context) {
               final sId = int.tryParse(widget.verse.surahId) ?? 1;
@@ -1334,22 +1360,34 @@ class _VerseCardState extends State<VerseCard> {
             },
           ),
         ] else
-          Directionality(
-            textDirection: TextDirection.rtl,
-            child: RichText(
-              locale: const Locale('ar'),
-              text: TextSpan(
-                style: arabicStyle,
-                children: [
-                  TextSpan(
-                    text: formatArabicAyahText(
-                      widget.verse.arabic,
-                      verseNumber: widget.verse.id,
-                    ),
+          Builder(
+            builder: (context) {
+              final sId = int.tryParse(widget.verse.surahId) ?? 1;
+              final vId = int.tryParse(widget.verse.id) ?? 1;
+              final isIndoPak = settings.arabicFontFamily == 'IndoPak';
+              final indoPakText = isIndoPak
+                  ? IndoPakTextService.instance.getVerseText(sId, vId)
+                  : null;
+              final displayArabic =
+                  (indoPakText != null && indoPakText.isNotEmpty)
+                      ? '${indoPakText.trim()} ${toArabicDigits(widget.verse.id)}'
+                      : formatArabicAyahText(
+                          widget.verse.arabic,
+                          verseNumber: widget.verse.id,
+                        );
+              return Directionality(
+                textDirection: TextDirection.rtl,
+                child: RichText(
+                  locale: const Locale('ar'),
+                  text: TextSpan(
+                    style: arabicStyle,
+                    children: [
+                      TextSpan(text: displayArabic),
+                    ],
                   ),
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           ),
         if (settings.showTransliteration) ...[
           const SizedBox(height: 10),
@@ -1435,19 +1473,36 @@ class _VerseCardState extends State<VerseCard> {
     }
 
     final secondaryTextColor = bodyTextColor.withValues(alpha: 0.72);
+    final effectiveFontSize =
+        settings.translationFontSize + (isPrimary ? 1.0 : -1.0);
+    final effectiveColor = isPrimary ? bodyTextColor : secondaryTextColor;
+    final isThaiTranslation = locale?.languageCode == 'th' ||
+        resolveEffectiveTranslationLanguage(
+          context,
+          translationId: translationId,
+        ) ==
+            'th';
 
     final translationBlock = _buildTranslationBlock(
       text: text,
       locale: locale,
       translationId: translationId,
-      textStyle: getTranslationTextStyle(
-        context,
-        fontSize: settings.translationFontSize + (isPrimary ? 1.0 : -1.0),
-        height: 1.65,
-        color: isPrimary ? bodyTextColor : secondaryTextColor,
-        fontWeight: FontWeight.w400,
-        translationId: translationId,
-      ),
+      textStyle: isThaiTranslation
+          ? thaiReadingTextStyle(
+              settings.thaiFontFamily,
+              fontSize: effectiveFontSize,
+              height: 1.65,
+              color: effectiveColor,
+              fontWeight: FontWeight.w400,
+            )
+          : getTranslationTextStyle(
+              context,
+              fontSize: effectiveFontSize,
+              height: 1.65,
+              color: effectiveColor,
+              fontWeight: FontWeight.w400,
+              translationId: translationId,
+            ),
     );
 
     if (isPrimary) {

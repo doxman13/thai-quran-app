@@ -191,10 +191,16 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
     // Archived goals are history only. Never reactivate them from a recent
     // reading; continue on the shared Free Read mushaf instead.
     if (profile != null && !profile.isArchived && !profile.isFreeRead) {
-      final mapped = provider.displayPagesForProfile(profile);
+      final effMushaf = visibleMushafTypeIds.contains(profile.mushafId)
+          ? provider.displayMushafId
+          : provider.effectiveMushafIdForProfile(profile);
+      final mapped = provider.displayPagesForProfile(
+        profile,
+        overrideDisplayMushafId: effMushaf,
+      );
       _openMushaf(
         reading.profileId,
-        provider.effectiveMushafIdForProfile(profile),
+        effMushaf,
         pageNumber: mapped.lastViewedPage,
         surahContext: reading.surahId,
       );
@@ -863,7 +869,11 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
                   ),
                 ),
                 OutlinedButton.icon(
-                  onPressed: () => _openMushaf(null, 1, pageNumber: 1),
+                  onPressed: () => _openMushaf(
+                    null,
+                    context.read<MushafReadingProvider>().displayMushafId,
+                    pageNumber: 1,
+                  ),
                   icon: const Icon(Icons.import_contacts, size: 14),
                   label: Text(
                     isThai ? 'เปิดมุศหัฟ (หน้า 1)' : 'Open Mushaf (Page 1)',
@@ -935,10 +945,11 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
           final sName = widget.repository.getSurahName(reading.verse.surahId).replaceFirst(RegExp(r'^\d+\.\s*'), '');
           final sNum = int.tryParse(reading.verse.surahId) ?? 1;
           final vNum = int.tryParse(reading.verse.verseId) ?? 1;
+          final displayMushafId = mushafReading.displayMushafId;
           final pageNum = getMedinaMushafPageNumber(
             sNum,
             vNum,
-            mushafId: mushafReading.preferredMedinaMushafId(),
+            mushafId: displayMushafId,
           );
           final arName = offlineSurahNamesAr[reading.verse.surahId] ?? '';
           final snippet = _getVerseSnippet(reading.verse.surahId, reading.verse.verseId, settings);
@@ -964,7 +975,13 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
               isMushaf: false,
               isThai: isThai,
               onTap: () => _handleVerseRecentTap(reading, localReading),
-              onOpenMushaf: () => _openMushaf(null, 1, pageNumber: pageNum),
+              onOpenMushaf: () => _openMushaf(
+                null,
+                displayMushafId,
+                pageNumber: pageNum,
+                highlightedVerseKey:
+                    '${reading.verse.surahId}:${reading.verse.verseId}',
+              ),
               onShare: () => _shareVerse(
                 surahId: reading.verse.surahId,
                 verseId: reading.verse.verseId,
@@ -980,32 +997,47 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
     if (mushafReading.recentReadings.isNotEmpty) {
       rawRecent.addAll(
         mushafReading.recentReadings.map((reading) {
-          final isMedina =
-              mushafTypeById(reading.mushafId).pageCount == 604 &&
+          final maxPages = getPagesCountForMushaf(reading.mushafId);
+          final isKnownMushaf =
+              visibleMushafTypeIds.contains(reading.mushafId) &&
               reading.pageNumber >= 1 &&
-              reading.pageNumber <= 604;
+              reading.pageNumber <= maxPages;
+          final profile = reading.profileId != null
+              ? mushafReading.profileById(reading.profileId!)
+              : null;
+          final hasGoalProfile = profile != null && !profile.isFreeRead;
+          final isArchivedGoal = hasGoalProfile && profile.isArchived;
+          final activeGoalMushafId = hasGoalProfile && !isArchivedGoal
+              ? (visibleMushafTypeIds.contains(profile.mushafId)
+                    ? mushafReading.displayMushafId
+                    : mushafReading.effectiveMushafIdForProfile(profile))
+              : reading.mushafId;
+          final displayPage = hasGoalProfile && !isArchivedGoal
+              ? mushafReading
+                    .displayPagesForProfile(
+                      profile,
+                      overrideDisplayMushafId: activeGoalMushafId,
+                    )
+                    .lastViewedPage
+              : reading.pageNumber;
           final resolvedSurahId =
               reading.surahId ??
-              (isMedina
+              (isKnownMushaf
                   ? getPrimarySurahOnMedinaPage(
-                      reading.pageNumber,
-                      mushafId: reading.mushafId,
+                      displayPage,
+                      mushafId: activeGoalMushafId,
                     )
                   : 1);
           final sId = resolvedSurahId.toString();
           final surahName = reading.surahId != null
               ? surahDisplayName(sId, isThai: isThai)
               : getSurahNameForPage(
-                  reading.pageNumber,
+                  displayPage,
                   widget.repository,
-                  mushafId: reading.mushafId,
+                  isThai: isThai,
+                  mushafId: activeGoalMushafId,
                 );
-          final profile = reading.profileId != null
-              ? mushafReading.profileById(reading.profileId!)
-              : null;
           final arName = offlineSurahNamesAr[sId] ?? '';
-          final hasGoalProfile = profile != null && !profile.isFreeRead;
-          final isArchivedGoal = hasGoalProfile && profile.isArchived;
           final profileBadge = isArchivedGoal
               ? (isThai
                     ? '${profile.name} · เก็บถาวร · อ่านอิสระ'
@@ -1016,12 +1048,12 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
 
           return _UnifiedItem(
             timestamp: reading.updatedAt,
-            title: '${isThai ? 'หน้ามุศหัฟ' : 'Mushaf Page'} ${reading.pageNumber}',
+            title: '${isThai ? 'หน้ามุศหัฟ' : 'Mushaf Page'} $displayPage',
             subtitle: surahName,
             mode: 'mushaf',
             widget: _buildVerseItem(
               colorScheme,
-              title: '${isThai ? 'หน้ามุศหัฟ' : 'Mushaf Page'} ${reading.pageNumber}',
+              title: '${isThai ? 'หน้ามุศหัฟ' : 'Mushaf Page'} $displayPage',
               subtitle: surahName,
               arabicTitle: arName,
               timestamp: reading.updatedAt,
@@ -1063,10 +1095,11 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
           final sName = widget.repository.getSurahName(rawSurahId).replaceFirst(RegExp(r'^\d+\.\s*'), '');
           final sNum = int.tryParse(rawSurahId) ?? 1;
           final vNum = int.tryParse(rawVerseId) ?? 1;
+          final displayMushafId = mushafReading.displayMushafId;
           final pageNum = getMedinaMushafPageNumber(
             sNum,
             vNum,
-            mushafId: mushafReading.preferredMedinaMushafId(),
+            mushafId: displayMushafId,
           );
           final arName = offlineSurahNamesAr[rawSurahId] ?? '';
           final snippet = _getVerseSnippet(rawSurahId, rawVerseId, settings);
@@ -1097,7 +1130,12 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
                   saveToFreeReadOnly: true,
                 );
               },
-              onOpenMushaf: () => _openMushaf(null, 1, pageNumber: pageNum),
+              onOpenMushaf: () => _openMushaf(
+                null,
+                displayMushafId,
+                pageNumber: pageNum,
+                highlightedVerseKey: '$rawSurahId:$rawVerseId',
+              ),
               onShare: () => _shareVerse(
                 surahId: rawSurahId,
                 verseId: rawVerseId,
@@ -1120,27 +1158,48 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
     }
 
     if (mushafReading.pageBookmarks.isNotEmpty) {
+      final displayMushafId = mushafReading.displayMushafId;
+      final displayMaxPages = getPagesCountForMushaf(displayMushafId);
       rawBookmarks.addAll(
         mushafReading.pageBookmarks.map((bookmark) {
+          var displayPage = bookmark.pageNumber;
+          if (visibleMushafTypeIds.contains(bookmark.mushafId) &&
+              bookmark.mushafId != displayMushafId) {
+            final pageData = getMedinaMushafPageData(
+              bookmark.pageNumber,
+              mushafId: bookmark.mushafId,
+            );
+            if (pageData.isNotEmpty) {
+              final firstSurah = pageData.first['surah'] ?? 1;
+              final firstVerse = pageData.first['start'] ?? 1;
+              displayPage = getMedinaMushafPageNumber(
+                firstSurah,
+                firstVerse,
+                mushafId: displayMushafId,
+              );
+            }
+          }
+          displayPage = displayPage.clamp(1, displayMaxPages);
           final surahName = getSurahNameForPage(
-            bookmark.pageNumber,
+            displayPage,
             widget.repository,
+            isThai: isThai,
+            mushafId: displayMushafId,
           );
-          var sId = '1';
-          try {
-            final pageSurah = medinaMushafPages[bookmark.pageNumber - 1].first['surah'];
-            if (pageSurah != null) sId = pageSurah.toString();
-          } catch (_) {}
+          final sId = getPrimarySurahOnMedinaPage(
+            displayPage,
+            mushafId: displayMushafId,
+          ).toString();
           final arName = offlineSurahNamesAr[sId] ?? '';
 
           return _UnifiedItem(
             timestamp: bookmark.createdAt,
-            title: '${isThai ? 'หน้ามุศหัฟ' : 'Mushaf Page'} ${bookmark.pageNumber}',
+            title: '${isThai ? 'หน้ามุศหัฟ' : 'Mushaf Page'} $displayPage',
             subtitle: surahName,
             mode: 'mushaf',
             widget: _buildVerseItem(
               colorScheme,
-              title: '${isThai ? 'หน้ามุศหัฟ' : 'Mushaf Page'} ${bookmark.pageNumber}',
+              title: '${isThai ? 'หน้ามุศหัฟ' : 'Mushaf Page'} $displayPage',
               subtitle: surahName,
               arabicTitle: arName,
               timestamp: bookmark.createdAt,
@@ -1149,8 +1208,8 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
               isThai: isThai,
               onTap: () => _openMushaf(
                 null,
-                bookmark.mushafId,
-                pageNumber: bookmark.pageNumber,
+                displayMushafId,
+                pageNumber: displayPage,
               ),
               trailing: IconButton(
                 icon: Icon(
@@ -1171,11 +1230,22 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
     }
 
     if (mushafReading.verseBookmarks.isNotEmpty) {
+      final displayMushafId = mushafReading.displayMushafId;
+      final displayMaxPages = getPagesCountForMushaf(displayMushafId);
       rawBookmarks.addAll(
         mushafReading.verseBookmarks.map((bookmark) {
           final parts = bookmark.verseKey.split(':');
           final surahId = parts.isNotEmpty ? parts[0] : '';
           final verseId = parts.length > 1 ? parts[1] : '';
+          final sNum = int.tryParse(surahId) ?? 0;
+          final vNum = int.tryParse(verseId) ?? 0;
+          final displayPage = (sNum >= 1 && sNum <= 114 && vNum >= 1)
+              ? getMedinaMushafPageNumber(
+                  sNum,
+                  vNum,
+                  mushafId: displayMushafId,
+                )
+              : bookmark.pageNumber.clamp(1, displayMaxPages);
           final formattedSurahName = widget.repository.getSurahName(surahId);
           final sName = formattedSurahName.replaceFirst(RegExp(r'^\d+\.\s*'), '');
           final arName = offlineSurahNamesAr[surahId] ?? '';
@@ -1186,14 +1256,14 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
             title: isThai
                 ? 'ซูเราะฮฺ$sName ($surahId:$verseId)'
                 : 'Surah $sName ($surahId:$verseId)',
-            subtitle: '${isThai ? 'หน้ามุศหัฟ' : 'Mushaf Page'} ${bookmark.pageNumber}',
+            subtitle: '${isThai ? 'หน้ามุศหัฟ' : 'Mushaf Page'} $displayPage',
             mode: 'mushaf',
             widget: _buildVerseItem(
               colorScheme,
               title: isThai
                   ? 'ซูเราะฮฺ$sName ($surahId:$verseId)'
                   : 'Surah $sName ($surahId:$verseId)',
-              subtitle: '${isThai ? 'หน้ามุศหัฟ' : 'Mushaf Page'} ${bookmark.pageNumber}',
+              subtitle: '${isThai ? 'หน้ามุศหัฟ' : 'Mushaf Page'} $displayPage',
               arabicTitle: arName,
               meaningSnippet: snippet,
               timestamp: bookmark.createdAt,
@@ -1202,8 +1272,8 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
               isThai: isThai,
               onTap: () => _openMushaf(
                 null,
-                bookmark.mushafId,
-                pageNumber: bookmark.pageNumber,
+                displayMushafId,
+                pageNumber: displayPage,
                 highlightedVerseKey: bookmark.verseKey,
               ),
               onShare: () => _shareVerse(

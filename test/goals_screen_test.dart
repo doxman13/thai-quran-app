@@ -203,7 +203,7 @@ void main() {
           // Tap Mushaf preset -> custom range collapses to summary row
           await tester.tap(find.text('ค็อตม์มุศหัฟ 604 หน้า').last);
           await tester.pumpAndSettle();
-          expect(find.text('ขอบเขต: หน้า 1 – 604'), findsOneWidget);
+          expect(find.text('ขอบเขต: ญุซอ์ 1 – 30'), findsOneWidget);
           expect(find.text('รูปแบบการคำนวณหน้ามุศหัฟ'), findsNothing);
 
           // Expand custom range via 'ปรับเอง'

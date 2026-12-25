@@ -58,9 +58,11 @@ class _OfflineMushafSheetState extends State<OfflineMushafSheet> {
     final dl = MushafOfflineDownloadManager.instance;
     if (dl.isDownloading) return;
     final readingProvider = context.read<MushafReadingProvider>();
+    final settingsProvider = context.read<SettingsProvider>();
     await dl.deleteOfflineMushaf(widget.repository, mushafId);
     if (readingProvider.displayMushafId == mushafId) {
       await readingProvider.setDisplayMushafId(2);
+      unawaited(settingsProvider.setPreferredMushafId(2));
     }
   }
 
@@ -127,13 +129,16 @@ class _OfflineMushafSheetState extends State<OfflineMushafSheet> {
                 ),
                 const SizedBox(height: 14),
                 ...visibleMushafTypes.map((mushaf) {
+                  final pageCount = mushaf.pageCount;
                   final isBundled = mushaf.id == 2 || mushaf.id == 21;
-                  final count = isBundled ? 604 : (dl.counts[mushaf.id] ?? 0);
+                  final count =
+                      isBundled ? pageCount : (dl.counts[mushaf.id] ?? 0);
                   final isDownloadingThis = dl.activeMushafId == mushaf.id;
                   final showSubtitle =
-                      !isBundled && !isLoadingCounts && count < 604;
+                      !isBundled && !isLoadingCounts && count < pageCount;
+                  final sizeLabel = mushaf.id == 6 ? '~10 MB' : '~155 MB';
                   final subtitleText =
-                      count > 0 ? '$count/604 • ~155 MB' : '~155 MB';
+                      count > 0 ? '$count/$pageCount • $sizeLabel' : sizeLabel;
 
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 10),
@@ -143,7 +148,7 @@ class _OfflineMushafSheetState extends State<OfflineMushafSheet> {
                         color: colors.surfaceMuted,
                         borderRadius: BorderRadius.circular(AppTheme.radius),
                         border: Border.all(
-                          color: count >= 604
+                          color: count >= pageCount
                               ? colors.primary.withValues(alpha: 0.4)
                               : colors.borderSoft,
                         ),
@@ -178,7 +183,7 @@ class _OfflineMushafSheetState extends State<OfflineMushafSheet> {
                                   ],
                                 ),
                               ),
-                              if (isBundled || count >= 604) ...[
+                              if (isBundled || count >= pageCount) ...[
                                 Container(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 8,
@@ -299,7 +304,7 @@ class _OfflineMushafSheetState extends State<OfflineMushafSheet> {
                             ),
                           ] else if (!isBundled &&
                               !isLoadingCounts &&
-                              count < 604) ...[
+                              count < pageCount) ...[
                             const SizedBox(height: 10),
                             FilledButton.icon(
                               onPressed: !dl.isDownloading
@@ -331,11 +336,11 @@ class _OfflineMushafSheetState extends State<OfflineMushafSheet> {
                               label: Text(
                                 isThai
                                     ? (count > 0
-                                          ? 'ดาวน์โหลดต่อ ($count/604)'
-                                          : 'ดาวน์โหลดทั้งเล่ม (604 หน้า)')
+                                          ? 'ดาวน์โหลดต่อ ($count/$pageCount)'
+                                          : 'ดาวน์โหลดทั้งเล่ม ($pageCount หน้า)')
                                     : (count > 0
-                                          ? 'Resume Download ($count/604)'
-                                          : 'Download Full Edition (604 pages)'),
+                                          ? 'Resume Download ($count/$pageCount)'
+                                          : 'Download Full Edition ($pageCount pages)'),
                                 style: GoogleFonts.notoSansThai(
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w600,

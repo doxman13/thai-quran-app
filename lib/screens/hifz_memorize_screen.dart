@@ -4102,22 +4102,6 @@ class _HifzMemorizeScreenState extends State<HifzMemorizeScreen>
                     ),
                   ),
 
-                  // 24px left-edge horizontal swipe detector for swipe back
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: 24,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.translucent,
-                      onHorizontalDragEnd: (details) {
-                        if ((details.primaryVelocity ?? 0) > 250) {
-                          _confirmExit(context);
-                        }
-                      },
-                    ),
-                  ),
-
                 ],
               ),
             ),
