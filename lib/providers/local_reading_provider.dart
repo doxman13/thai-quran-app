@@ -554,6 +554,7 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool _isFlushingProfileSync = false;
   bool _isDeletedAtColumnSupported = true;
   final Map<String, LocalReadingProfile> _pendingProfileSyncs = {};
+  final Map<String, String> _cachedRecentReadingIds = {};
   DateTime? _lastResumeSyncAt;
 
   Timer? _readingStateSyncTimer;
@@ -804,7 +805,7 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (user == null) return;
     final now = DateTime.now();
     if (_lastResumeSyncAt != null &&
-        now.difference(_lastResumeSyncAt!) < const Duration(seconds: 15)) {
+        now.difference(_lastResumeSyncAt!) < const Duration(seconds: 120)) {
       return;
     }
     _lastResumeSyncAt = now;
@@ -1118,6 +1119,15 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
               .eq('user_id', userId)
               .order('read_at', ascending: false)
               .limit(20);
+
+          for (final raw in dbRecent.whereType<Map>()) {
+            final id = raw['id']?.toString();
+            final sId = raw['surah_id']?.toString();
+            final pId = raw['profile_id']?.toString();
+            if (id != null && sId != null) {
+              _cachedRecentReadingIds['$userId:$sId:${pId ?? 'null'}'] = id;
+            }
+          }
 
           final otherRecent = _recentReadings
               .where(
@@ -2694,7 +2704,7 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     _pendingSyncProfileId = profileId;
 
     _recentReadingSyncTimer?.cancel();
-    _recentReadingSyncTimer = Timer(const Duration(seconds: 2), () async {
+    _recentReadingSyncTimer = Timer(const Duration(seconds: 4), () async {
       unawaited(flushPendingRecentReadingSync());
     });
   }
@@ -2728,6 +2738,21 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
         : null;
 
     Future<void> writeWithProfileId(String? targetProfileId) async {
+      final cacheKey = '$userId:$surahId:${targetProfileId ?? 'null'}';
+      final cachedId = _cachedRecentReadingIds[cacheKey];
+      if (cachedId != null) {
+        final updated = await client
+            .from('recent_readings')
+            .update({
+              'verse_id': verseId,
+              'read_at': now,
+            })
+            .eq('id', cachedId)
+            .select('id');
+        if (updated.isNotEmpty) return;
+        _cachedRecentReadingIds.remove(cacheKey);
+      }
+
       var query = client
           .from('recent_readings')
           .select('id')
@@ -2744,21 +2769,30 @@ class LocalReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
           .maybeSingle();
 
       if (existing != null && existing['id'] != null) {
+        final existingId = existing['id'].toString();
+        _cachedRecentReadingIds[cacheKey] = existingId;
         await client
             .from('recent_readings')
             .update({
               'verse_id': verseId,
               'read_at': now,
             })
-            .eq('id', existing['id']);
+            .eq('id', existingId);
       } else {
-        await client.from('recent_readings').insert({
-          'user_id': userId,
-          'surah_id': surahId,
-          'verse_id': verseId,
-          'profile_id': targetProfileId,
-          'read_at': now,
-        });
+        final inserted = await client
+            .from('recent_readings')
+            .insert({
+              'user_id': userId,
+              'surah_id': surahId,
+              'verse_id': verseId,
+              'profile_id': targetProfileId,
+              'read_at': now,
+            })
+            .select('id')
+            .maybeSingle();
+        if (inserted != null && inserted['id'] != null) {
+          _cachedRecentReadingIds[cacheKey] = inserted['id'].toString();
+        }
       }
     }
 

@@ -7,6 +7,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ThaiTextProtectionProvider extends ChangeNotifier {
   static const String _cacheKey = 'thai_protected_terms_cache_v1';
+  static const String _lastFetchedKey = 'thai_protected_terms_last_fetched_at_v1';
+  static const Duration _remoteFetchCooldown = Duration(days: 7);
   static const String _wordJoiner = '\u2060';
   static const Locale thaiLocale = Locale('th', 'TH');
   static final RegExp _thaiScriptRegex = RegExp(r'[\u0E00-\u0E7F]');
@@ -146,6 +148,15 @@ class ThaiTextProtectionProvider extends ChangeNotifier {
 
   Future<void> _fetchRemoteTerms() async {
     try {
+      final prefs = await SharedPreferences.getInstance();
+      final lastFetchedMs = prefs.getInt(_lastFetchedKey);
+      if (lastFetchedMs != null) {
+        final elapsed = DateTime.now().millisecondsSinceEpoch - lastFetchedMs;
+        if (elapsed >= 0 && elapsed < _remoteFetchCooldown.inMilliseconds) {
+          return;
+        }
+      }
+
       final rows = await Supabase.instance.client
           .from('thai_protected_terms')
           .select('term')
@@ -158,9 +169,27 @@ class ThaiTextProtectionProvider extends ChangeNotifier {
           .where((term) => term.trim().isNotEmpty);
       _terms = _normalizeTerms([...seedTerms, ...remoteTerms]);
 
-      final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_cacheKey, jsonEncode(_terms));
+      await prefs.setInt(_lastFetchedKey, DateTime.now().millisecondsSinceEpoch);
       notifyListeners();
+    } on PostgrestException catch (error) {
+      // If the optional remote table does not exist yet (404 / PGRST205 / 42P01),
+      // back off for the full cooldown window instead of hitting 404 on every boot.
+      final code = (error.code ?? '').toUpperCase();
+      final msg = error.message.toLowerCase();
+      if (code == 'PGRST205' ||
+          code == '42P01' ||
+          msg.contains('could not find the table') ||
+          msg.contains('does not exist')) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setInt(
+            _lastFetchedKey,
+            DateTime.now().millisecondsSinceEpoch,
+          );
+        } catch (_) {}
+      }
+      debugPrint('Thai protected terms remote load failed: $error');
     } catch (error) {
       debugPrint('Thai protected terms remote load failed: $error');
     }

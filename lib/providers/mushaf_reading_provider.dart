@@ -64,7 +64,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (user == null) return;
     final now = DateTime.now();
     if (_lastResumeSyncAt != null &&
-        now.difference(_lastResumeSyncAt!) < const Duration(seconds: 15)) {
+        now.difference(_lastResumeSyncAt!) < const Duration(seconds: 120)) {
       return;
     }
     _lastResumeSyncAt = now;

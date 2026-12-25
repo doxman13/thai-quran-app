@@ -10,6 +10,10 @@ class StatsProvider extends ChangeNotifier {
 
   // Date string YYYY-MM-DD -> Set of "surahId:verseId"
   Map<String, Set<String>> _history = {};
+  // Keys ("$dateStr|$surahId:$verseId") already confirmed in Supabase this session
+  final Set<String> _syncedKeys = {};
+  // Newly read keys waiting to be batch-upserted (avoids re-fetching/re-uploading all-time history)
+  final Set<String> _pendingUploadKeys = {};
   Timer? _saveTimer;
   Timer? _remoteSyncTimer;
   StreamSubscription<AuthState>? _authSubscription;
@@ -25,7 +29,9 @@ class StatsProvider extends ChangeNotifier {
       final user = data.session?.user;
       if (data.event == AuthChangeEvent.signedOut) {
         await clearAllLocal();
-      } else if (user != null) {
+      } else if (user != null &&
+          (data.event == AuthChangeEvent.initialSession ||
+              data.event == AuthChangeEvent.signedIn)) {
         unawaited(syncWithSupabase(user.id));
       }
     }, onError: (Object error, StackTrace stackTrace) {
@@ -62,6 +68,10 @@ class StatsProvider extends ChangeNotifier {
     if (_history[dateStr]!.contains(verseKey)) return; // already logged
 
     _history[dateStr]!.add(verseKey);
+    final syncKey = '$dateStr|$verseKey';
+    if (!_syncedKeys.contains(syncKey)) {
+      _pendingUploadKeys.add(syncKey);
+    }
     notifyListeners();
 
     _saveTimer?.cancel();
@@ -84,15 +94,52 @@ class StatsProvider extends ChangeNotifier {
 
   void _debounceRemoteSync() {
     final user = Supabase.instance.client.auth.currentUser;
-    if (user == null) return;
+    if (user == null || _pendingUploadKeys.isEmpty) return;
     _remoteSyncTimer?.cancel();
-    _remoteSyncTimer = Timer(const Duration(seconds: 3), () async {
+    _remoteSyncTimer = Timer(const Duration(seconds: 5), () async {
       try {
-        await syncWithSupabase(user.id);
+        await _flushPendingUploads(user.id);
       } catch (e) {
         debugPrint('Error syncing stats history after read: $e');
       }
     });
+  }
+
+  Future<void> _flushPendingUploads(String userId) async {
+    if (_pendingUploadKeys.isEmpty) return;
+    final batch = List<String>.from(_pendingUploadKeys);
+    _pendingUploadKeys.clear();
+
+    final upsertRows = <Map<String, dynamic>>[];
+    final rowKeys = <String>[];
+    for (final key in batch) {
+      if (_syncedKeys.contains(key)) continue;
+      final sepIdx = key.indexOf('|');
+      if (sepIdx <= 0) continue;
+      final readDate = key.substring(0, sepIdx);
+      final verseKey = key.substring(sepIdx + 1);
+      final parts = verseKey.split(':');
+      if (parts.length != 2) continue;
+      upsertRows.add({
+        'user_id': userId,
+        'read_date': readDate,
+        'surah_id': parts[0],
+        'verse_id': parts[1],
+      });
+      rowKeys.add(key);
+    }
+
+    if (upsertRows.isEmpty) return;
+    try {
+      await Supabase.instance.client
+          .from('user_reading_history')
+          .upsert(upsertRows, onConflict: 'user_id,read_date,verse_key');
+      _syncedKeys.addAll(rowKeys);
+    } catch (e) {
+      // Put failed items back so they are retried on the next sync.
+      _pendingUploadKeys.addAll(rowKeys);
+      rethrow;
+    }
   }
 
   Future<void> flushPendingSave() async {
@@ -129,6 +176,9 @@ class StatsProvider extends ChangeNotifier {
         }
         final dateKey = readDate.split('T').first;
         final verseKey = '$surahId:$verseId';
+        final syncKey = '$dateKey|$verseKey';
+        _syncedKeys.add(syncKey);
+        _pendingUploadKeys.remove(syncKey);
         _history.putIfAbsent(dateKey, () => {});
         if (_history[dateKey]!.add(verseKey)) {
           changed = true;
@@ -136,8 +186,11 @@ class StatsProvider extends ChangeNotifier {
       }
 
       final upsertRows = <Map<String, dynamic>>[];
+      final uploadedKeys = <String>[];
       for (final entry in _history.entries) {
         for (final verseKey in entry.value) {
+          final syncKey = '${entry.key}|$verseKey';
+          if (_syncedKeys.contains(syncKey)) continue;
           final parts = verseKey.split(':');
           if (parts.length != 2) continue;
           upsertRows.add({
@@ -146,6 +199,7 @@ class StatsProvider extends ChangeNotifier {
             'surah_id': parts[0],
             'verse_id': parts[1],
           });
+          uploadedKeys.add(syncKey);
         }
       }
 
@@ -153,6 +207,8 @@ class StatsProvider extends ChangeNotifier {
         await client
             .from('user_reading_history')
             .upsert(upsertRows, onConflict: 'user_id,read_date,verse_key');
+        _syncedKeys.addAll(uploadedKeys);
+        _pendingUploadKeys.removeAll(uploadedKeys);
       }
 
       if (changed) {
@@ -253,6 +309,8 @@ class StatsProvider extends ChangeNotifier {
     _saveTimer?.cancel();
     _remoteSyncTimer?.cancel();
     _history.clear();
+    _syncedKeys.clear();
+    _pendingUploadKeys.clear();
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_historyKey);
