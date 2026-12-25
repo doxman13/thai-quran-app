@@ -166,21 +166,48 @@ class AppTheme {
   static const radiusLg = 16.0;
 
   static Future<void> prewarmFonts() async {
-    try {
-      final fontLoader = FontLoader('UthmanicHafs');
-      fontLoader.addFont(rootBundle.load('assets/fonts/UthmanicHafs.ttf'));
-      await fontLoader.load();
-    } catch (e) {
-      debugPrint('Error pre-warming UthmanicHafs font: $e');
+    Future<void> loadUthmanic() async {
+      try {
+        final fontLoader = FontLoader('UthmanicHafs');
+        fontLoader.addFont(rootBundle.load('assets/fonts/UthmanicHafs.ttf'));
+        await fontLoader.load();
+      } catch (e) {
+        debugPrint('Error pre-warming UthmanicHafs font: $e');
+      }
     }
+
+    Future<void> loadGoogleFonts() async {
+      try {
+        await GoogleFonts.pendingFonts([
+          GoogleFonts.notoSansThai(fontWeight: FontWeight.w400),
+          GoogleFonts.notoSansThai(fontWeight: FontWeight.w500),
+          GoogleFonts.notoSansThai(fontWeight: FontWeight.w600),
+          GoogleFonts.notoSansThai(fontWeight: FontWeight.w700),
+          GoogleFonts.sarabun(fontWeight: FontWeight.w400),
+          GoogleFonts.sarabun(fontWeight: FontWeight.w500),
+          GoogleFonts.sarabun(fontWeight: FontWeight.w600),
+          GoogleFonts.sarabun(fontWeight: FontWeight.w700),
+          GoogleFonts.notoSans(fontWeight: FontWeight.w400),
+          GoogleFonts.notoSans(fontWeight: FontWeight.w500),
+          GoogleFonts.notoSans(fontWeight: FontWeight.w600),
+          GoogleFonts.notoSans(fontWeight: FontWeight.w700),
+        ]).timeout(const Duration(seconds: 3));
+      } catch (e) {
+        debugPrint('Error pre-warming Google Fonts: $e');
+      }
+    }
+
+    await Future.wait([loadUthmanic(), loadGoogleFonts()]);
   }
 
-  /// Returns the status bar overlay style matching the theme brightness.
+  /// Returns the system bar overlay style matching the theme brightness.
   static SystemUiOverlayStyle statusBarOverlayStyle({required bool isDark}) {
     return SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
       statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      systemNavigationBarIconBrightness:
+          isDark ? Brightness.light : Brightness.dark,
     );
   }
 

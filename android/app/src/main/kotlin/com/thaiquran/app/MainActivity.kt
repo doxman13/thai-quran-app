@@ -10,9 +10,11 @@ import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.view.KeyEvent
+import androidx.activity.enableEdgeToEdge
 import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -26,6 +28,13 @@ class MainActivity : AudioServiceFragmentActivity() {
     private var mediaShareChannel: MethodChannel? = null
     private var systemVolumeChannel: MethodChannel? = null
     private var interceptVolumeKeys: Boolean = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        if (Build.VERSION.SDK_INT >= 35) {
+            enableEdgeToEdge()
+        }
+        super.onCreate(savedInstanceState)
+    }
 
     override fun onNewIntent(intent: Intent) {
         setIntent(intent)

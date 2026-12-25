@@ -29,6 +29,7 @@ import '../providers/thai_text_protection_provider.dart';
 import '../services/app_update_service.dart';
 import '../shared/shared.dart';
 import '../theme/app_theme.dart';
+import '../theme/thai_reading_typography.dart';
 import '../utils/hifz_mastery_utils.dart';
 import 'bookmarks_screen.dart';
 import 'browse_screen.dart';
@@ -2146,7 +2147,8 @@ class _HomeScreenState extends State<HomeScreen> {
                                           rawMeaning,
                                           forceThai: isThai,
                                         ),
-                                        style: GoogleFonts.notoSansThai(
+                                        style: thaiReadingTextStyle(
+                                          settings.thaiFontFamily,
                                           fontSize: meaningFontSize,
                                           fontWeight: FontWeight.w500,
                                           color: appColors.textStrong

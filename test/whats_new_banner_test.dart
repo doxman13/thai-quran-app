@@ -17,7 +17,7 @@ void main() {
   });
 
   testWidgets(
-    'WhatsNewBanner renders Ibn Kathir, Transliteration, and Audio Loop slides',
+    'WhatsNewBanner renders Majeedi, Landscape, Pinch-to-Zoom, and Sarabun slides',
     (tester) async {
       var dismissedCount = 0;
 
@@ -34,29 +34,37 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Slide 1: Tafsir Ibn Kathir
+      // Slide 1: Mushaf Majeedi 15-Line
       expect(find.text('มีอะไรใหม่บ้าง'), findsOneWidget);
-      expect(find.text('อิบนุกะษีร'), findsOneWidget);
-      expect(find.text('ตัฟซีรอิบนุกะษีร ครบ 114 ซูเราะฮฺ'), findsOneWidget);
+      expect(find.text('มะญีดี 15 บรรทัด'), findsOneWidget);
+      expect(find.text('มุศหัฟมะญีดี 15 บรรทัด'), findsOneWidget);
       expect(find.text('ถัดไป'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('whats_new_next_button')));
       await tester.pumpAndSettle();
       expect(dismissedCount, 0);
 
-      // Slide 2: Transliteration & Audio Guide
-      expect(find.text('คำอ่านอักษรอังกฤษและคู่มือฟังเสียง'), findsOneWidget);
-      expect(find.text('คู่มืออ่านสัญลักษณ์'), findsOneWidget);
+      // Slide 2: Landscape Mode
+      expect(find.text('โหมดแนวนอน'), findsOneWidget);
+      expect(find.text('อ่านมุศหัฟแนวนอนเต็มตา'), findsOneWidget);
       expect(find.text('ถัดไป'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('whats_new_next_button')));
       await tester.pumpAndSettle();
       expect(dismissedCount, 0);
 
-      // Slide 3: Smart Audio Loop
-      expect(find.text('เล่นวนซ้ำ'), findsOneWidget);
-      expect(find.text('เล่นต่อเนื่องรอบถัดไป'), findsOneWidget);
-      expect(find.text('เล่นเสียงวนซ้ำและต่อเนื่องอัตโนมัติ'), findsOneWidget);
+      // Slide 3: Pinch to Zoom
+      expect(find.text('จีบนิ้วซูม'), findsOneWidget);
+      expect(find.text('จีบนิ้วซูมหน้ามุศหัฟได้ 1×–3×'), findsOneWidget);
+      expect(find.text('ถัดไป'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('whats_new_next_button')));
+      await tester.pumpAndSettle();
+      expect(dismissedCount, 0);
+
+      // Slide 4: Sarabun Thai Reading Font
+      expect(find.text('สารบรรณ (Sarabun)'), findsOneWidget);
+      expect(find.text('ฟอนต์สารบรรณ (Sarabun)'), findsOneWidget);
       expect(find.text('เริ่มใช้งาน'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('whats_new_next_button')));
@@ -88,8 +96,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Tafsir Ibn Kathir · 114 Surahs'), findsOneWidget);
-      expect(find.text('Book Mode · 114 Surahs'), findsOneWidget);
+      expect(find.text('Mushaf Majeedi · 15-Line'), findsOneWidget);
+      expect(find.text('Majeedi 15-Line'), findsOneWidget);
       expect(find.text('Skip'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('whats_new_skip_button')));

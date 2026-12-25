@@ -1,5 +1,6 @@
 // lib/main.dart
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -135,7 +136,10 @@ class _StartupScreen extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: theme,
-      home: const WelcomeSplashCanvas(),
+      home: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: AppTheme.statusBarOverlayStyle(isDark: false),
+        child: const WelcomeSplashCanvas(),
+      ),
     );
   }
 }
@@ -222,6 +226,14 @@ class ThaiQuranApp extends StatelessWidget {
             languageCode: settings.effectiveLanguageCode,
             applyThaiWordBreakLocale: applyThaiWordBreakLocale,
           ),
+
+          builder: (context, child) {
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: AppTheme.statusBarOverlayStyle(isDark: isDark),
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
 
           home: WelcomeScreen(repository: repository),
         );
