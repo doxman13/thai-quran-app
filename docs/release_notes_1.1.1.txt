@@ -1,0 +1,13 @@
+=== ภาษาไทย (App Store / Google Play) ===
+อัปเดต v1.1.1
+• เพิ่มมุศหัฟมะญีดี (IndoPak) 15 บรรทัด 610 หน้า พร้อมตัวอักษรมะญีดีทั้งในโหมดมุศหัฟและโหมดความหมาย
+• อ่านมุศหัฟแนวนอนเต็มตาพร้อมแถบเครื่องมือด้านข้าง และจีบนิ้วซูมหน้ามุศหัฟได้ 1×–3× พร้อมปุ่มรีเซ็ต 1×
+• เพิ่มฟอนต์คำแปลภาษาไทย "สารบรรณ" (Sarabun) และตัวเลือกฟอนต์สำหรับโหมดความหมาย
+• อัปเกรดระบบรู้จำเสียงอ่านอัลกุรอานบน Android แก้ไขอาการแอปเด้งในบางอุปกรณ์ และรองรับ Android 15+ เต็มรูปแบบ
+
+=== English (App Store / Google Play) ===
+What's New in v1.1.1
+• Added 15-line Mushaf Majeedi (IndoPak, 610 pages) and Majeedi script option in both Mushaf and Meaning Mode.
+• Added Landscape Mushaf Mode with a side-docked toolbar and Pinch-to-Zoom (1×–3×) with a Reset 1× button.
+• Added the Sarabun Thai reading font option and reading typography pickers for Meaning Mode.
+• Upgraded Android on-device recitation engine (ONNX Runtime 1.32.0) to fix crashes on certain devices, plus Android 15+ edge-to-edge support.
