@@ -1000,3 +1000,22 @@ int mapDisplayGoalPageToCanonical(
   final maxBeforeEnd = canonTarget > canonStart ? canonTarget - 1 : canonStart;
   return mappedCanon.clamp(canonStart, maxBeforeEnd);
 }
+
+/// Maps a page number from [fromMushafId] into the corresponding page in [toMushafId]
+/// using the starting verse of the source page as the anchor.
+int mapMushafPageBetweenEditions(
+  int pageNumber, {
+  required int fromMushafId,
+  required int toMushafId,
+}) {
+  final targetMax = getPagesCountForMushaf(toMushafId);
+  if (fromMushafId == toMushafId) {
+    return pageNumber.clamp(1, targetMax);
+  }
+  final (anchorSurah, anchorVerse) = _pageStartForMushaf(pageNumber, fromMushafId);
+  return getMedinaMushafPageNumber(
+    anchorSurah,
+    anchorVerse,
+    mushafId: toMushafId,
+  ).clamp(1, targetMax);
+}

@@ -15,7 +15,9 @@ import '../data/medina_mushaf_pages.dart';
 import '../data/tadabbur_repository.dart';
 import '../models/tadabbur_note.dart';
 import '../theme/app_theme.dart';
+import '../theme/arabic_reading_typography.dart';
 import '../shared/shared.dart';
+import '../widgets/arabic_verse_text.dart';
 import '../widgets/auth_bottom_sheet.dart';
 import '../widgets/verse_share_sheet.dart';
 import 'reading_screen.dart';
@@ -1410,21 +1412,15 @@ class _TadabburCommunityScreenState extends State<TadabburCommunityScreen> {
                       }
                       return Padding(
                         padding: const EdgeInsets.only(top: 6, bottom: 4),
-                        child: Text(
-                          formatArabicAyahText(
-                            arabic,
-                            verseNumber: _postVerseId,
+                        child: ArabicVerseText(
+                          scriptMode: resolveMeaningArabicScript(
+                            context.watch<SettingsProvider>(),
                           ),
-                          textAlign: TextAlign.right,
-                          textDirection: TextDirection.rtl,
-                          locale: const Locale('ar'),
-                          style: TextStyle(
-                            fontFamily: 'UthmanicHafs',
-                            fontWeight: FontWeight.w400,
-                            fontSize: 18,
-                            height: 2.0,
-                            color: colors.textStrong,
-                          ),
+                          surahId: int.tryParse(_postSurahId) ?? 1,
+                          verseId: int.tryParse(_postVerseId) ?? 1,
+                          uthmaniText: arabic,
+                          fontSize: 18,
+                          color: colors.textStrong,
                         ),
                       );
                     },
@@ -2024,21 +2020,15 @@ class _CommunityNoteCardState extends State<_CommunityNoteCard> {
                       }
                       return Padding(
                         padding: const EdgeInsets.only(top: 6, bottom: 4),
-                        child: Text(
-                          formatArabicAyahText(
-                            arabic,
-                            verseNumber: note.verseId,
+                        child: ArabicVerseText(
+                          scriptMode: resolveMeaningArabicScript(
+                            context.watch<SettingsProvider>(),
                           ),
-                          textAlign: TextAlign.right,
-                          textDirection: TextDirection.rtl,
-                          locale: const Locale('ar'),
-                          style: TextStyle(
-                            fontFamily: 'UthmanicHafs',
-                            fontWeight: FontWeight.w400,
-                            fontSize: 18,
-                            height: 2.0,
-                            color: colors.textStrong,
-                          ),
+                          surahId: int.tryParse(note.surahId) ?? 1,
+                          verseId: int.tryParse(note.verseId) ?? 1,
+                          uthmaniText: arabic,
+                          fontSize: 18,
+                          color: colors.textStrong,
                         ),
                       );
                     },

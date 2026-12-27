@@ -10,6 +10,8 @@ import '../data/quran_repository.dart';
 import '../data/offline_surah_names.dart';
 import '../shared/shared.dart';
 import '../theme/app_theme.dart';
+import '../theme/arabic_reading_typography.dart';
+import '../widgets/arabic_verse_text.dart';
 import '../widgets/verse_share_sheet.dart';
 import 'reading_screen.dart';
 
@@ -377,18 +379,15 @@ class _NoteCardState extends State<_NoteCard> {
                         borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                         border: Border.all(color: colors.borderSoft),
                       ),
-                      child: Text(
-                        formatArabicAyahText(arabic, verseNumber: widget.verseId),
-                        textAlign: TextAlign.right,
-                        textDirection: TextDirection.rtl,
-                        locale: const Locale('ar'),
-                        style: TextStyle(
-                          fontFamily: 'UthmanicHafs',
-                          fontWeight: FontWeight.w400,
-                          fontSize: 17,
-                          height: 2.0,
-                          color: colors.textStrong,
+                      child: ArabicVerseText(
+                        scriptMode: resolveMeaningArabicScript(
+                          context.watch<SettingsProvider>(),
                         ),
+                        surahId: int.tryParse(widget.surahId) ?? 1,
+                        verseId: int.tryParse(widget.verseId) ?? 1,
+                        uthmaniText: arabic,
+                        fontSize: 17,
+                        color: colors.textStrong,
                       ),
                     ),
                   );

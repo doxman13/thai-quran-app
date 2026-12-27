@@ -29,7 +29,9 @@ import '../providers/thai_text_protection_provider.dart';
 import '../services/app_update_service.dart';
 import '../shared/shared.dart';
 import '../theme/app_theme.dart';
+import '../theme/arabic_reading_typography.dart';
 import '../theme/thai_reading_typography.dart';
+import '../widgets/arabic_verse_text.dart';
 import '../utils/hifz_mastery_utils.dart';
 import 'bookmarks_screen.dart';
 import 'browse_screen.dart';
@@ -51,7 +53,6 @@ import '../widgets/home/home_study_hub_grid.dart';
 import '../widgets/surah_picker_sheet.dart';
 import '../widgets/verse_share_sheet.dart';
 import '../widgets/voice_search_sheet.dart';
-import '../widgets/whats_new_banner.dart';
 import 'package:qcf_quran/qcf_quran.dart' as qcf;
 
 class _DailyQuranQuote {
@@ -512,15 +513,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _runStartupPrompts() async {
     await AppUpdateService.instance.checkAndPromptOnStartup(context);
-    if (!mounted) return;
-    final showBanner = await shouldShowWhatsNewBanner();
-    if (!mounted || !showBanner) return;
-    final settings = context.read<SettingsProvider>();
-    await showWhatsNewScreen(
-      context,
-      colors: settings.getAppColors(),
-      isThai: settings.languageCode == 'th',
-    );
   }
 
   Future<void> _loadActiveHifzSession() async {
@@ -1405,9 +1397,15 @@ class _HomeScreenState extends State<HomeScreen> {
           initialPage: mapped.lastViewedPage,
         );
       } else {
-        await _navigateToMushafFreeReadPage(
+        final targetMushafId = mushafReading.displayMushafId;
+        final mappedPage = mapMushafPageBetweenEditions(
           page,
-          mushafId: mushafRecent.mushafId,
+          fromMushafId: mushafRecent.mushafId,
+          toMushafId: targetMushafId,
+        );
+        await _navigateToMushafFreeReadPage(
+          mappedPage,
+          mushafId: targetMushafId,
           surahContext: mushafRecent.surahId,
         );
       }
@@ -2564,7 +2562,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ? (visibleMushafTypeIds.contains(profile.mushafId)
                 ? mushafReadingProvider.displayMushafId
                 : mushafReadingProvider.effectiveMushafIdForProfile(profile))
-          : mushafRecent.mushafId;
+          : mushafReadingProvider.displayMushafId;
       final totalPages = getPagesCountForMushaf(displayMushafId);
       final displayPage = isCustomMushafGoal
           ? mushafReadingProvider
@@ -2573,7 +2571,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   overrideDisplayMushafId: displayMushafId,
                 )
                 .lastViewedPage
-          : mushafRecent.pageNumber.clamp(1, totalPages);
+          : mapMushafPageBetweenEditions(
+              mushafRecent.pageNumber,
+              fromMushafId: mushafRecent.mushafId,
+              toMushafId: displayMushafId,
+            );
       final pageData = getMedinaMushafPageData(
         displayPage,
         mushafId: displayMushafId,
@@ -2674,7 +2676,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           : mushafReadingProvider.effectiveMushafIdForProfile(
                               profile,
                             ))
-                    : mushafRecent.mushafId;
+                    : mushafReadingProvider.displayMushafId;
                 final displayPage = isCustomGoal
                     ? mushafReadingProvider
                         .displayPagesForProfile(
@@ -2682,7 +2684,11 @@ class _HomeScreenState extends State<HomeScreen> {
                           overrideDisplayMushafId: displayMushafId,
                         )
                         .lastViewedPage
-                    : mushafRecent.pageNumber;
+                    : mapMushafPageBetweenEditions(
+                        mushafRecent.pageNumber,
+                        fromMushafId: mushafRecent.mushafId,
+                        toMushafId: displayMushafId,
+                      );
                 final pageData = getMedinaMushafPageData(
                   displayPage,
                   mushafId: displayMushafId,
@@ -3161,17 +3167,24 @@ class _HomeScreenState extends State<HomeScreen> {
         return;
       }
 
+      final activeMushafId = mushafProvider.displayMushafId;
+      final mappedRecentPage = mapMushafPageBetweenEditions(
+        recent.pageNumber,
+        fromMushafId: recent.mushafId,
+        toMushafId: activeMushafId,
+      );
+
       if (!mounted) return;
       final startOver = await _showQuickResumeSheet(
         surahName: surahName,
         modeLabel: isThai ? 'มุศหัฟ' : 'Mushaf',
         progressLabel: isThai
-            ? 'หน้า ${recent.pageNumber}'
-            : 'Page ${recent.pageNumber}',
+            ? 'หน้า $mappedRecentPage'
+            : 'Page $mappedRecentPage',
         timestamp: recent.updatedAt,
         continueLabel: isThai
-            ? 'อ่านต่อ (หน้า ${recent.pageNumber})'
-            : 'Continue (Page ${recent.pageNumber})',
+            ? 'อ่านต่อ (หน้า $mappedRecentPage)'
+            : 'Continue (Page $mappedRecentPage)',
         startOverLabel: isThai
             ? 'เริ่มจากหน้า $startPage'
             : 'Start from Page $startPage',
@@ -3181,14 +3194,14 @@ class _HomeScreenState extends State<HomeScreen> {
       if (startOver) {
         await mushafProvider.recordFreeReadPage(
           pageNumber: startPage,
-          mushafId: recent.mushafId,
+          mushafId: activeMushafId,
           surahId: link.surahNumber,
           immediateSync: true,
         );
         if (!mounted) return;
         await _navigateToMushafFreeReadPage(
           startPage,
-          mushafId: recent.mushafId,
+          mushafId: activeMushafId,
           surahContext: link.surahNumber,
           highlightedVerseKey: '${link.surahNumber}:1',
         );
@@ -3196,8 +3209,8 @@ class _HomeScreenState extends State<HomeScreen> {
       }
 
       await _navigateToMushafFreeReadPage(
-        recent.pageNumber,
-        mushafId: recent.mushafId,
+        mappedRecentPage,
+        mushafId: activeMushafId,
         surahContext: link.surahNumber,
       );
       return;
@@ -3646,21 +3659,16 @@ class _HomeScreenState extends State<HomeScreen> {
                             borderRadius: BorderRadius.circular(AppTheme.radius),
                             border: Border.all(color: const Color(0xFFE8DFC8)),
                           ),
-                          child: Text(
-                            formatArabicAyahText(
-                              arabicText,
-                              verseNumber: note.verseId,
+                          child: ArabicVerseText(
+                            scriptMode: resolveMeaningArabicScript(
+                              context.watch<SettingsProvider>(),
                             ),
-                            textAlign: TextAlign.right,
-                            textDirection: TextDirection.rtl,
-                            locale: const Locale('ar'),
-                            style: const TextStyle(
-                              fontFamily: 'UthmanicHafs',
-                              fontSize: 22,
-                              letterSpacing: 0,
-                              color: Color(0xFF0E5A4A),
-                              height: 1.8,
-                            ),
+                            surahId: int.tryParse(note.surahId) ?? 1,
+                            verseId: int.tryParse(note.verseId) ?? 1,
+                            uthmaniText: arabicText,
+                            fontSize: 22,
+                            uthmaniHeight: 1.8,
+                            color: const Color(0xFF0E5A4A),
                           ),
                         ),
                         const SizedBox(height: 14),

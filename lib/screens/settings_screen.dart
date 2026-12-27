@@ -31,6 +31,7 @@ import '../widgets/offline_tafsir_sheet.dart';
 import '../widgets/translation_download_dialog.dart';
 import '../widgets/auth_bottom_sheet.dart';
 import '../widgets/reciter_picker_sheet.dart';
+import '../widgets/whats_new_banner.dart';
 import 'bookmarks_screen.dart';
 import 'goals_screen.dart';
 import 'hifz_settings_screen.dart' show HifzControlsSheet;
@@ -106,7 +107,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _isCheckingUpdate = true);
     try {
       // Check both OTA content patches (Cloudflare R2) and Store app version.
-      final otaFuture = RemoteContentService.instance.updateAll();
+      final otaFuture = RemoteContentService.instance.updateAll(
+        forceCacheBust: true,
+      );
       final result =
           await AppUpdateService.instance.checkManuallyAndPrompt(context);
       final otaResult = await otaFuture;
@@ -1073,6 +1076,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: isThai ? 'เกี่ยวกับแอปพลิเคชัน' : 'About',
                     subtitle: 'Thai Quran v$_appVersion ($_appBuildNumber)',
                     onTap: () => _showAboutSheet(context, colors, isThai),
+                  ),
+                  _RevealListTile(
+                    icon: Icons.auto_awesome_rounded,
+                    iconBg: const Color(0xFFECFDF5),
+                    iconColor: const Color(0xFF0E5A4A),
+                    title: isThai ? 'ฟีเจอร์ใหม่' : 'New Features',
+                    subtitle: isThai
+                        ? 'ดูไฮไลท์และความสามารถใหม่ล่าสุด'
+                        : 'Explore the latest highlights & updates',
+                    onTap: () => showWhatsNewScreen(
+                      context,
+                      colors: colors,
+                      isThai: isThai,
+                    ),
                   ),
                   _RevealListTile(
                     icon: Icons.system_update_rounded,

@@ -12,6 +12,8 @@ import '../services/footnote_service.dart';
 import '../services/offline_quran_database_service.dart';
 import '../shared/quran_translation_helper.dart';
 import '../theme/app_theme.dart';
+import '../theme/arabic_reading_typography.dart';
+import '../widgets/arabic_verse_text.dart';
 import '../widgets/verse_share_sheet.dart';
 import '../widgets/word_by_word_strip.dart';
 import 'mushaf_reader_screen.dart';
@@ -143,11 +145,6 @@ class _RootVersesScreenState extends State<RootVersesScreen> {
                     final item = _verses![index];
                     final verseKey = item['verse_key'] as String? ?? '';
                     final rawTextUthmani = item['text_uthmani'] as String? ?? '';
-                    final verseId = item['verse_id'];
-                    final formattedArabic = formatArabicAyahText(
-                      rawTextUthmani,
-                      verseNumber: verseId,
-                    );
                     final translationText = resolveVerseTranslationText(
                       context: context,
                       verseKey: verseKey,
@@ -270,14 +267,14 @@ class _RootVersesScreenState extends State<RootVersesScreen> {
                           const SizedBox(height: 16),
 
                           // Arabic Verse Text with circular Ayah mark
-                          Text(
-                            formattedArabic,
-                            textDirection: TextDirection.rtl,
-                            style: const TextStyle(
-                              fontFamily: 'UthmanicHafs',
-                              fontSize: 26,
-                              height: 1.8,
-                            ),
+                          ArabicVerseText(
+                            scriptMode: resolveMeaningArabicScript(settings),
+                            surahId: surahNum,
+                            verseId: ayahNum,
+                            uthmaniText: rawTextUthmani,
+                            fontSize: 26,
+                            uthmaniHeight: 1.8,
+                            color: theme.textTheme.bodyLarge?.color,
                           ),
                           const SizedBox(height: 12),
 

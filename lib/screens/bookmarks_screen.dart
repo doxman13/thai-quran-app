@@ -15,6 +15,7 @@ import '../data/quran_repository.dart';
 import '../data/quran_foundation_repository.dart';
 import '../data/tadabbur_repository.dart';
 import '../theme/app_theme.dart';
+import '../theme/arabic_reading_typography.dart';
 import 'mushaf_reader_screen.dart';
 import '../models/mushaf_models.dart';
 import '../models/tadabbur_note.dart';
@@ -23,6 +24,7 @@ import 'tadabbur_community_screen.dart';
 import '../shared/shared.dart';
 import '../data/offline_surah_names.dart';
 import '../data/medina_mushaf_pages.dart';
+import '../widgets/arabic_verse_text.dart';
 import '../widgets/verse_share_sheet.dart';
 
 class _UnifiedItem {
@@ -206,10 +208,16 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
       );
       return;
     }
+    final targetMushafId = provider.displayMushafId;
+    final mappedPage = mapMushafPageBetweenEditions(
+      reading.pageNumber,
+      fromMushafId: reading.mushafId,
+      toMushafId: targetMushafId,
+    );
     _openMushaf(
       null,
-      reading.mushafId,
-      pageNumber: reading.pageNumber,
+      targetMushafId,
+      pageNumber: mappedPage,
       surahContext: reading.surahId,
     );
   }
@@ -995,8 +1003,24 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
     }
 
     if (mushafReading.recentReadings.isNotEmpty) {
+      final sortedMushafRecents = [...mushafReading.recentReadings]
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      final seenMushafKeys = <String>{};
+      final dedupedMushafRecents = sortedMushafRecents.where((reading) {
+        final profile = reading.profileId != null
+            ? mushafReading.profileById(reading.profileId!)
+            : null;
+        final isActiveGoal =
+            profile != null && !profile.isFreeRead && !profile.isArchived;
+        final key = isActiveGoal
+            ? 'goal:${profile.id}'
+            : (reading.recentKey?.trim().isNotEmpty == true
+                  ? reading.recentKey!.trim()
+                  : 'free:surah:${reading.surahId ?? getPrimarySurahOnMedinaPage(reading.pageNumber, mushafId: reading.mushafId)}');
+        return seenMushafKeys.add(key);
+      });
       rawRecent.addAll(
-        mushafReading.recentReadings.map((reading) {
+        dedupedMushafRecents.map((reading) {
           final maxPages = getPagesCountForMushaf(reading.mushafId);
           final isKnownMushaf =
               visibleMushafTypeIds.contains(reading.mushafId) &&
@@ -1011,7 +1035,7 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
               ? (visibleMushafTypeIds.contains(profile.mushafId)
                     ? mushafReading.displayMushafId
                     : mushafReading.effectiveMushafIdForProfile(profile))
-              : reading.mushafId;
+              : mushafReading.displayMushafId;
           final displayPage = hasGoalProfile && !isArchivedGoal
               ? mushafReading
                     .displayPagesForProfile(
@@ -1019,7 +1043,11 @@ class _BookmarksScreenState extends State<BookmarksScreen> {
                       overrideDisplayMushafId: activeGoalMushafId,
                     )
                     .lastViewedPage
-              : reading.pageNumber;
+              : mapMushafPageBetweenEditions(
+                  reading.pageNumber,
+                  fromMushafId: reading.mushafId,
+                  toMushafId: activeGoalMushafId,
+                );
           final resolvedSurahId =
               reading.surahId ??
               (isKnownMushaf
@@ -2203,18 +2231,15 @@ class _BookmarkNoteCardState extends State<_BookmarkNoteCard> {
                         borderRadius: BorderRadius.circular(AppTheme.radiusSm),
                         border: Border.all(color: colors.borderSoft),
                       ),
-                      child: Text(
-                        formatArabicAyahText(arabic, verseNumber: verseId),
-                        textAlign: TextAlign.right,
-                        textDirection: TextDirection.rtl,
-                        locale: const Locale('ar'),
-                        style: TextStyle(
-                          fontFamily: 'UthmanicHafs',
-                          fontWeight: FontWeight.w400,
-                          fontSize: 17,
-                          height: 2.0,
-                          color: colors.textStrong,
+                      child: ArabicVerseText(
+                        scriptMode: resolveMeaningArabicScript(
+                          context.watch<SettingsProvider>(),
                         ),
+                        surahId: int.tryParse(note.surahId) ?? 1,
+                        verseId: int.tryParse(verseId) ?? 1,
+                        uthmaniText: arabic,
+                        fontSize: 17,
+                        color: colors.textStrong,
                       ),
                     ),
                   );

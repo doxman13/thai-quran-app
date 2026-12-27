@@ -1,0 +1,13 @@
+=== ภาษาไทย (App Store / Google Play) ===
+อัปเดต v1.1.2
+• ระบบอัปเดตเนื้อหาตัฟซีรและคำแปลอัตโนมัติในเบื้องหลัง รับข้อมูลล่าสุดได้ทันทีโดยไม่ต้องรออัปเดตแอปใหม่ พร้อมปุ่มตรวจสอบอัปเดตในหน้าตั้งค่า
+• แก้ไขขนาดตัวอักษรมุศหัฟมะดีนะฮฺ 1405H หน้า 565 และหน้า 217 ให้แสดงผลขนาดเท่ากันทุกหน้าอย่างสมบูรณ์
+• ปรับปรุงรายการอ่านล่าสุดและบุ๊กมาร์ก ไม่แสดงรายการซ้ำ และเทียบเลขหน้าให้อัตโนมัติเมื่อสลับฉบับมุศหัฟ
+• ย้ายรายการ "ฟีเจอร์ใหม่" ไปไว้ในหน้าตั้งค่า (ลดหน้าต่างแจ้งเตือนรบกวน) พร้อมปรับปรุงประสิทธิภาพและความเสถียรโดยรวม
+
+=== English (App Store / Google Play) ===
+What's New in v1.1.2
+• Automatic background sync for Tafsir and Quran translation updates—get the latest content without waiting for a new app release, plus instant manual refresh in Settings.
+• Fixed Mushaf Al-Madinah 1405H page 565 (and page 217) font spacing so all pages render at a uniform size.
+• Improved Recent Readings and Bookmarks: removed duplicate entries and added automatic page mapping when switching Mushaf editions.
+• Added a "What's New" entry in Settings instead of intrusive popups, plus general performance and stability improvements.

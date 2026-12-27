@@ -27,14 +27,13 @@ import '../providers/stats_provider.dart';
 import '../providers/translation_manager_provider.dart';
 import '../providers/thai_text_protection_provider.dart';
 import '../services/footnote_service.dart';
-import '../services/indopak_text_service.dart';
 import '../services/mushaf_offline_download_manager.dart';
-import '../services/tajweed_service.dart';
 import '../models/verse.dart';
 import '../theme/app_theme.dart';
+import '../theme/arabic_reading_typography.dart';
 import '../theme/thai_reading_typography.dart';
 import '../shared/shared.dart';
-import '../widgets/tajweed_text.dart';
+import '../widgets/arabic_verse_text.dart';
 import '../widgets/tadabbur_panel.dart';
 import '../widgets/auth_bottom_sheet.dart';
 import '../widgets/verse_share_sheet.dart';
@@ -694,6 +693,7 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
         backgroundColor: Colors.transparent,
         builder: (sheetContext) {
           return _MushafVerseDetailSheet(
+            mushafId: activeMushafId,
             verseKey: verseKey,
             surahId: surahId,
             verseId: verseId,
@@ -1409,6 +1409,9 @@ class _MushafReaderScreenState extends State<MushafReaderScreen> {
                                           );
                                           if (_isTranslationView) {
                                             return _PageTranslationListView(
+                                              key: ValueKey(
+                                                'translation_list_${displayMushafId}_$renderPage',
+                                              ),
                                               pageNumber: renderPage,
                                               mushafId: displayMushafId,
                                               foundationRepository:
@@ -2120,12 +2123,13 @@ class _MushafReaderSettingsSheetState
           const SizedBox(height: 16),
 
           // Clean compact toggles: Dark Mode + Landscape Mode
-          Container(
-            decoration: BoxDecoration(
-              color: colors.surfaceMuted,
+          Material(
+            color: colors.surfaceMuted,
+            shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(AppTheme.radius),
-              border: Border.all(color: colors.borderSoft),
+              side: BorderSide(color: colors.borderSoft),
             ),
+            clipBehavior: Clip.antiAlias,
             child: Column(
               children: [
                 SwitchListTile(
@@ -5527,6 +5531,7 @@ class _PageTranslationListView extends StatefulWidget {
   final ValueChanged<String> onFavoriteVerse;
 
   const _PageTranslationListView({
+    super.key,
     required this.pageNumber,
     required this.mushafId,
     required this.foundationRepository,
@@ -5898,28 +5903,9 @@ class _TranslationVerseRowState extends State<_TranslationVerseRow> {
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final useIndoPak =
-        widget.mushafId == 6 || settings.arabicFontFamily == 'IndoPak';
-    if (useIndoPak && !IndoPakTextService.instance.isLoaded) {
-      unawaited(
-        IndoPakTextService.instance.ensureLoaded().then((_) {
-          if (mounted) setState(() {});
-        }),
-      );
-    }
-    final useTajweed =
-        !useIndoPak &&
-        (widget.mushafId == 21 ||
-            (widget.mushafId == 19 && widget.v4TajweedEnabled) ||
-            settings.showTajweedColors);
-    final arabicStyle = TextStyle(
-      fontFamily: useIndoPak ? 'IndoPakNastaleeq' : 'UthmanicHafs',
-      fontWeight: FontWeight.w400,
-      fontSize: useIndoPak
-          ? settings.arabicFontSize * 1.08
-          : settings.arabicFontSize,
-      height: useIndoPak ? 1.85 : 2.0,
-      color: widget.colors.textStrong,
+    final scriptMode = resolveMushafArabicScript(
+      widget.mushafId,
+      v4TajweedEnabled: widget.v4TajweedEnabled,
     );
 
     final transManager = context.watch<TranslationManagerProvider>();
@@ -6071,41 +6057,14 @@ class _TranslationVerseRowState extends State<_TranslationVerseRow> {
                   final text = snapshot.data ?? '';
                   final sId = int.tryParse(widget.verse.surahId) ?? 1;
                   final vId = int.tryParse(widget.verse.id) ?? 1;
-                  if (useTajweed) {
-                    final tajweedText = TajweedService.getVerse(sId, vId);
-                    if (tajweedText != null && tajweedText.isNotEmpty) {
-                      return Directionality(
-                        textDirection: TextDirection.rtl,
-                        child: TajweedText(
-                          text: tajweedText,
-                          fontSize: arabicStyle.fontSize ?? 26.0,
-                          verseNumber: widget.verse.id,
-                          textColor: arabicStyle.color,
-                          height: arabicStyle.height ?? 2.0,
-                        ),
-                      );
-                    }
-                  }
-                  final indoPakText = useIndoPak
-                      ? IndoPakTextService.instance.getVerseText(sId, vId)
-                      : null;
-                  final cleanArabicText =
-                      (indoPakText != null && indoPakText.isNotEmpty)
-                          ? '${indoPakText.trim()} ${toArabicDigits(widget.verse.id)}'
-                          : formatArabicAyahText(
-                              text,
-                              verseNumber: widget.verse.id,
-                            );
-                  return Directionality(
-                    textDirection: TextDirection.rtl,
-                    child: RichText(
-                      locale: const Locale('ar'),
-                      textAlign: TextAlign.right,
-                      text: TextSpan(
-                        style: arabicStyle,
-                        children: [TextSpan(text: cleanArabicText)],
-                      ),
-                    ),
+                  return ArabicVerseText(
+                    scriptMode: scriptMode,
+                    surahId: sId,
+                    verseId: vId,
+                    uthmaniText: text,
+                    fontSize: settings.arabicFontSize,
+                    color: widget.colors.textStrong,
+                    tajweedMushafId: widget.mushafId == 21 ? 21 : 11,
                   );
                 },
               ),
@@ -6271,6 +6230,7 @@ class _VerseActionMenuItem extends StatelessWidget {
 }
 
 class _MushafVerseDetailSheet extends StatefulWidget {
+  final int mushafId;
   final String verseKey;
   final String surahId;
   final String verseId;
@@ -6287,6 +6247,7 @@ class _MushafVerseDetailSheet extends StatefulWidget {
   final VoidCallback onOpenMeaning;
 
   const _MushafVerseDetailSheet({
+    required this.mushafId,
     required this.verseKey,
     required this.surahId,
     required this.verseId,
@@ -6511,36 +6472,15 @@ class _MushafVerseDetailSheetState extends State<_MushafVerseDetailSheet> {
                     if (_arabicText.isNotEmpty)
                       Builder(
                         builder: (context) {
-                          final mushafProv =
-                              context.watch<MushafReadingProvider>();
-                          final useIndoPak =
-                              mushafProv.displayMushafId == 6 ||
-                              settings.arabicFontFamily == 'IndoPak';
-                          if (useIndoPak &&
-                              !IndoPakTextService.instance.isLoaded) {
-                            unawaited(
-                              IndoPakTextService.instance.ensureLoaded().then((
-                                _,
-                              ) {
-                                if (mounted) setState(() {});
-                              }),
-                            );
-                          }
+                          final v4Tajweed = context
+                              .watch<MushafReadingProvider>()
+                              .v4TajweedEnabled;
+                          final scriptMode = resolveMushafArabicScript(
+                            widget.mushafId,
+                            v4TajweedEnabled: v4Tajweed,
+                          );
                           final sId = int.tryParse(widget.surahId) ?? 1;
                           final vId = int.tryParse(widget.verseId) ?? 1;
-                          final indoPakText = useIndoPak
-                              ? IndoPakTextService.instance.getVerseText(
-                                  sId,
-                                  vId,
-                                )
-                              : null;
-                          final displayArabic =
-                              (indoPakText != null && indoPakText.isNotEmpty)
-                                  ? '${indoPakText.trim()} ${toArabicDigits(widget.verseId)}'
-                                  : formatArabicAyahText(
-                                      _arabicText,
-                                      verseNumber: widget.verseId,
-                                    );
                           return Container(
                             padding: const EdgeInsets.all(16),
                             decoration: BoxDecoration(
@@ -6553,22 +6493,15 @@ class _MushafVerseDetailSheetState extends State<_MushafVerseDetailSheet> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Directionality(
-                                  textDirection: TextDirection.rtl,
-                                  child: Text(
-                                    displayArabic,
-                                    textAlign: TextAlign.right,
-                                    locale: const Locale('ar'),
-                                    style: TextStyle(
-                                      fontFamily: useIndoPak
-                                          ? 'IndoPakNastaleeq'
-                                          : 'UthmanicHafs',
-                                      fontWeight: FontWeight.w400,
-                                      fontSize: useIndoPak ? 26 : 24,
-                                      height: useIndoPak ? 1.85 : 2.0,
-                                      color: colors.textStrong,
-                                    ),
-                                  ),
+                                ArabicVerseText(
+                                  scriptMode: scriptMode,
+                                  surahId: sId,
+                                  verseId: vId,
+                                  uthmaniText: _arabicText,
+                                  fontSize: 24,
+                                  color: colors.textStrong,
+                                  tajweedMushafId:
+                                      widget.mushafId == 21 ? 21 : 11,
                                 ),
                                 if (settings.showTransliteration) ...[
                                   const SizedBox(height: 10),

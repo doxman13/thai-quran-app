@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'footnote_service.dart';
 import 'offline_quran_database_service.dart';
+import 'r2_data_manifest_service.dart';
 import 'remote_content_cache.dart';
 import 'tazkirul_tafsir_service.dart';
 
@@ -86,7 +87,7 @@ class RemoteContentService {
   /// Matches `OfflineQuranDatabaseService._targetDbVersion` baked into this build.
   static const int bundledContentVersion = 52;
 
-  /// Matches `pubspec.yaml` build number (`+32`).
+  /// Minimum floor build number (runtime `PackageInfo.buildNumber` overrides when higher).
   static const int appBuildCode = 32;
 
   static const _versionPrefix = 'remoteContentVersion_';
@@ -94,7 +95,7 @@ class RemoteContentService {
   static const _lastAutoCheckKey = 'remoteContentLastAutoCheckAt';
   static const _lastKnownBuildKey = 'lastKnownAppBuildCode';
   static const _overridesCacheKey = 'ota_overrides';
-  static const _autoCheckInterval = Duration(hours: 24);
+  static const _autoCheckInterval = Duration(hours: 1);
   static const _requestTimeout = Duration(seconds: 12);
 
   /// Reactive content version notifier (updates when an OTA patch is applied).
@@ -148,6 +149,8 @@ class RemoteContentService {
       } else {
         await getCurrentContentVersion();
       }
+      // Ensure pre-manifest v1 tafsir disk caches are purged once on upgrade.
+      await R2DataManifestService.instance.ensureMinDiskCacheSchema();
     } catch (_) {}
   }
 
@@ -301,12 +304,15 @@ class RemoteContentService {
     return bundledStr;
   }
 
-  /// Checks Cloudflare R2 `ota/manifest.json` and applies any pending delta
-  /// patches sequentially (`localVersion + 1 .. latest_version`).
+  /// Checks Cloudflare R2 `ota/manifest.json` (translations/Mukhtasar/footnotes/
+  /// themes/SQLite delta patches) AND `data/manifest.json` (Ibn Kathir / Tazkirul
+  /// per-file hash cache-busting) silently.
   Future<RemoteContentUpdateResult> updateAll({
     http.Client? httpClient,
     SqlitePatchApplier? sqlitePatchApplier,
     bool refreshInMemoryServices = true,
+    bool syncR2DataManifest = true,
+    bool forceCacheBust = false,
   }) async {
     final ownsClient = httpClient == null;
     final client = httpClient ?? http.Client();
@@ -317,151 +323,152 @@ class RemoteContentService {
     final failedKeys = <String>[];
 
     try {
-      final manifestUri = Uri.parse('$cdnOrigin/$manifestPath');
+      final otaManifestUrl = forceCacheBust
+          ? '$cdnOrigin/$manifestPath?t=${DateTime.now().millisecondsSinceEpoch}'
+          : '$cdnOrigin/$manifestPath';
       final manifestResp = await client
-          .get(manifestUri, headers: {'Accept': 'application/json'})
+          .get(
+            Uri.parse(otaManifestUrl),
+            headers: const {
+              'Accept': 'application/json',
+              'Cache-Control': 'no-cache',
+            },
+          )
           .timeout(_requestTimeout);
 
       if (manifestResp.statusCode != 200) {
-        return RemoteContentUpdateResult(
-          checked: 1,
-          updated: 0,
-          failedKeys: ['manifest:${manifestResp.statusCode}'],
-          contentVersion: appliedVersion,
-        );
-      }
+        failedKeys.add('manifest:${manifestResp.statusCode}');
+      } else {
+        final manifestJson = jsonDecode(utf8.decode(manifestResp.bodyBytes));
+        if (manifestJson is! Map<String, dynamic>) {
+          failedKeys.add('manifest:invalid_json');
+        } else {
+          final latestVersion =
+              (manifestJson['latest_version'] as num?)?.toInt() ??
+                  currentVersion;
+          final rawPatches = manifestJson['patches'];
+          if (latestVersion > currentVersion && rawPatches is List) {
+            final pendingPatches = rawPatches
+                .whereType<Map<String, dynamic>>()
+                .where(
+                  (p) => ((p['version'] as num?)?.toInt() ?? 0) > currentVersion,
+                )
+                .toList()
+              ..sort(
+                (a, b) => ((a['version'] as num?)?.toInt() ?? 0)
+                    .compareTo((b['version'] as num?)?.toInt() ?? 0),
+              );
 
-      final manifestJson = jsonDecode(utf8.decode(manifestResp.bodyBytes));
-      if (manifestJson is! Map<String, dynamic>) {
-        return RemoteContentUpdateResult(
-          checked: 1,
-          updated: 0,
-          failedKeys: ['manifest:invalid_json'],
-          contentVersion: appliedVersion,
-        );
-      }
+            if (pendingPatches.isNotEmpty) {
+              final overrides =
+                  Map<String, dynamic>.from(await _loadOverrides());
+              final prefs = await SharedPreferences.getInstance();
 
-      final latestVersion =
-          (manifestJson['latest_version'] as num?)?.toInt() ?? currentVersion;
-      if (latestVersion <= currentVersion) {
-        return RemoteContentUpdateResult(
-          checked: 1,
-          updated: 0,
-          failedKeys: const [],
-          contentVersion: appliedVersion,
-        );
-      }
+              for (final meta in pendingPatches) {
+                final targetVersion = (meta['version'] as num?)?.toInt() ?? 0;
+                final path = meta['path']?.toString() ?? '';
+                final expectedSha =
+                    meta['sha256']?.toString().trim().toLowerCase();
+                checked += 1;
 
-      final rawPatches = manifestJson['patches'];
-      if (rawPatches is! List) {
-        return RemoteContentUpdateResult(
-          checked: 1,
-          updated: 0,
-          failedKeys: const [],
-          contentVersion: appliedVersion,
-        );
-      }
+                if (targetVersion <= appliedVersion || path.isEmpty) continue;
 
-      final pendingPatches = rawPatches
-          .whereType<Map<String, dynamic>>()
-          .where((p) => ((p['version'] as num?)?.toInt() ?? 0) > currentVersion)
-          .toList()
-        ..sort(
-          (a, b) => ((a['version'] as num?)?.toInt() ?? 0)
-              .compareTo((b['version'] as num?)?.toInt() ?? 0),
-        );
+                try {
+                  final patchUri =
+                      path.startsWith('http://') || path.startsWith('https://')
+                          ? Uri.parse(path)
+                          : Uri.parse(
+                              '$cdnOrigin/${path.replaceFirst(RegExp(r'^/+'), '')}',
+                            );
+                  final resp = await client
+                      .get(patchUri, headers: {'Accept': 'application/json'})
+                      .timeout(_requestTimeout);
 
-      if (pendingPatches.isEmpty) {
-        return RemoteContentUpdateResult(
-          checked: 1,
-          updated: 0,
-          failedKeys: const [],
-          contentVersion: appliedVersion,
-        );
-      }
+                  if (resp.statusCode != 200) {
+                    failedKeys
+                        .add('patch_$targetVersion:http_${resp.statusCode}');
+                    break; // Stop sequential application to preserve patch order
+                  }
 
-      final overrides = Map<String, dynamic>.from(await _loadOverrides());
-      final prefs = await SharedPreferences.getInstance();
+                  if (expectedSha != null && expectedSha.isNotEmpty) {
+                    final actualSha =
+                        sha256.convert(resp.bodyBytes).toString().toLowerCase();
+                    if (actualSha != expectedSha) {
+                      failedKeys.add('patch_$targetVersion:sha256_mismatch');
+                      break;
+                    }
+                  }
 
-      for (final meta in pendingPatches) {
-        final targetVersion = (meta['version'] as num?)?.toInt() ?? 0;
-        final path = meta['path']?.toString() ?? '';
-        final expectedSha = meta['sha256']?.toString().trim().toLowerCase();
-        checked += 1;
+                  final payload = jsonDecode(utf8.decode(resp.bodyBytes));
+                  if (payload is! Map<String, dynamic>) {
+                    failedKeys.add('patch_$targetVersion:invalid_payload');
+                    break;
+                  }
 
-        if (targetVersion <= appliedVersion || path.isEmpty) continue;
+                  final payloadVersion = (payload['version'] as num?)?.toInt();
+                  if (payloadVersion != null &&
+                      payloadVersion != targetVersion) {
+                    failedKeys.add('patch_$targetVersion:version_mismatch');
+                    break;
+                  }
 
-        try {
-          final patchUri = path.startsWith('http://') || path.startsWith('https://')
-              ? Uri.parse(path)
-              : Uri.parse('$cdnOrigin/${path.replaceFirst(RegExp(r'^/+'), '')}');
-          final resp = await client
-              .get(patchUri, headers: {'Accept': 'application/json'})
-              .timeout(_requestTimeout);
+                  // 1. Apply SQLite updates atomically (native mobile/desktop only)
+                  if (sqlitePatchApplier != null) {
+                    await sqlitePatchApplier(payload);
+                  } else if (!kIsWeb) {
+                    await OfflineQuranDatabaseService.applyDeltaPatch(payload);
+                  }
 
-          if (resp.statusCode != 200) {
-            failedKeys.add('patch_$targetVersion:http_${resp.statusCode}');
-            break; // Stop sequential application to preserve patch order
-          }
+                  // 2. Merge JSON overrides in memory + persist to RemoteContentCache
+                  _mergePatchIntoOverrides(overrides, payload);
+                  await _cache.writeContent(
+                    _overridesCacheKey,
+                    jsonEncode(overrides),
+                  );
+                  _memoryOverrides = overrides;
 
-          if (expectedSha != null && expectedSha.isNotEmpty) {
-            final actualSha =
-                sha256.convert(resp.bodyBytes).toString().toLowerCase();
-            if (actualSha != expectedSha) {
-              failedKeys.add('patch_$targetVersion:sha256_mismatch');
-              break;
+                  appliedVersion = targetVersion;
+                  await prefs.setInt(_otaContentVersionKey, appliedVersion);
+                  contentVersionNotifier.value = appliedVersion;
+                  updated += 1;
+                } catch (e) {
+                  debugPrint(
+                    'RemoteContentService: failed applying patch $targetVersion: $e',
+                  );
+                  failedKeys.add('patch_$targetVersion');
+                  break;
+                }
+              }
+
+              if (updated > 0 && refreshInMemoryServices) {
+                try {
+                  TazkirulTafsirService().clearCache();
+                  await FootnoteService().reloadThaiFootnotes();
+                } catch (e) {
+                  debugPrint('RemoteContentService: cache reload warning: $e');
+                }
+              }
             }
           }
-
-          final payload = jsonDecode(utf8.decode(resp.bodyBytes));
-          if (payload is! Map<String, dynamic>) {
-            failedKeys.add('patch_$targetVersion:invalid_payload');
-            break;
-          }
-
-          final payloadVersion = (payload['version'] as num?)?.toInt();
-          if (payloadVersion != null && payloadVersion != targetVersion) {
-            failedKeys.add('patch_$targetVersion:version_mismatch');
-            break;
-          }
-
-          // 1. Apply SQLite updates atomically (native mobile/desktop only)
-          if (sqlitePatchApplier != null) {
-            await sqlitePatchApplier(payload);
-          } else if (!kIsWeb) {
-            await OfflineQuranDatabaseService.applyDeltaPatch(payload);
-          }
-
-          // 2. Merge JSON overrides in memory + persist to RemoteContentCache
-          _mergePatchIntoOverrides(overrides, payload);
-          await _cache.writeContent(
-            _overridesCacheKey,
-            jsonEncode(overrides),
-          );
-          _memoryOverrides = overrides;
-
-          appliedVersion = targetVersion;
-          await prefs.setInt(_otaContentVersionKey, appliedVersion);
-          contentVersionNotifier.value = appliedVersion;
-          updated += 1;
-        } catch (e) {
-          debugPrint('RemoteContentService: failed applying patch $targetVersion: $e');
-          failedKeys.add('patch_$targetVersion');
-          break;
-        }
-      }
-
-      if (updated > 0 && refreshInMemoryServices) {
-        try {
-          TazkirulTafsirService().clearCache();
-          await FootnoteService().reloadThaiFootnotes();
-        } catch (e) {
-          debugPrint('RemoteContentService: cache reload warning: $e');
         }
       }
     } catch (e) {
       debugPrint('RemoteContentService.updateAll error: $e');
       failedKeys.add('network');
+    }
+
+    // Always sync R2 data/manifest.json BEFORE returning so Ibn Kathir &
+    // Tazkirul updates are silently fetched and reflected in `updated`.
+    try {
+      if (syncR2DataManifest && !kIsWeb && httpClient == null) {
+        final r2Result = await R2DataManifestService.instance.syncWithRemote(
+          httpClient: client,
+          forceCacheBust: forceCacheBust,
+        );
+        updated += r2Result.refreshedFiles + r2Result.deletedStaleFiles;
+      }
+    } catch (e) {
+      debugPrint('RemoteContentService: R2 manifest sync warning: $e');
     } finally {
       if (ownsClient) {
         client.close();
@@ -556,7 +563,8 @@ class RemoteContentService {
     }
   }
 
-  /// Auto-checks once every 24 hours in the background.
+  /// Auto-checks silently in the background (throttled to once per hour once a
+  /// check succeeds; offline launches retry immediately on the next open).
   Future<RemoteContentUpdateResult?> updateAllIfDue() async {
     final prefs = await SharedPreferences.getInstance();
     final lastCheck = DateTime.tryParse(
@@ -567,8 +575,11 @@ class RemoteContentService {
       return null;
     }
 
-    await prefs.setString(_lastAutoCheckKey, now.toUtc().toIso8601String());
-    return updateAll();
+    final result = await updateAll();
+    if (!result.hasFailures) {
+      await prefs.setString(_lastAutoCheckKey, now.toUtc().toIso8601String());
+    }
+    return result;
   }
 
   /// Reset in-memory override cache (primarily for unit tests).

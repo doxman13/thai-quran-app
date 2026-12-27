@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'r2_data_manifest_service.dart';
 import 'remote_content_service.dart';
 
 /// Typed failure thrown when loading Tazkirul Quran tafsir from CDN / disk fails.
@@ -200,9 +201,14 @@ class TazkirulTafsirService {
 
   static String buildCdnUrl(int surahId, {String lang = 'th'}) {
     final normalized = normalizeLang(lang);
-    return normalized == 'en'
+    final relKey = normalized == 'en'
+        ? 'data/tafsir/tazkirul/en/$surahId.json'
+        : 'data/tafsir/tazkirul/$surahId.json';
+    final baseUrl = normalized == 'en'
         ? '$cdnBaseUrl/en/$surahId.json'
         : '$cdnBaseUrl/$surahId.json';
+    final hash = R2DataManifestService.instance.hashForKey(relKey);
+    return hash != null ? '$baseUrl?v=$hash' : baseUrl;
   }
 
   Future<void> ensureSourceLoaded() async {

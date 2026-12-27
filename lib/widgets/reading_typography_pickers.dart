@@ -6,6 +6,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../providers/settings_provider.dart';
 import '../services/indopak_text_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/arabic_reading_typography.dart';
 import '../theme/thai_reading_typography.dart';
 import 'tajweed_color_guide_sheet.dart';
 
@@ -48,23 +49,26 @@ class ArabicScriptPreviewText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (arabicFontFamily == 'IndoPak') {
+    final mode = resolveMeaningArabicScriptFromValues(
+      arabicFontFamily: arabicFontFamily,
+      showTajweedColors: showTajweedColors,
+    );
+    if (mode == ArabicScriptMode.indopak) {
       return Text(
         bismillahIndoPak,
         textDirection: TextDirection.rtl,
         textAlign: TextAlign.center,
         locale: const Locale('ar'),
-        style: TextStyle(
-          fontFamily: 'IndoPakNastaleeq',
-          fontSize: fontSize * 1.08,
-          height: 1.85,
-          letterSpacing: 0,
+        style: arabicReadingTextStyle(
+          mode,
+          baseFontSize: fontSize,
+          indopakHeight: 1.85,
           color: textColor,
         ),
       );
     }
 
-    if (showTajweedColors) {
+    if (mode == ArabicScriptMode.tajweed) {
       return RichText(
         textDirection: TextDirection.rtl,
         textAlign: TextAlign.center,
@@ -94,11 +98,10 @@ class ArabicScriptPreviewText extends StatelessWidget {
       textDirection: TextDirection.rtl,
       textAlign: TextAlign.center,
       locale: const Locale('ar'),
-      style: TextStyle(
-        fontFamily: 'UthmanicHafs',
-        fontSize: fontSize,
-        height: 1.85,
-        letterSpacing: 0,
+      style: arabicReadingTextStyle(
+        mode,
+        baseFontSize: fontSize,
+        uthmaniHeight: 1.85,
         color: textColor,
       ),
     );

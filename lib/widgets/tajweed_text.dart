@@ -8,6 +8,9 @@ class TajweedText extends StatelessWidget {
   final String? verseNumber;
   final Color? textColor;
   final double height;
+  final TextAlign textAlign;
+  final int? maxLines;
+  final TextOverflow overflow;
 
   const TajweedText({
     super.key,
@@ -16,6 +19,9 @@ class TajweedText extends StatelessWidget {
     this.verseNumber,
     this.textColor,
     this.height = 2.0,
+    this.textAlign = TextAlign.justify,
+    this.maxLines,
+    this.overflow = TextOverflow.clip,
   });
 
   static final RegExp _trailingVerseNumberPattern =
@@ -75,8 +81,10 @@ class TajweedText extends StatelessWidget {
     }
 
     return RichText(
-      textAlign: TextAlign.justify,
+      textAlign: textAlign,
       textDirection: TextDirection.rtl,
+      maxLines: maxLines,
+      overflow: overflow,
       text: TextSpan(children: spans),
     );
   }

@@ -25,6 +25,7 @@ import '../services/offline_quran_database_service.dart';
 import '../services/remote_content_service.dart';
 import '../services/tajweed_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/arabic_reading_typography.dart';
 import '../theme/thai_reading_typography.dart';
 import '../shared/shared.dart';
 import '../widgets/reading_typography_pickers.dart';
@@ -921,23 +922,26 @@ class _ReadingScreenState extends State<ReadingScreen> {
                       SizedBox(height: isLandscape ? 12 : 18),
                     ],
                     if (arabicName.isNotEmpty) ...[
-                      Text(
-                        arabicName,
-                        textDirection: TextDirection.rtl,
-                        textAlign: TextAlign.center,
-                        locale: const Locale('ar'),
-                        style: TextStyle(
-                          fontFamily: settings.arabicFontFamily == 'IndoPak'
-                              ? 'IndoPakNastaleeq'
-                              : 'UthmanicHafs',
-                          fontSize: settings.arabicFontFamily == 'IndoPak'
-                              ? (isLandscape ? 28 : 32)
-                              : (isLandscape ? 26 : 30),
-                          height: settings.arabicFontFamily == 'IndoPak'
-                              ? 1.65
-                              : 1.35,
-                          color: colors.primary,
-                        ),
+                      Builder(
+                        builder: (context) {
+                          final scriptMode = resolveMeaningArabicScript(settings);
+                          final isIndoPak =
+                              scriptMode == ArabicScriptMode.indopak;
+                          return Text(
+                            arabicName,
+                            textDirection: TextDirection.rtl,
+                            textAlign: TextAlign.center,
+                            locale: const Locale('ar'),
+                            style: TextStyle(
+                              fontFamily: arabicFontFamilyForScript(scriptMode),
+                              fontSize: isIndoPak
+                                  ? (isLandscape ? 28 : 32)
+                                  : (isLandscape ? 26 : 30),
+                              height: isIndoPak ? 1.65 : 1.35,
+                              color: colors.primary,
+                            ),
+                          );
+                        },
                       ),
                       const SizedBox(height: 4),
                     ],
@@ -2335,29 +2339,35 @@ class _ReadingScreenState extends State<ReadingScreen> {
                                               ),
                                             ),
                                             if (arName.isNotEmpty)
-                                              Text(
-                                                arName,
-                                                locale: const Locale('ar'),
-                                                style: TextStyle(
-                                                  fontFamily:
-                                                      Provider.of<SettingsProvider>(
-                                                                context,
-                                                              )
-                                                              .arabicFontFamily ==
-                                                          'IndoPak'
-                                                      ? 'IndoPakNastaleeq'
-                                                      : 'UthmanicHafs',
-                                                  fontSize:
-                                                      Provider.of<SettingsProvider>(
-                                                                context,
-                                                              )
-                                                              .arabicFontFamily ==
-                                                          'IndoPak'
-                                                      ? 13
-                                                      : 12,
-                                                  color: colors.mushafGold
-                                                      .withValues(alpha: 0.85),
-                                                ),
+                                              Builder(
+                                                builder: (context) {
+                                                  final scriptMode =
+                                                      resolveMeaningArabicScript(
+                                                    Provider.of<SettingsProvider>(
+                                                      context,
+                                                    ),
+                                                  );
+                                                  return Text(
+                                                    arName,
+                                                    locale: const Locale('ar'),
+                                                    style: TextStyle(
+                                                      fontFamily:
+                                                          arabicFontFamilyForScript(
+                                                        scriptMode,
+                                                      ),
+                                                      fontSize:
+                                                          scriptMode ==
+                                                              ArabicScriptMode
+                                                                  .indopak
+                                                          ? 13
+                                                          : 12,
+                                                      color: colors.mushafGold
+                                                          .withValues(
+                                                            alpha: 0.85,
+                                                          ),
+                                                    ),
+                                                  );
+                                                },
                                               ),
                                           ],
                                         ),

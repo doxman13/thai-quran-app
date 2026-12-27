@@ -13,6 +13,8 @@ import '../services/ctc_matcher.dart';
 import '../services/offline_quran_database_service.dart';
 import '../services/recitation_engine.dart';
 import '../theme/app_theme.dart';
+import '../theme/arabic_reading_typography.dart';
+import '../widgets/arabic_verse_text.dart';
 
 /// Interactive Material 3 Modal Bottom Sheet for "Recite-to-Search" (Voice Quran Search).
 class VoiceSearchSheet extends StatefulWidget {
@@ -622,16 +624,20 @@ class _VoiceSearchSheetState extends State<VoiceSearchSheet>
             const SizedBox(height: 10),
 
             // Arabic verse preview
-            Text(
-              uthmaniText,
-              style: TextStyle(
-                fontFamily: 'UthmanicHafs',
-                fontSize: 22,
-                fontWeight: FontWeight.w600,
-                color: colorScheme.onSurface,
-                height: 1.8,
+            ArabicVerseText(
+              scriptMode: resolveMeaningArabicScript(
+                context.watch<SettingsProvider>(),
               ),
-              textDirection: TextDirection.rtl,
+              surahId: item.surah,
+              verseId: item.ayah,
+              uthmaniText: uthmaniText,
+              fontSize: 22,
+              uthmaniHeight: 1.8,
+              color: colorScheme.onSurface,
+              fontWeight: FontWeight.w600,
+              textAlign: TextAlign.start,
+              tajweedTextAlign: TextAlign.right,
+              includeVerseNumber: false,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
             ),

@@ -21,14 +21,13 @@ import '../providers/mushaf_audio_provider.dart';
 import '../shared/shared.dart';
 import '../theme/app_theme.dart';
 import '../utils/html_parser.dart';
+import 'arabic_verse_text.dart';
 import 'tadabbur_panel.dart';
 import 'verse_share_sheet.dart';
 import 'word_by_word_strip.dart';
-import 'tajweed_text.dart';
 import 'tafsir_viewer.dart';
 import '../services/footnote_service.dart';
-import '../services/indopak_text_service.dart';
-import '../services/tajweed_service.dart';
+import '../theme/arabic_reading_typography.dart';
 import '../theme/thai_reading_typography.dart';
 import '../providers/supabase_provider.dart';
 import 'auth_bottom_sheet.dart';
@@ -137,25 +136,7 @@ class _VerseCardState extends State<VerseCard> {
 
   bool _isSavingAudit = false;
   bool _auditSaved = false;
-  bool _indoPakLoadInFlight = false;
   String? _lastTrackedVerseKey;
-
-  void _ensureIndoPakLoadedIfNeeded(SettingsProvider settings) {
-    if (settings.arabicFontFamily != 'IndoPak' ||
-        IndoPakTextService.instance.isLoaded ||
-        _indoPakLoadInFlight) {
-      return;
-    }
-    _indoPakLoadInFlight = true;
-    unawaited(
-      IndoPakTextService.instance.ensureLoaded().whenComplete(() {
-        _indoPakLoadInFlight = false;
-        if (mounted) {
-          setState(() {});
-        }
-      }),
-    );
-  }
 
   bool _isActiveCard() {
     if (!mounted) return false;
@@ -225,7 +206,6 @@ class _VerseCardState extends State<VerseCard> {
       if (settings.showArabicText) {
         _loadArabic();
       }
-      _ensureIndoPakLoadedIfNeeded(settings);
       if (_isActiveCard()) {
         _bindController();
       }
@@ -864,7 +844,6 @@ class _VerseCardState extends State<VerseCard> {
     }
 
     final settings = Provider.of<SettingsProvider>(context);
-    _ensureIndoPakLoadedIfNeeded(settings);
     final notesProv = Provider.of<NotesProvider>(context, listen: false);
     final localReading = Provider.of<LocalReadingProvider>(
       context,
@@ -946,15 +925,10 @@ class _VerseCardState extends State<VerseCard> {
       });
     }
 
-    final isIndoPak = settings.arabicFontFamily == 'IndoPak';
-    final arabicStyle = TextStyle(
-      fontFamily: isIndoPak ? 'IndoPakNastaleeq' : 'UthmanicHafs',
-      fontWeight: FontWeight.w400,
-      fontSize: isIndoPak
-          ? settings.arabicFontSize * 1.08
-          : settings.arabicFontSize,
-      height: isIndoPak ? 1.85 : 2.0,
-      letterSpacing: 0,
+    final scriptMode = resolveMeaningArabicScript(settings);
+    final arabicStyle = arabicReadingTextStyle(
+      scriptMode,
+      baseFontSize: settings.arabicFontSize,
       color: arabicTextColor,
     );
 
@@ -1321,73 +1295,15 @@ class _VerseCardState extends State<VerseCard> {
               ),
             ),
           )
-        else if (settings.showTajweedColors &&
-            settings.arabicFontFamily != 'IndoPak') ...[
-          Builder(
-            builder: (context) {
-              final sId = int.tryParse(widget.verse.surahId) ?? 1;
-              final vId = int.tryParse(widget.verse.id) ?? 1;
-              final tajweedText = TajweedService.getVerse(sId, vId);
-              if (tajweedText != null && tajweedText.isNotEmpty) {
-                return Directionality(
-                  textDirection: TextDirection.rtl,
-                  child: TajweedText(
-                    text: tajweedText,
-                    fontSize: arabicStyle.fontSize ?? 26.0,
-                    verseNumber: widget.verse.id,
-                    textColor: arabicStyle.color,
-                    height: arabicStyle.height ?? 2.0,
-                  ),
-                );
-              }
-              return Directionality(
-                textDirection: TextDirection.rtl,
-                child: RichText(
-                  locale: const Locale('ar'),
-                  text: TextSpan(
-                    style: arabicStyle,
-                    children: [
-                      TextSpan(
-                        text: formatArabicAyahText(
-                          widget.verse.arabic,
-                          verseNumber: widget.verse.id,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
-        ] else
-          Builder(
-            builder: (context) {
-              final sId = int.tryParse(widget.verse.surahId) ?? 1;
-              final vId = int.tryParse(widget.verse.id) ?? 1;
-              final isIndoPak = settings.arabicFontFamily == 'IndoPak';
-              final indoPakText = isIndoPak
-                  ? IndoPakTextService.instance.getVerseText(sId, vId)
-                  : null;
-              final displayArabic =
-                  (indoPakText != null && indoPakText.isNotEmpty)
-                      ? '${indoPakText.trim()} ${toArabicDigits(widget.verse.id)}'
-                      : formatArabicAyahText(
-                          widget.verse.arabic,
-                          verseNumber: widget.verse.id,
-                        );
-              return Directionality(
-                textDirection: TextDirection.rtl,
-                child: RichText(
-                  locale: const Locale('ar'),
-                  text: TextSpan(
-                    style: arabicStyle,
-                    children: [
-                      TextSpan(text: displayArabic),
-                    ],
-                  ),
-                ),
-              );
-            },
+        else
+          ArabicVerseText(
+            scriptMode: resolveMeaningArabicScript(settings),
+            surahId: int.tryParse(widget.verse.surahId) ?? 1,
+            verseId: int.tryParse(widget.verse.id) ?? 1,
+            uthmaniText: widget.verse.arabic,
+            fontSize: settings.arabicFontSize,
+            color: arabicStyle.color,
+            textAlign: TextAlign.start,
           ),
         if (settings.showTransliteration) ...[
           const SizedBox(height: 10),

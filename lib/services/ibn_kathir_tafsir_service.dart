@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/offline_surah_names.dart';
+import 'r2_data_manifest_service.dart';
 
 /// Typed failure thrown when loading Ibn Kathir tafsir from CDN / disk fails.
 class IbnKathirLoadException implements Exception {
@@ -422,9 +423,14 @@ class IbnKathirTafsirService {
 
   static String buildCdnUrl(int surahId, {String lang = 'th'}) {
     final normalized = normalizeLang(lang);
-    return normalized == 'en'
+    final relKey = normalized == 'en'
+        ? 'data/tafsir/ibn_kathir/en/$surahId.json'
+        : 'data/tafsir/ibn_kathir/$surahId.json';
+    final baseUrl = normalized == 'en'
         ? '$cdnBaseUrl/en/$surahId.json'
         : '$cdnBaseUrl/$surahId.json';
+    final hash = R2DataManifestService.instance.hashForKey(relKey);
+    return hash != null ? '$baseUrl?v=$hash' : baseUrl;
   }
 
   static String _progressKey(int surahId, int passageId, {String lang = 'th'}) {

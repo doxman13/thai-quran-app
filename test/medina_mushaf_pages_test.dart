@@ -413,5 +413,24 @@ void main() {
 
       provider.dispose();
     });
+
+    test('mapMushafPageBetweenEditions anchors across 604 and 610 editions', () {
+      expect(
+        mapMushafPageBetweenEditions(582, fromMushafId: 2, toMushafId: 6),
+        586,
+      );
+      expect(
+        mapMushafPageBetweenEditions(586, fromMushafId: 6, toMushafId: 2),
+        582,
+      );
+      expect(
+        mapMushafPageBetweenEditions(610, fromMushafId: 6, toMushafId: 2),
+        604,
+      );
+      expect(
+        mapMushafPageBetweenEditions(610, fromMushafId: 6, toMushafId: 6),
+        610,
+      );
+    });
   });
 }
