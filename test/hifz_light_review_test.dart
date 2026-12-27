@@ -1494,16 +1494,13 @@ void main() {
 
         expect(find.byKey(const ValueKey('review_page_604')), findsOneWidget);
 
-        // Initially Surah 112 is active (emerald-tinted mask), Surah 113 & 114 are upcoming (neutral muted mask)
+        // Full-hidden mode hides words without per-word grey shadow blocks.
         final line112Before = _findMushafLineForVerse(tester, '112:1')!;
         final line113Before = _findMushafLineForVerse(tester, '113:1')!;
         expect(line112Before.isWordHidden!('112:1', 1), isTrue);
         expect(line113Before.isWordHidden!('113:1', 1), isTrue);
-        final activeMaskColor = line112Before.hiddenWordBackgroundColor!('112:1', 1);
-        final upcomingMaskColor = line113Before.hiddenWordBackgroundColor!('113:1', 1);
-        expect(activeMaskColor, isNotNull);
-        expect(upcomingMaskColor, isNotNull);
-        expect(activeMaskColor, isNot(equals(upcomingMaskColor)));
+        expect(line112Before.hiddenWordBackgroundColor!('112:1', 1), isNull);
+        expect(line113Before.hiddenWordBackgroundColor!('113:1', 1), isNull);
 
         // Simulate word-level match + mistake on Surah 112 while reciting
         tracker.handleEngineEventForTest(
@@ -1546,16 +1543,16 @@ void main() {
         expect(line112v4After.isWordHidden!('112:4', 1), isFalse);
         expect(line112v4After.isWordHighlighted!('112:4', 1), isTrue);
 
-        // Surah 113 is now the active masked surah; Surah 114 remains upcoming neutral masked
+        // Surah 113 is now active and Surah 114 remains upcoming, still masked without grey block shadows.
         expect(line113After.isWordHidden!('113:1', 1), isTrue);
         expect(line114After.isWordHidden!('114:1', 1), isTrue);
         expect(
           line113After.hiddenWordBackgroundColor!('113:1', 1),
-          equals(activeMaskColor),
+          isNull,
         );
         expect(
           line114After.hiddenWordBackgroundColor!('114:1', 1),
-          equals(upcomingMaskColor),
+          isNull,
         );
 
         // Complete Surah 113 via step-by-step Ayah reveal (exercises _completeRevealedRound + 950ms/1600ms transition guard)

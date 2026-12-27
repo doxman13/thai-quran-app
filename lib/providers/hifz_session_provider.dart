@@ -15,6 +15,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:qcf_quran/qcf_quran.dart' as qcf;
 
+import '../data/medina_mushaf_pages.dart';
 import '../models/hifz_task.dart';
 import '../models/hifz_verse_chunk.dart';
 import '../models/hifz_session_config.dart';
@@ -226,6 +227,49 @@ class HifzSessionProvider extends ChangeNotifier {
     _reviewTargetParams = _reviewTargetParams?.copyWith(wordMaskMode: mode);
     _manualHiddenOverride = null;
     _isPeekActive = false;
+    notifyListeners();
+    unawaited(_autoSave());
+  }
+
+  /// Updates the active Mushaf edition on [_reviewTargetParams], remapping
+  /// `byPage` bounds and rebuilding [_reviewSteps] when switching editions.
+  void setReviewMushafId(int mushafId, {int? fromMushafId}) {
+    if (_sessionType != HifzSessionType.review || _reviewTargetParams == null) {
+      return;
+    }
+    final sourceId = fromMushafId ?? _reviewTargetParams!.mushafId ?? 2;
+    var updated = _reviewTargetParams!.copyWith(mushafId: mushafId);
+    if (_reviewGranularity == ReviewGranularity.byPage && sourceId != mushafId) {
+      final mappedStart = mapMushafPageBetweenEditions(
+        updated.startPage ?? 1,
+        fromMushafId: sourceId,
+        toMushafId: mushafId,
+      );
+      final srcEndPage = updated.endPage ?? (updated.startPage ?? 1);
+      final (endSurah, endVerse) = getMushafPageEndVerse(
+        srcEndPage,
+        mushafId: sourceId,
+      );
+      final rawMappedEnd = getMedinaMushafPageNumber(
+        endSurah,
+        endVerse,
+        mushafId: mushafId,
+      );
+      final targetTotal = getPagesCountForMushaf(mushafId);
+      final mappedEnd = rawMappedEnd.clamp(mappedStart, targetTotal);
+      updated = updated.copyWith(
+        startPage: mappedStart,
+        endPage: mappedEnd,
+      );
+      final prevIdx = _reviewStepIndex;
+      _reviewTargetParams = updated;
+      _reviewSteps = _buildReviewSteps(_reviewGranularity, updated);
+      if (_reviewSteps.isNotEmpty) {
+        _reviewStepIndex = prevIdx.clamp(0, _reviewSteps.length - 1);
+      }
+    } else {
+      _reviewTargetParams = updated;
+    }
     notifyListeners();
     unawaited(_autoSave());
   }

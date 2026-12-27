@@ -633,11 +633,40 @@ class _MushafEditionPickerContentState
   }
 }
 
+String mushafEditionShortLabel(
+  int mushafId, {
+  bool v4TajweedEnabled = false,
+  required bool isThai,
+}) {
+  switch (mushafId) {
+    case 6:
+      return isThai ? 'มะญีดี 15 บรรทัด' : 'Majeedi 15-Line';
+    case 1:
+      return isThai ? 'มะดีนะฮฺ 1422H' : 'Madinah 1422H';
+    case 19:
+      final suffix = v4TajweedEnabled
+          ? (isThai ? ' (ตัจญ์วีด)' : ' (Tajweed)')
+          : '';
+      return isThai ? 'มะดีนะฮฺ 1439H+$suffix' : 'Madinah 1439H+$suffix';
+    case 21:
+    case 11:
+      return isThai ? '1405H (ตัจญ์วีด)' : '1405H (Tajweed)';
+    case 2:
+    default:
+      return isThai ? 'มะดีนะฮฺ 1405H' : 'Madinah 1405H';
+  }
+}
+
 class MushafEditionPickerSheet {
   static Future<void> show(
     BuildContext context, {
     required AppThemeColors colors,
     QuranFoundationRepository? repository,
+    String? title,
+    int? selectedMushafId,
+    bool? v4TajweedEnabled,
+    ValueChanged<int>? onMushafChanged,
+    ValueChanged<bool>? onV4TajweedChanged,
   }) {
     final repo = repository ?? QuranFoundationRepository();
     return showModalBottomSheet<void>(
@@ -652,6 +681,8 @@ class MushafEditionPickerSheet {
         final settings = sheetContext.watch<SettingsProvider>();
         final mushafProv = sheetContext.watch<MushafReadingProvider>();
         final isThai = settings.isThai;
+        final activeId = selectedMushafId ?? mushafProv.displayMushafId;
+        final activeV4Tajweed = v4TajweedEnabled ?? mushafProv.v4TajweedEnabled;
 
         return SafeArea(
           child: SingleChildScrollView(
@@ -669,7 +700,10 @@ class MushafEditionPickerSheet {
                   children: [
                     Expanded(
                       child: Text(
-                        isThai ? 'ฉบับมุศหัฟเริ่มต้น' : 'Default Mushaf Edition',
+                        title ??
+                            (isThai
+                                ? 'ฉบับมุศหัฟเริ่มต้น'
+                                : 'Default Mushaf Edition'),
                         style: GoogleFonts.notoSansThai(
                           fontSize: 17,
                           fontWeight: FontWeight.w700,
@@ -686,15 +720,23 @@ class MushafEditionPickerSheet {
                 const SizedBox(height: 10),
                 MushafEditionPickerContent(
                   colors: colors,
-                  selectedMushafId: mushafProv.displayMushafId,
-                  v4TajweedEnabled: mushafProv.v4TajweedEnabled,
+                  selectedMushafId: activeId,
+                  v4TajweedEnabled: activeV4Tajweed,
                   foundationRepository: repo,
                   onMushafChanged: (id) {
-                    unawaited(mushafProv.setDisplayMushafId(id));
-                    unawaited(settings.setPreferredMushafId(id));
+                    if (onMushafChanged != null) {
+                      onMushafChanged(id);
+                    } else {
+                      unawaited(mushafProv.setDisplayMushafId(id));
+                      unawaited(settings.setPreferredMushafId(id));
+                    }
                   },
                   onV4TajweedChanged: (val) {
-                    unawaited(mushafProv.setV4TajweedEnabled(val));
+                    if (onV4TajweedChanged != null) {
+                      onV4TajweedChanged(val);
+                    } else {
+                      unawaited(mushafProv.setV4TajweedEnabled(val));
+                    }
                   },
                 ),
               ],

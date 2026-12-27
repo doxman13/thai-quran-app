@@ -58,9 +58,17 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  GoTrueClient? get _supabaseAuth {
+    try {
+      return Supabase.instance.client.auth;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _syncOnResumeIfNeeded() async {
     await _loadCompleter.future;
-    final user = Supabase.instance.client.auth.currentUser;
+    final user = _supabaseAuth?.currentUser;
     if (user == null) return;
     final now = DateTime.now();
     if (_lastResumeSyncAt != null &&
@@ -76,7 +84,9 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _listenToAuthChanges() {
-    _authSubscription = Supabase.instance.client.auth.onAuthStateChange.listen((
+    final auth = _supabaseAuth;
+    if (auth == null) return;
+    _authSubscription = auth.onAuthStateChange.listen((
       data,
     ) async {
       await _loadCompleter.future;
@@ -97,7 +107,7 @@ class MushafReadingProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _syncExistingSessionAfterLoad() async {
     await _loadCompleter.future;
-    final user = Supabase.instance.client.auth.currentUser;
+    final user = _supabaseAuth?.currentUser;
     if (user != null) {
       try {
         await syncWithSupabase(user.id);

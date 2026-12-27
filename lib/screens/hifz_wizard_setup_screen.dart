@@ -20,8 +20,10 @@ import '../data/offline_surah_names.dart';
 import '../data/quran_foundation_repository.dart';
 import '../data/quran_repository.dart';
 import '../models/hifz_session_config.dart';
+import '../providers/mushaf_reading_provider.dart';
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
+import '../widgets/mushaf_edition_picker_sheet.dart';
 import '../widgets/surah_picker_sheet.dart';
 import 'hifz_memorize_screen.dart';
 import 'hifz_mushaf_range_picker_screen.dart';
@@ -114,9 +116,21 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
   // Session Preferences
   bool _chunkLongVerses = true;
 
+  MushafReadingProvider? _maybeMushafProvider({bool listen = false}) {
+    try {
+      return Provider.of<MushafReadingProvider>(context, listen: listen);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  int _resolveActiveMushafId({bool listen = false}) =>
+      _maybeMushafProvider(listen: listen)?.displayMushafId ?? 2;
+
   @override
   void initState() {
     super.initState();
+    final activeMushafId = _resolveActiveMushafId();
     // Legacy step 1 (mode selection) was removed; callers passing 0 or 1 land on
     // Range Selection (step 0), and step >= 2 opens Summary (step 1).
     _currentStep = widget.initialStep >= 2 ? 1 : 0;
@@ -132,10 +146,18 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
 
     _nvStartPage = widget.initialPage ??
         widget.initialStartPage ??
-        getMedinaMushafPageNumber(_nvSurah, _nvStartVerse);
+        getMedinaMushafPageNumber(
+          _nvSurah,
+          _nvStartVerse,
+          mushafId: activeMushafId,
+        );
     _nvEndPage = widget.initialEndPage ??
-        getMedinaMushafPageNumber(_nvSurah, _nvEndVerse);
-    _initFromPage(_nvStartPage);
+        getMedinaMushafPageNumber(
+          _nvSurah,
+          _nvEndVerse,
+          mushafId: activeMushafId,
+        );
+    _initFromPage(_nvStartPage, mushafId: activeMushafId);
 
     _reviewStartSurah = widget.initialStartSurah ?? _nvSurah;
     _reviewEndSurah = widget.initialEndSurah ?? _reviewStartSurah;
@@ -153,8 +175,9 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
     _loadSavedPreferences();
   }
 
-  void _initFromPage(int page) {
-    final items = getMedinaMushafPageData(page);
+  void _initFromPage(int page, {int? mushafId}) {
+    final activeMushafId = mushafId ?? _resolveActiveMushafId();
+    final items = getMedinaMushafPageData(page, mushafId: activeMushafId);
     if (items.isNotEmpty) {
       _pageSurah = items.first['surah']!;
       _pageStart = items.first['start']!;
@@ -244,17 +267,27 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
         }
       }
 
+      final activeMushafId = _resolveActiveMushafId();
+      final totalPages = getPagesCountForMushaf(activeMushafId);
       if (widget.initialPage == null && widget.initialStartPage == null) {
         final savedStartPage =
             prefs.getInt('hifz_nv_start_page') ?? prefs.getInt('hifz_nv_page');
         final savedEndPage = prefs.getInt('hifz_nv_end_page');
         _nvStartPage = (savedStartPage ??
-                getMedinaMushafPageNumber(_nvSurah, _nvStartVerse))
-            .clamp(1, 604);
+                getMedinaMushafPageNumber(
+                  _nvSurah,
+                  _nvStartVerse,
+                  mushafId: activeMushafId,
+                ))
+            .clamp(1, totalPages);
         _nvEndPage = (savedEndPage ??
-                getMedinaMushafPageNumber(_nvSurah, _nvEndVerse))
-            .clamp(_nvStartPage, 604);
-        _initFromPage(_nvStartPage);
+                getMedinaMushafPageNumber(
+                  _nvSurah,
+                  _nvEndVerse,
+                  mushafId: activeMushafId,
+                ))
+            .clamp(_nvStartPage, totalPages);
+        _initFromPage(_nvStartPage, mushafId: activeMushafId);
       }
 
       if (widget.initialStartSurah == null && widget.initialSurah == null) {
@@ -269,12 +302,12 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
       if (widget.initialStartPage == null && widget.initialSurah == null) {
         _reviewStartPage =
             (prefs.getInt('hifz_review_start_page') ?? _nvStartPage)
-                .clamp(1, 604);
+                .clamp(1, totalPages);
       }
       if (widget.initialEndPage == null && widget.initialSurah == null) {
         _reviewEndPage =
             (prefs.getInt('hifz_review_end_page') ?? _reviewStartPage)
-                .clamp(_reviewStartPage, 604);
+                .clamp(_reviewStartPage, totalPages);
       }
       if (widget.initialStartPage == null &&
           widget.initialPage == null &&
@@ -300,8 +333,9 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
   int get _totalVersesInSurah => qcf.getVerseCount(_surah);
 
   int _getJuzForPage(int page) {
+    final activeMushafId = _resolveActiveMushafId();
     try {
-      final items = getMedinaMushafPageData(page);
+      final items = getMedinaMushafPageData(page, mushafId: activeMushafId);
       if (items.isNotEmpty) {
         final surah = items.first['surah'] ?? 1;
         final start = items.first['start'] ?? 1;
@@ -345,12 +379,22 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
     final sVerse = (startVerse ?? 1).clamp(1, total);
     final defaultEnd = useNewVerses ? (sVerse + 4).clamp(1, total) : total;
     final eVerse = (endVerse ?? defaultEnd).clamp(sVerse, total);
+    final activeMushafId = _resolveActiveMushafId();
+    final totalPages = getPagesCountForMushaf(activeMushafId);
     final startPage = page != null
-        ? page.clamp(1, 604)
-        : getMedinaMushafPageNumber(clampedSurah, sVerse);
+        ? page.clamp(1, totalPages)
+        : getMedinaMushafPageNumber(
+            clampedSurah,
+            sVerse,
+            mushafId: activeMushafId,
+          );
     final endPage = page != null
-        ? page.clamp(1, 604)
-        : getMedinaMushafPageNumber(clampedSurah, eVerse);
+        ? page.clamp(1, totalPages)
+        : getMedinaMushafPageNumber(
+            clampedSurah,
+            eVerse,
+            mushafId: activeMushafId,
+          );
 
     setState(() {
       _nvSurah = clampedSurah;
@@ -360,7 +404,7 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
 
       _nvStartPage = startPage;
       _nvEndPage = endPage;
-      _initFromPage(startPage);
+      _initFromPage(startPage, mushafId: activeMushafId);
 
       _reviewStartSurah = clampedSurah;
       _reviewEndSurah = clampedSurah;
@@ -385,6 +429,7 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
   }
 
   void _applyReviewStartSurah(int picked) {
+    final activeMushafId = _resolveActiveMushafId();
     final clamped = picked.clamp(1, 114);
     setState(() {
       _reviewStartSurah = clamped;
@@ -395,19 +440,25 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
       final total = qcf.getVerseCount(clamped);
       _nvStartVerse = 1;
       _nvEndVerse = total;
-      _reviewStartPage = getMedinaMushafPageNumber(_reviewStartSurah, 1);
+      _reviewStartPage = getMedinaMushafPageNumber(
+        _reviewStartSurah,
+        1,
+        mushafId: activeMushafId,
+      );
       _reviewEndPage = getMedinaMushafPageNumber(
         _reviewEndSurah,
         qcf.getVerseCount(_reviewEndSurah),
+        mushafId: activeMushafId,
       );
       _nvStartPage = _reviewStartPage;
       _nvEndPage = _reviewEndPage;
-      _initFromPage(_nvStartPage);
+      _initFromPage(_nvStartPage, mushafId: activeMushafId);
     });
     _persistWizardSelection();
   }
 
   void _applyReviewEndSurah(int picked) {
+    final activeMushafId = _resolveActiveMushafId();
     final clamped = picked.clamp(1, 114);
     setState(() {
       _reviewEndSurah = clamped;
@@ -417,6 +468,7 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
       _reviewEndPage = getMedinaMushafPageNumber(
         _reviewEndSurah,
         qcf.getVerseCount(_reviewEndSurah),
+        mushafId: activeMushafId,
       );
       _nvEndPage = _reviewEndPage;
     });
@@ -424,12 +476,17 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
   }
 
   Future<void> _openVisualPicker() async {
+    final activeMushafId = _resolveActiveMushafId();
     final isReviewPageScope =
         _selectedMode == HifzSessionType.review && _reviewScopeIndex == 2;
     final curPage = isReviewPageScope
         ? _reviewStartPage
         : (_isSurahScope
-            ? getMedinaMushafPageNumber(_surah, _startVerse)
+            ? getMedinaMushafPageNumber(
+                _surah,
+                _startVerse,
+                mushafId: activeMushafId,
+              )
             : _page);
 
     final result = await Navigator.push<HifzMushafRangePickerResult>(
@@ -442,18 +499,20 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
           initialStartVerse: _startVerse,
           initialEndVerse: _endVerse,
           initialPage: curPage,
+          mushafId: activeMushafId,
         ),
       ),
     );
 
     if (result != null && mounted) {
+      final latestMushafId = _resolveActiveMushafId();
       if (isReviewPageScope) {
         setState(() {
           _reviewStartPage = result.page;
           _reviewEndPage = result.page;
           _nvStartPage = result.page;
           _nvEndPage = result.page;
-          _initFromPage(_nvStartPage);
+          _initFromPage(_nvStartPage, mushafId: latestMushafId);
           _nvSurah = _pageSurah;
           _nvStartVerse = _pageStart;
           _nvEndVerse = _pageEnd;
@@ -473,6 +532,7 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
   }
 
   void _applyQuickPreset(int count) {
+    final activeMushafId = _resolveActiveMushafId();
     setState(() {
       if (count == -1) {
         _nvStartVerse = 1;
@@ -480,13 +540,62 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
       } else {
         _nvEndVerse = (_nvStartVerse + count - 1).clamp(1, _totalVersesInSurah);
       }
-      _nvStartPage = getMedinaMushafPageNumber(_nvSurah, _nvStartVerse);
-      _nvEndPage = getMedinaMushafPageNumber(_nvSurah, _nvEndVerse);
+      _nvStartPage = getMedinaMushafPageNumber(
+        _nvSurah,
+        _nvStartVerse,
+        mushafId: activeMushafId,
+      );
+      _nvEndPage = getMedinaMushafPageNumber(
+        _nvSurah,
+        _nvEndVerse,
+        mushafId: activeMushafId,
+      );
       _reviewStartPage = _nvStartPage;
       _reviewEndPage = _nvEndPage;
-      _initFromPage(_nvStartPage);
+      _initFromPage(_nvStartPage, mushafId: activeMushafId);
     });
     _persistWizardSelection();
+  }
+
+  Future<void> _openMushafPickerSheet() async {
+    final mushafProv = _maybeMushafProvider();
+    if (mushafProv == null) return;
+    final settings = context.read<SettingsProvider>();
+    final prevMushafId = mushafProv.displayMushafId;
+    await MushafEditionPickerSheet.show(
+      context,
+      colors: settings.getAppColors(),
+      repository: widget.foundationRepository,
+    );
+    if (!mounted) return;
+    final nextMushafId = mushafProv.displayMushafId;
+    if (nextMushafId != prevMushafId) {
+      final totalPages = getPagesCountForMushaf(nextMushafId);
+      setState(() {
+        _nvStartPage = mapMushafPageBetweenEditions(
+          _nvStartPage,
+          fromMushafId: prevMushafId,
+          toMushafId: nextMushafId,
+        ).clamp(1, totalPages);
+        _nvEndPage = mapMushafPageBetweenEditions(
+          _nvEndPage,
+          fromMushafId: prevMushafId,
+          toMushafId: nextMushafId,
+        ).clamp(_nvStartPage, totalPages);
+        _reviewStartPage = mapMushafPageBetweenEditions(
+          _reviewStartPage,
+          fromMushafId: prevMushafId,
+          toMushafId: nextMushafId,
+        ).clamp(1, totalPages);
+        _reviewEndPage = mapMushafPageBetweenEditions(
+          _reviewEndPage,
+          fromMushafId: prevMushafId,
+          toMushafId: nextMushafId,
+        ).clamp(_reviewStartPage, totalPages);
+        _initFromPage(_nvStartPage, mushafId: nextMushafId);
+      });
+      _persistWizardSelection();
+    }
   }
 
   Future<void> _launchSession() async {
@@ -494,13 +603,18 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
     await prefs.setBool('hifz_chunk_long_verses', _chunkLongVerses);
 
     if (!mounted) return;
+    final activeMushafId = _resolveActiveMushafId();
 
     if (_selectedMode == HifzSessionType.newVerses) {
       final finalSurah = _isSurahScope ? _surah : _pageSurah;
       final finalStart = _isSurahScope ? _startVerse : _pageStart;
       final finalEnd = _isSurahScope ? _endVerse : _pageEnd;
       final finalPage = _isSurahScope
-          ? getMedinaMushafPageNumber(finalSurah, finalStart)
+          ? getMedinaMushafPageNumber(
+              finalSurah,
+              finalStart,
+              mushafId: activeMushafId,
+            )
           : _page;
 
       final finalRepeat = _repeatStart.clamp(1, finalStart);
@@ -544,6 +658,7 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
           endSurah: _reviewEndSurah,
           reviewStyle: _reviewStyle,
           wordMaskMode: _wordMaskMode,
+          mushafId: activeMushafId,
         );
       } else if (_reviewScopeIndex == 1) {
         granularity = ReviewGranularity.byVerses;
@@ -553,6 +668,7 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
           endVerse: _endVerse,
           reviewStyle: _reviewStyle,
           wordMaskMode: _wordMaskMode,
+          mushafId: activeMushafId,
         );
       } else {
         granularity = ReviewGranularity.byPage;
@@ -561,6 +677,7 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
           endPage: _reviewEndPage,
           reviewStyle: _reviewStyle,
           wordMaskMode: _wordMaskMode,
+          mushafId: activeMushafId,
         );
       }
 
@@ -605,6 +722,33 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
             color: colorScheme.onSurface,
           ),
         ),
+        actions: [
+          if (_maybeMushafProvider(listen: true) != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: ActionChip(
+                avatar: Icon(
+                  Icons.menu_book_rounded,
+                  size: 16,
+                  color: colorScheme.primary,
+                ),
+                label: Text(
+                  mushafEditionShortLabel(
+                    _resolveActiveMushafId(listen: true),
+                    v4TajweedEnabled:
+                        _maybeMushafProvider(listen: true)?.v4TajweedEnabled ??
+                            false,
+                    isThai: isThai,
+                  ),
+                  style: textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onSurface,
+                  ),
+                ),
+                onPressed: _openMushafPickerSheet,
+              ),
+            ),
+        ],
       ),
       body: SafeArea(
         child: Column(
@@ -1247,10 +1391,14 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
                   style: textTheme.bodySmall?.copyWith(fontWeight: FontWeight.bold),
                 ),
                 Slider(
-                  value: _reviewStartPage.toDouble(),
+                  value: _reviewStartPage
+                      .clamp(1, getPagesCountForMushaf(_resolveActiveMushafId(listen: true)))
+                      .toDouble(),
                   min: 1,
-                  max: 604,
-                  divisions: 603,
+                  max: getPagesCountForMushaf(_resolveActiveMushafId(listen: true))
+                      .toDouble(),
+                  divisions:
+                      getPagesCountForMushaf(_resolveActiveMushafId(listen: true)) - 1,
                   label: '$_reviewStartPage',
                   onChanged: (v) {
                     setState(() {
@@ -1265,10 +1413,14 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
                   style: textTheme.bodySmall?.copyWith(fontWeight: FontWeight.bold),
                 ),
                 Slider(
-                  value: _reviewEndPage.toDouble(),
+                  value: _reviewEndPage
+                      .clamp(1, getPagesCountForMushaf(_resolveActiveMushafId(listen: true)))
+                      .toDouble(),
                   min: 1,
-                  max: 604,
-                  divisions: 603,
+                  max: getPagesCountForMushaf(_resolveActiveMushafId(listen: true))
+                      .toDouble(),
+                  divisions:
+                      getPagesCountForMushaf(_resolveActiveMushafId(listen: true)) - 1,
                   label: '$_reviewEndPage',
                   onChanged: (v) {
                     setState(() {
@@ -1278,54 +1430,69 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
                   },
                 ),
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ActionChip(
-                      avatar: Icon(Icons.bolt_rounded, size: 16, color: colorScheme.primary),
-                      label: Text(isThai ? 'หน้าเดียว' : 'Single Page'),
-                      onPressed: () {
-                        setState(() => _reviewEndPage = _reviewStartPage);
-                      },
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
-                      backgroundColor: colorScheme.surface,
-                    ),
-                    ActionChip(
-                      avatar: Icon(Icons.add_rounded, size: 16, color: colorScheme.primary),
-                      label: const Text('+2 หน้า'),
-                      onPressed: () {
-                        setState(() => _reviewEndPage = (_reviewStartPage + 1).clamp(1, 604));
-                      },
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
-                      backgroundColor: colorScheme.surface,
-                    ),
-                    ActionChip(
-                      avatar: Icon(Icons.add_rounded, size: 16, color: colorScheme.primary),
-                      label: const Text('+5 หน้า'),
-                      onPressed: () {
-                        setState(() => _reviewEndPage = (_reviewStartPage + 4).clamp(1, 604));
-                      },
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
-                      backgroundColor: colorScheme.surface,
-                    ),
-                    ActionChip(
-                      avatar: Icon(Icons.menu_book_rounded, size: 16, color: colorScheme.primary),
-                      label: Text(isThai ? 'ญุซอ์ 30 (582–604)' : 'Juz 30 (582–604)'),
-                      onPressed: () {
-                        setState(() {
-                          _reviewStartPage = 582;
-                          _reviewEndPage = 604;
-                        });
-                      },
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
-                      backgroundColor: colorScheme.surface,
-                    ),
-                  ],
+                Builder(
+                  builder: (context) {
+                    final activeMushafId = _resolveActiveMushafId(listen: true);
+                    final totalPages = getPagesCountForMushaf(activeMushafId);
+                    final juz30Start = getMedinaMushafPageNumber(
+                      78,
+                      1,
+                      mushafId: activeMushafId,
+                    );
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ActionChip(
+                          avatar: Icon(Icons.bolt_rounded, size: 16, color: colorScheme.primary),
+                          label: Text(isThai ? 'หน้าเดียว' : 'Single Page'),
+                          onPressed: () {
+                            setState(() => _reviewEndPage = _reviewStartPage);
+                          },
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
+                          backgroundColor: colorScheme.surface,
+                        ),
+                        ActionChip(
+                          avatar: Icon(Icons.add_rounded, size: 16, color: colorScheme.primary),
+                          label: Text(isThai ? '+2 หน้า' : '+2 Pages'),
+                          onPressed: () {
+                            setState(() => _reviewEndPage = (_reviewStartPage + 1).clamp(1, totalPages));
+                          },
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
+                          backgroundColor: colorScheme.surface,
+                        ),
+                        ActionChip(
+                          avatar: Icon(Icons.add_rounded, size: 16, color: colorScheme.primary),
+                          label: Text(isThai ? '+5 หน้า' : '+5 Pages'),
+                          onPressed: () {
+                            setState(() => _reviewEndPage = (_reviewStartPage + 4).clamp(1, totalPages));
+                          },
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
+                          backgroundColor: colorScheme.surface,
+                        ),
+                        ActionChip(
+                          avatar: Icon(Icons.menu_book_rounded, size: 16, color: colorScheme.primary),
+                          label: Text(
+                            isThai
+                                ? 'ญุซอ์ 30 ($juz30Start–$totalPages)'
+                                : 'Juz 30 ($juz30Start–$totalPages)',
+                          ),
+                          onPressed: () {
+                            setState(() {
+                              _reviewStartPage = juz30Start;
+                              _reviewEndPage = totalPages;
+                            });
+                          },
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
+                          backgroundColor: colorScheme.surface,
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ],
             ),
@@ -1900,10 +2067,14 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
                 ),
                 const SizedBox(height: 12),
                 Slider(
-                  value: _page.toDouble(),
+                  value: _page
+                      .clamp(1, getPagesCountForMushaf(_resolveActiveMushafId(listen: true)))
+                      .toDouble(),
                   min: 1,
-                  max: 604,
-                  divisions: 603,
+                  max: getPagesCountForMushaf(_resolveActiveMushafId(listen: true))
+                      .toDouble(),
+                  divisions:
+                      getPagesCountForMushaf(_resolveActiveMushafId(listen: true)) - 1,
                   label: '$_page',
                   onChanged: (val) {
                     setState(() {
@@ -2177,7 +2348,8 @@ class _HifzWizardSetupScreenState extends State<HifzWizardSetupScreen> {
             ? (verseCnt * 0.3).ceil().clamp(1, 30)
             : (verseCnt * 0.8).ceil().clamp(3, 60);
       } else {
-        final totalPages = (_reviewEndPage - _reviewStartPage + 1).clamp(1, 604);
+        final maxPages = getPagesCountForMushaf(_resolveActiveMushafId(listen: true));
+        final totalPages = (_reviewEndPage - _reviewStartPage + 1).clamp(1, maxPages);
         planTitle = isThai
             ? 'หน้า $_reviewStartPage ถึง $_reviewEndPage'
             : 'Pages $_reviewStartPage to $_reviewEndPage';

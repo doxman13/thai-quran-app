@@ -1286,10 +1286,10 @@ class _TafsirViewerState extends State<TafsirViewer> {
                       ? 'แหล่งที่มา: ตัซกีรุลกุรอาน (Tazkirul Quran) · เมาลานา วะฮีดุดดีน ข่าน'
                       : 'Source: Tazkirul Quran · Maulana Wahiduddin Khan'),
               TafsirSourceId.ibnKathir => _activeTafsirLang == 'en'
-                  ? 'Source: Tafsir Ibn Kathir · Imam Ibn Kathir'
+                  ? 'Source: Tafsir Ibn Kathir (Abridged · Al-Misbah al-Munir / Darussalam)'
                   : (widget.isThai
-                      ? 'แหล่งที่มา: ตัฟซีรอัลกุรอานิลอะซีม · อิบนุกะษีร (แคชออฟไลน์ในเครื่อง)'
-                      : 'Source: Tafsir Ibn Kathir · Imam Ibn Kathir'),
+                      ? 'แหล่งที่มา: ตัฟซีรอิบนุกะษีร ฉบับย่อ (อัลมิศบาฮุล มุนีร · Darussalam) · แปลไทยและตรวจเทียบอาหรับ'
+                      : 'Source: Tafsir Ibn Kathir (Abridged · Al-Misbah al-Munir / Darussalam)'),
             },
             style: _activeTafsirLang == 'en'
                 ? GoogleFonts.notoSans(

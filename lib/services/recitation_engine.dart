@@ -531,17 +531,19 @@ class RecitationEngine {
     }
     _states.clear();
 
-    for (final s in _stateSpecs) {
-      if (s.dtype == 'int64') {
-        _states[s.name] = OrtValueTensor.createTensorWithDataList(
-          Int64List(s.size),
-          s.shape,
-        );
-      } else {
-        _states[s.name] = OrtValueTensor.createTensorWithDataList(
-          Float32List(s.size),
-          s.shape,
-        );
+    if (_session != null) {
+      for (final s in _stateSpecs) {
+        if (s.dtype == 'int64') {
+          _states[s.name] = OrtValueTensor.createTensorWithDataList(
+            Int64List(s.size),
+            s.shape,
+          );
+        } else {
+          _states[s.name] = OrtValueTensor.createTensorWithDataList(
+            Float32List(s.size),
+            s.shape,
+          );
+        }
       }
     }
 

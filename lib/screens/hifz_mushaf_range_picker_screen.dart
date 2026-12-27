@@ -4,6 +4,8 @@
 // Lets users browse the Mushaf, flip pages, and tap verses to select
 // a start and end ayah range visually instead of picking raw numbers.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -12,9 +14,11 @@ import '../data/medina_mushaf_pages.dart';
 import '../data/quran_foundation_repository.dart';
 import '../data/quran_repository.dart';
 import '../models/mushaf_models.dart';
+import '../providers/mushaf_reading_provider.dart';
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
 import 'mushaf_reader_screen.dart';
+import '../widgets/mushaf_edition_picker_sheet.dart';
 import '../widgets/mushaf_page_skeleton.dart';
 import '../widgets/surah_picker_sheet.dart';
 
@@ -40,6 +44,7 @@ class HifzMushafRangePickerScreen extends StatefulWidget {
   final int? initialStartVerse;
   final int? initialEndVerse;
   final int? initialPage;
+  final int? mushafId;
 
   const HifzMushafRangePickerScreen({
     super.key,
@@ -49,6 +54,7 @@ class HifzMushafRangePickerScreen extends StatefulWidget {
     this.initialStartVerse,
     this.initialEndVerse,
     this.initialPage,
+    this.mushafId,
   });
 
   @override
@@ -58,6 +64,7 @@ class HifzMushafRangePickerScreen extends StatefulWidget {
 
 class _HifzMushafRangePickerScreenState
     extends State<HifzMushafRangePickerScreen> {
+  late int _mushafId;
   late int _currentPage;
   late int _selectedSurah;
   int? _startVerse;
@@ -68,34 +75,61 @@ class _HifzMushafRangePickerScreenState
   bool _isBarCollapsed = false;
   late final PageController _pageController;
 
+  MushafReadingProvider? _maybeMushafProvider({bool listen = false}) {
+    try {
+      return Provider.of<MushafReadingProvider>(context, listen: listen);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  int get _totalPages => getPagesCountForMushaf(_mushafId);
+
   @override
   void initState() {
     super.initState();
+    final providerMushaf = _maybeMushafProvider()?.displayMushafId;
+    final candidateMushaf = widget.mushafId ?? providerMushaf ?? 2;
+    _mushafId =
+        visibleMushafTypeIds.contains(candidateMushaf) ? candidateMushaf : 2;
     _selectedSurah = widget.initialSurah;
     _startVerse = widget.initialStartVerse;
     _endVerse = widget.initialEndVerse ?? widget.initialStartVerse;
 
+    final maxPages = getPagesCountForMushaf(_mushafId);
     if (widget.initialPage != null &&
         widget.initialPage! >= 1 &&
-        widget.initialPage! <= 604) {
+        widget.initialPage! <= maxPages) {
       _currentPage = widget.initialPage!;
     } else if (_startVerse != null) {
-      _currentPage = getMedinaMushafPageNumber(_selectedSurah, _startVerse!);
+      _currentPage = getMedinaMushafPageNumber(
+        _selectedSurah,
+        _startVerse!,
+        mushafId: _mushafId,
+      );
     } else {
-      _currentPage = getMedinaMushafPageNumber(_selectedSurah, 1);
+      _currentPage = getMedinaMushafPageNumber(
+        _selectedSurah,
+        1,
+        mushafId: _mushafId,
+      );
     }
 
     // Page-targeted pickers don't pass a surah. Derive the header surah from
     // the page so it never says "Surah 1" while showing page 300.
     if (_startVerse == null) {
-      final pageData = getMedinaMushafPageData(_currentPage);
+      final pageData = getMedinaMushafPageData(
+        _currentPage,
+        mushafId: _mushafId,
+      );
       if (pageData.isNotEmpty) {
         _selectedSurah = pageData.first['surah']!;
       }
     }
 
-    _pageController =
-        PageController(initialPage: (_currentPage - 1).clamp(0, 603));
+    _pageController = PageController(
+      initialPage: (_currentPage - 1).clamp(0, maxPages - 1),
+    );
     _updateHighlightedKeys();
   }
 
@@ -168,7 +202,11 @@ class _HifzMushafRangePickerScreenState
     final e = _endVerse ?? _startVerse!;
     final minV = s < e ? s : e;
     final maxV = s < e ? e : s;
-    final page = getMedinaMushafPageNumber(_selectedSurah, minV);
+    final page = getMedinaMushafPageNumber(
+      _selectedSurah,
+      minV,
+      mushafId: _mushafId,
+    );
 
     Navigator.pop(
       context,
@@ -181,6 +219,55 @@ class _HifzMushafRangePickerScreenState
     );
   }
 
+  void _switchMushaf(int newMushafId) {
+    if (_mushafId == newMushafId) return;
+    final mappedPage = _startVerse != null
+        ? getMedinaMushafPageNumber(
+            _selectedSurah,
+            _startVerse!,
+            mushafId: newMushafId,
+          )
+        : mapMushafPageBetweenEditions(
+            _currentPage,
+            fromMushafId: _mushafId,
+            toMushafId: newMushafId,
+          );
+    setState(() {
+      _mushafId = newMushafId;
+      _currentPage = mappedPage;
+      if (_startVerse == null) {
+        final pageData = getMedinaMushafPageData(
+          mappedPage,
+          mushafId: newMushafId,
+        );
+        if (pageData.isNotEmpty) {
+          _selectedSurah = pageData.first['surah']!;
+        }
+      }
+    });
+    if (_pageController.hasClients) {
+      _pageController.jumpToPage(mappedPage - 1);
+    }
+    final mushafProv = _maybeMushafProvider();
+    if (mushafProv != null) {
+      unawaited(mushafProv.setDisplayMushafId(newMushafId));
+    }
+    unawaited(context.read<SettingsProvider>().setPreferredMushafId(newMushafId));
+  }
+
+  Future<void> _showEditionPicker() async {
+    final mushafProv = _maybeMushafProvider();
+    if (mushafProv == null) return;
+    final settings = context.read<SettingsProvider>();
+    await MushafEditionPickerSheet.show(
+      context,
+      colors: settings.getAppColors(),
+      repository: widget.foundationRepository,
+      selectedMushafId: _mushafId,
+      onMushafChanged: _switchMushaf,
+    );
+  }
+
   Future<void> _showSurahSelector() async {
     final isThai = context.read<SettingsProvider>().languageCode == 'th';
     final picked = await SurahPickerSheet.show(
@@ -190,7 +277,11 @@ class _HifzMushafRangePickerScreenState
     );
     if (picked == null || !mounted) return;
 
-    final startPage = getMedinaMushafPageNumber(picked, 1);
+    final startPage = getMedinaMushafPageNumber(
+      picked,
+      1,
+      mushafId: _mushafId,
+    );
     setState(() {
       _selectedSurah = picked;
       _currentPage = startPage;
@@ -225,7 +316,7 @@ class _HifzMushafRangePickerScreenState
             keyboardType: TextInputType.number,
             autofocus: true,
             decoration: InputDecoration(
-              hintText: '1 - 604',
+              hintText: '1 - $_totalPages',
               filled: true,
               fillColor: colorScheme.surfaceContainerLow,
               border: OutlineInputBorder(
@@ -242,12 +333,15 @@ class _HifzMushafRangePickerScreenState
             FilledButton(
               onPressed: () {
                 final page = int.tryParse(controller.text);
-                if (page != null && page >= 1 && page <= 604) {
+                if (page != null && page >= 1 && page <= _totalPages) {
                   Navigator.pop(ctx);
                   setState(() {
                     _currentPage = page;
                     if (_startVerse == null) {
-                      final pageData = getMedinaMushafPageData(page);
+                      final pageData = getMedinaMushafPageData(
+                        page,
+                        mushafId: _mushafId,
+                      );
                       if (pageData.isNotEmpty) {
                         _selectedSurah = pageData.first['surah']!;
                       }
@@ -267,6 +361,11 @@ class _HifzMushafRangePickerScreenState
   }
 
   Widget _buildMushafPickerPage(BuildContext context, int pageNumber) {
+    final mushafProv = _maybeMushafProvider(listen: true);
+    final v4Tajweed = mushafProv?.v4TajweedEnabled ?? false;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeMushafId = _mushafId;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final availWidth = constraints.maxWidth;
@@ -282,8 +381,12 @@ class _HifzMushafRangePickerScreenState
               minScale: 1.0,
               maxScale: 3.0,
               child: FutureBuilder<MushafPage>(
-                future: widget.foundationRepository
-                    .fetchPage(mushafId: 2, pageNumber: pageNumber),
+                future: widget.foundationRepository.fetchPage(
+                  mushafId: activeMushafId,
+                  pageNumber: pageNumber,
+                  isDark: isDark,
+                  v4Tajweed: v4Tajweed,
+                ),
                 builder: (context, snapshot) {
                   if (!snapshot.hasData) {
                     return const FittedBox(
@@ -292,10 +395,17 @@ class _HifzMushafRangePickerScreenState
                     );
                   }
                   final mushafPage = snapshot.data!;
-                  const actualMushafId = 2;
-                  final layout = MushafLayoutProfile.forMushaf(actualMushafId);
-                  final fontFamily = widget.foundationRepository
-                      .getFontFamily(actualMushafId, pageNumber);
+                  final layout = MushafLayoutProfile.forMushaf(activeMushafId);
+                  final fontFamily = widget.foundationRepository.getFontFamily(
+                    activeMushafId,
+                    pageNumber,
+                    isDark: isDark,
+                    v4Tajweed: v4Tajweed,
+                  );
+                  final bottomFrameSurah = inferBottomSurahFrameForPage(
+                    mushafPage,
+                    activeMushafId,
+                  );
 
                   final surahStartsByLine = <int, List<String>>{};
                   for (final v in mushafPage.verses) {
@@ -328,18 +438,19 @@ class _HifzMushafRangePickerScreenState
                                   const <String>[])
                                 QcfSurahHeader(
                                   surahNumber: int.tryParse(sid) ?? 0,
-                                  colors: AppTheme.colors(
-                                    isDark: Theme.of(context).brightness ==
-                                        Brightness.dark,
+                                  colors: AppTheme.colors(isDark: isDark),
+                                  showSurahFrame: shouldShowSurahFrameAboveLine(
+                                    activeMushafId,
+                                    sid,
+                                    line.first.lineNumber,
                                   ),
-                                  showSurahFrame:
-                                      !surahsWithFrameOnPreviousPage.contains(sid),
                                   showBismillahText: true,
+                                  isIndoPak: isIndoPak15Layout(activeMushafId),
                                 ),
                               MushafLine(
                                 line: line,
                                 fontFamily: fontFamily,
-                                mushafId: actualMushafId,
+                                mushafId: activeMushafId,
                                 pageNumber: mushafPage.pageNumber,
                                 lineWidth: layout.lineWidth,
                                 lineHeight: layout.lineHeight,
@@ -355,16 +466,10 @@ class _HifzMushafRangePickerScreenState
                                 onVerseLongPress: (_) {},
                               ),
                             ],
-                            if (surahFrameOnPageBottom[mushafPage.pageNumber] !=
-                                null)
+                            if (bottomFrameSurah != null)
                               QcfSurahHeader(
-                                surahNumber: int.tryParse(surahFrameOnPageBottom[
-                                        mushafPage.pageNumber]!) ??
-                                    0,
-                                colors: AppTheme.colors(
-                                  isDark: Theme.of(context).brightness ==
-                                      Brightness.dark,
-                                ),
+                                surahNumber: bottomFrameSurah,
+                                colors: AppTheme.colors(isDark: isDark),
                                 showSurahFrame: true,
                                 showBismillahText: false,
                               ),
@@ -398,10 +503,18 @@ class _HifzMushafRangePickerScreenState
     final maxV = s < e ? e : s;
     final verseCount = hasSelection ? (maxV - minV + 1) : 0;
     final startPage = hasSelection
-        ? getMedinaMushafPageNumber(_selectedSurah, minV)
+        ? getMedinaMushafPageNumber(
+            _selectedSurah,
+            minV,
+            mushafId: _mushafId,
+          )
         : _currentPage;
     final endPage = hasSelection
-        ? getMedinaMushafPageNumber(_selectedSurah, maxV)
+        ? getMedinaMushafPageNumber(
+            _selectedSurah,
+            maxV,
+            mushafId: _mushafId,
+          )
         : _currentPage;
 
     return Center(
@@ -804,6 +917,17 @@ class _HifzMushafRangePickerScreenState
           ),
         ),
         actions: [
+          if (_maybeMushafProvider() != null)
+            IconButton(
+              tooltip:
+                  isThai ? 'เปลี่ยนฉบับมุศหัฟ' : 'Mushaf Edition',
+              onPressed: _showEditionPicker,
+              icon: Icon(
+                Icons.menu_book_rounded,
+                size: 20,
+                color: colorScheme.primary,
+              ),
+            ),
           TextButton.icon(
             onPressed: _showPageJumpDialog,
             icon: const Icon(Icons.auto_stories_outlined, size: 18),
@@ -832,13 +956,16 @@ class _HifzMushafRangePickerScreenState
               child: PageView.builder(
                 controller: _pageController,
                 reverse: true,
-                itemCount: 604,
+                itemCount: _totalPages,
                 onPageChanged: (index) {
                   final page = index + 1;
                   setState(() {
                     _currentPage = page;
                     if (_startVerse == null) {
-                      final pageData = getMedinaMushafPageData(page);
+                      final pageData = getMedinaMushafPageData(
+                        page,
+                        mushafId: _mushafId,
+                      );
                       if (pageData.isNotEmpty) {
                         _selectedSurah = pageData.first['surah']!;
                       }

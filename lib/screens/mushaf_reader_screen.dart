@@ -3017,6 +3017,42 @@ class _MushafRemotePageViewState extends State<_MushafRemotePageView> {
   }
 }
 
+/// Determines whether the Surah banner frame should appear above [lineNumber]
+/// for [surahId] in [mushafId].
+bool shouldShowSurahFrameAboveLine(int mushafId, String surahId, int lineNumber) {
+  return isIndoPak15Layout(mushafId) ||
+      surahId == '1' ||
+      surahId == '9' ||
+      lineNumber != 2;
+}
+
+/// Infers whether a Surah header frame belongs at the bottom of [page] when a
+/// 604-page Medina layout ends at line 14 and the next page begins a new Surah.
+int? inferBottomSurahFrameForPage(MushafPage page, int mushafId) {
+  if (isIndoPak15Layout(mushafId) ||
+      getPagesCountForMushaf(mushafId) != 604 ||
+      page.pageNumber < 3 ||
+      page.pageNumber > 600 ||
+      page.lines.isEmpty) {
+    return null;
+  }
+  final maxLineNumber = page.lines
+      .map((l) => l.first.lineNumber)
+      .reduce((a, b) => a > b ? a : b);
+  if (maxLineNumber != 14) return null;
+  final nextData = getMedinaMushafPageData(
+    page.pageNumber + 1,
+    mushafId: mushafId,
+  );
+  if (nextData.isEmpty) return null;
+  final nextSurah = nextData.first['surah'];
+  final nextStart = nextData.first['start'];
+  if (nextSurah != null && nextStart == 1 && nextSurah != 9) {
+    return nextSurah;
+  }
+  return null;
+}
+
 class MushafPageView extends StatelessWidget {
   final AppThemeColors colors;
   final MushafPage page;
@@ -3049,30 +3085,7 @@ class MushafPageView extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isEvenPage = page.pageNumber % 2 == 0;
 
-    final maxLineNumber = page.lines.isEmpty
-        ? 0
-        : page.lines
-              .map((l) => l.first.lineNumber)
-              .reduce((a, b) => a > b ? a : b);
-    final int? bottomFrameSurah = (!isIndoPak15Layout(mushafId) &&
-            mushafTypeById(mushafId).pageCount == 604 &&
-            page.pageNumber >= 3 &&
-            page.pageNumber <= 600 &&
-            maxLineNumber == 14)
-        ? () {
-            final nextData = getMedinaMushafPageData(
-              page.pageNumber + 1,
-              mushafId: mushafId,
-            );
-            if (nextData.isEmpty) return null;
-            final nextSurah = nextData.first['surah'];
-            final nextStart = nextData.first['start'];
-            if (nextSurah != null && nextStart == 1 && nextSurah != 9) {
-              return nextSurah;
-            }
-            return null;
-          }()
-        : null;
+    final bottomFrameSurah = inferBottomSurahFrameForPage(page, mushafId);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -3088,10 +3101,11 @@ class MushafPageView extends StatelessWidget {
                   QcfSurahHeader(
                     surahNumber: int.tryParse(surahId) ?? 0,
                     colors: colors,
-                    showSurahFrame: isIndoPak15Layout(mushafId) ||
-                        surahId == '1' ||
-                        surahId == '9' ||
-                        line.first.lineNumber != 2,
+                    showSurahFrame: shouldShowSurahFrameAboveLine(
+                      mushafId,
+                      surahId,
+                      line.first.lineNumber,
+                    ),
                     showBismillahText: true,
                     isIndoPak: isIndoPak15Layout(mushafId),
                   ),
@@ -3821,18 +3835,48 @@ class MushafLine extends StatelessWidget {
         final overrideFont = ((mushafId == 11 || mushafId == 21) && isEndWord) ? 'qcf_v1_p$pageNumber' : null;
         final overrideFontSize = ((mushafId == 11 || mushafId == 21) && isEndWord) ? (pageNumber <= 2 ? 38.0 : 30.5) : baseStyle.fontSize;
         final defaultColor = baseStyle.color;
-        final wordSpan = TextSpan(
-          text: word.text,
-          style: baseStyle.copyWith(
-            color: wordColor ?? (isDimmed ? defaultColor?.withValues(alpha: 0.4) : defaultColor),
-            fontFamily: overrideFont,
-            fontSize: overrideFontSize,
-          ),
-          recognizer: recognizer,
-        );
-        textSpans.add(wordSpan);
-        wordSpans.add(wordSpan);
-        charCursor += word.text.length;
+        if (isWordHiddenBool && mushafId == 19) {
+          // COLRv1 color-font glyphs ignore transparent TextStyle.color; wrap
+          // in Opacity(0) inside WidgetSpan so hidden words disappear cleanly
+          // while preserving exact glyph box width and tap handling.
+          final hiddenSpan = WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: Opacity(
+              opacity: 0.0,
+              child: RichText(
+                textDirection: TextDirection.rtl,
+                strutStyle: strutStyle,
+                textHeightBehavior: textHeightBehavior,
+                softWrap: false,
+                text: TextSpan(
+                  text: word.text,
+                  style: baseStyle.copyWith(
+                    fontFamily: overrideFont,
+                    fontSize: overrideFontSize,
+                  ),
+                  recognizer: recognizer,
+                ),
+              ),
+            ),
+          );
+          textSpans.add(hiddenSpan);
+          wordSpans.add(hiddenSpan);
+          charCursor += 1;
+        } else {
+          final wordSpan = TextSpan(
+            text: word.text,
+            style: baseStyle.copyWith(
+              color: wordColor ?? (isDimmed ? defaultColor?.withValues(alpha: 0.4) : defaultColor),
+              fontFamily: overrideFont,
+              fontSize: overrideFontSize,
+            ),
+            recognizer: recognizer,
+          );
+          textSpans.add(wordSpan);
+          wordSpans.add(wordSpan);
+          charCursor += word.text.length;
+        }
       }
 
       if (_shouldShowIndopakVerseMarker(word)) {

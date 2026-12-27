@@ -18,6 +18,7 @@ import '../data/quran_foundation_repository.dart';
 import '../data/quran_repository.dart';
 import '../models/hifz_session_config.dart';
 import '../database/hifz_repository.dart';
+import '../providers/mushaf_reading_provider.dart';
 import '../providers/settings_provider.dart';
 import '../theme/app_theme.dart';
 import 'hifz_memorize_screen.dart';
@@ -68,8 +69,8 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
   int _versesEnd = 10;
 
   // --- byPage ---
-  int _startPage = getMedinaMushafPageNumber(67, 1);
-  int _endPage = getMedinaMushafPageNumber(67, 1);
+  late int _startPage;
+  late int _endPage;
 
   // --- Review Style & Light Word Mask Mode ---
   ReviewStyle _reviewStyle = ReviewStyle.standard;
@@ -77,9 +78,21 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
 
   static const _prefKey = 'hifz_review_last_setup';
 
+  int _resolveActiveMushafId({bool listen = false}) {
+    try {
+      return Provider.of<MushafReadingProvider>(context, listen: listen)
+          .displayMushafId;
+    } catch (_) {
+      return 2;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    final activeMushafId = _resolveActiveMushafId();
+    _startPage = getMedinaMushafPageNumber(67, 1, mushafId: activeMushafId);
+    _endPage = getMedinaMushafPageNumber(67, 1, mushafId: activeMushafId);
     final tab = (widget.initialTabIndex ??
             (widget.initialStartPage != null
                 ? 2
@@ -304,6 +317,7 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
     ReviewGranularity granularity;
     ReviewTargetParams params;
 
+    final activeMushafId = _resolveActiveMushafId();
     switch (idx) {
       case 0:
         granularity = ReviewGranularity.bySurah;
@@ -312,6 +326,7 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
           endSurah: _endSurah,
           reviewStyle: _reviewStyle,
           wordMaskMode: _wordMaskMode,
+          mushafId: activeMushafId,
         );
         break;
       case 1:
@@ -322,6 +337,7 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
           endVerse: _versesEnd,
           reviewStyle: _reviewStyle,
           wordMaskMode: _wordMaskMode,
+          mushafId: activeMushafId,
         );
         break;
       case 2:
@@ -332,6 +348,7 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
           endPage: _endPage,
           reviewStyle: _reviewStyle,
           wordMaskMode: _wordMaskMode,
+          mushafId: activeMushafId,
         );
         break;
     }
@@ -406,15 +423,22 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
             onReviewStyleChanged: (s) => setState(() => _reviewStyle = s),
             onWordMaskModeChanged: (m) => setState(() => _wordMaskMode = m),
             quranRepository: widget.quranRepository,
-            onChanged: (s, e) => setState(() {
-              _startSurah = s;
-              _endSurah = e;
-              _versesSurah = s;
-              _versesStart = 1;
-              _versesEnd = qcf.getVerseCount(s);
-              _startPage = getMedinaMushafPageNumber(s, 1);
-              _endPage = getMedinaMushafPageNumber(e, qcf.getVerseCount(e));
-            }),
+            onChanged: (s, e) {
+              final mId = _resolveActiveMushafId();
+              setState(() {
+                _startSurah = s;
+                _endSurah = e;
+                _versesSurah = s;
+                _versesStart = 1;
+                _versesEnd = qcf.getVerseCount(s);
+                _startPage = getMedinaMushafPageNumber(s, 1, mushafId: mId);
+                _endPage = getMedinaMushafPageNumber(
+                  e,
+                  qcf.getVerseCount(e),
+                  mushafId: mId,
+                );
+              });
+            },
           ),
           _ByVersesTab(
             surah: _versesSurah,
@@ -426,15 +450,18 @@ class _HifzReviewSetupScreenState extends State<HifzReviewSetupScreen>
             onWordMaskModeChanged: (m) => setState(() => _wordMaskMode = m),
             quranRepository: widget.quranRepository,
             foundationRepository: widget.foundationRepository,
-            onChanged: (surah, vs, ve) => setState(() {
-              _versesSurah = surah;
-              _versesStart = vs;
-              _versesEnd = ve;
-              _startSurah = surah;
-              _endSurah = surah;
-              _startPage = getMedinaMushafPageNumber(surah, vs);
-              _endPage = getMedinaMushafPageNumber(surah, ve);
-            }),
+            onChanged: (surah, vs, ve) {
+              final mId = _resolveActiveMushafId();
+              setState(() {
+                _versesSurah = surah;
+                _versesStart = vs;
+                _versesEnd = ve;
+                _startSurah = surah;
+                _endSurah = surah;
+                _startPage = getMedinaMushafPageNumber(surah, vs, mushafId: mId);
+                _endPage = getMedinaMushafPageNumber(surah, ve, mushafId: mId);
+              });
+            },
           ),
           _ByPageTab(
             startPage: _startPage,
@@ -739,7 +766,15 @@ class _ByVersesTabState extends State<_ByVersesTab> {
   int get _totalVerses => qcf.getVerseCount(_surah);
 
   Future<void> _openVisualPicker() async {
-    final initialPage = getMedinaMushafPageNumber(_surah, _start);
+    int activeMushafId = 2;
+    try {
+      activeMushafId = context.read<MushafReadingProvider>().displayMushafId;
+    } catch (_) {}
+    final initialPage = getMedinaMushafPageNumber(
+      _surah,
+      _start,
+      mushafId: activeMushafId,
+    );
     final result = await Navigator.push<HifzMushafRangePickerResult>(
       context,
       MaterialPageRoute(
@@ -751,6 +786,7 @@ class _ByVersesTabState extends State<_ByVersesTab> {
           initialStartVerse: _start,
           initialEndVerse: _end,
           initialPage: initialPage,
+          mushafId: activeMushafId,
         ),
       ),
     );
@@ -994,6 +1030,10 @@ class _ByPageTabState extends State<_ByPageTab> {
 
   Future<void> _openVisualPicker() async {
     if (widget.quranRepository == null) return;
+    int activeMushafId = 2;
+    try {
+      activeMushafId = context.read<MushafReadingProvider>().displayMushafId;
+    } catch (_) {}
     final result = await Navigator.push<HifzMushafRangePickerResult>(
       context,
       MaterialPageRoute(
@@ -1002,11 +1042,16 @@ class _ByPageTabState extends State<_ByPageTab> {
           foundationRepository:
               widget.foundationRepository ?? QuranFoundationRepository(),
           initialPage: _start,
+          mushafId: activeMushafId,
         ),
       ),
     );
     if (result != null && mounted) {
-      final endP = getMedinaMushafPageNumber(result.surah, result.endVerse);
+      final endP = getMedinaMushafPageNumber(
+        result.surah,
+        result.endVerse,
+        mushafId: activeMushafId,
+      );
       setState(() {
         _start = result.page;
         _end = endP >= _start ? endP : _start;
@@ -1020,7 +1065,14 @@ class _ByPageTabState extends State<_ByPageTab> {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isThai = context.watch<SettingsProvider>().languageCode == 'th';
-    final count = (_end - _start + 1).clamp(0, 604);
+    int activeMushafId = 2;
+    try {
+      activeMushafId = context.watch<MushafReadingProvider>().displayMushafId;
+    } catch (_) {}
+    final totalPages = getPagesCountForMushaf(activeMushafId);
+    final safeStart = _start.clamp(1, totalPages);
+    final safeEnd = _end.clamp(safeStart, totalPages);
+    final count = (safeEnd - safeStart + 1).clamp(0, totalPages);
 
     return ListView(
       padding: const EdgeInsets.all(24),
@@ -1068,8 +1120,8 @@ class _ByPageTabState extends State<_ByPageTab> {
             Expanded(
               child: _LabeledDropdown<int>(
                 label: isThai ? 'หน้าเริ่ม' : 'Start Page',
-                value: _start,
-                items: List.generate(604, (i) => i + 1),
+                value: safeStart,
+                items: List.generate(totalPages, (i) => i + 1),
                 itemLabel: (v) => isThai ? 'หน้า $v' : 'Page $v',
                 onChanged: (v) {
                   setState(() {
@@ -1084,8 +1136,8 @@ class _ByPageTabState extends State<_ByPageTab> {
             Expanded(
               child: _LabeledDropdown<int>(
                 label: isThai ? 'หน้าสุดท้าย' : 'End Page',
-                value: _end,
-                items: List.generate(604 - _start + 1, (i) => _start + i),
+                value: safeEnd,
+                items: List.generate(totalPages - safeStart + 1, (i) => safeStart + i),
                 itemLabel: (v) => isThai ? 'หน้า $v' : 'Page $v',
                 onChanged: (v) {
                   setState(() => _end = v);

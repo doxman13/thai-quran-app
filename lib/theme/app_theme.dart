@@ -363,16 +363,26 @@ class AppTheme {
           borderRadius: BorderRadius.circular(radiusSm),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        labelStyle: TextStyle(
-          color: c.textStrong,
-          fontWeight: FontWeight.w600,
-          locale: effectiveLocale,
-        ),
-        secondaryLabelStyle: TextStyle(
-          color: c.textInverse,
-          fontWeight: FontWeight.w600,
-          locale: effectiveLocale,
-        ),
+        labelStyle: (isThai
+                ? GoogleFonts.notoSansThai(
+                    color: c.textStrong,
+                    fontWeight: FontWeight.w600,
+                  )
+                : GoogleFonts.notoSans(
+                    color: c.textStrong,
+                    fontWeight: FontWeight.w600,
+                  ))
+            .copyWith(locale: effectiveLocale, letterSpacing: 0),
+        secondaryLabelStyle: (isThai
+                ? GoogleFonts.notoSansThai(
+                    color: c.textInverse,
+                    fontWeight: FontWeight.w600,
+                  )
+                : GoogleFonts.notoSans(
+                    color: c.textInverse,
+                    fontWeight: FontWeight.w600,
+                  ))
+            .copyWith(locale: effectiveLocale, letterSpacing: 0),
       ),
 
       navigationBarTheme: NavigationBarThemeData(

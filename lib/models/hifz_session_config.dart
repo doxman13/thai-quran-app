@@ -42,9 +42,10 @@ class ReviewTargetParams {
   final int? startPage; // inclusive
   final int? endPage; // inclusive
 
-  // --- Light Review fields ---
+  // --- Light Review & Mushaf Edition fields ---
   final ReviewStyle reviewStyle;
   final WordMaskMode wordMaskMode;
+  final int? mushafId;
 
   const ReviewTargetParams({
     this.startSurah,
@@ -56,6 +57,7 @@ class ReviewTargetParams {
     this.endPage,
     this.reviewStyle = ReviewStyle.standard,
     this.wordMaskMode = WordMaskMode.visible,
+    this.mushafId,
   });
 
   /// Creates a params object for bySurah mode.
@@ -64,12 +66,14 @@ class ReviewTargetParams {
     required int endSurah,
     ReviewStyle reviewStyle = ReviewStyle.standard,
     WordMaskMode wordMaskMode = WordMaskMode.visible,
+    int? mushafId,
   }) =>
       ReviewTargetParams(
         startSurah: startSurah,
         endSurah: endSurah,
         reviewStyle: reviewStyle,
         wordMaskMode: wordMaskMode,
+        mushafId: mushafId,
       );
 
   /// Creates a params object for byVerses mode.
@@ -79,6 +83,7 @@ class ReviewTargetParams {
     required int endVerse,
     ReviewStyle reviewStyle = ReviewStyle.standard,
     WordMaskMode wordMaskMode = WordMaskMode.visible,
+    int? mushafId,
   }) =>
       ReviewTargetParams(
         surahNumber: surahNumber,
@@ -86,6 +91,7 @@ class ReviewTargetParams {
         endVerse: endVerse,
         reviewStyle: reviewStyle,
         wordMaskMode: wordMaskMode,
+        mushafId: mushafId,
       );
 
   /// Creates a params object for byPage mode.
@@ -94,12 +100,14 @@ class ReviewTargetParams {
     required int endPage,
     ReviewStyle reviewStyle = ReviewStyle.standard,
     WordMaskMode wordMaskMode = WordMaskMode.visible,
+    int? mushafId,
   }) =>
       ReviewTargetParams(
         startPage: startPage,
         endPage: endPage,
         reviewStyle: reviewStyle,
         wordMaskMode: wordMaskMode,
+        mushafId: mushafId,
       );
 
   ReviewTargetParams copyWith({
@@ -112,6 +120,7 @@ class ReviewTargetParams {
     int? endPage,
     ReviewStyle? reviewStyle,
     WordMaskMode? wordMaskMode,
+    int? mushafId,
   }) =>
       ReviewTargetParams(
         startSurah: startSurah ?? this.startSurah,
@@ -123,6 +132,7 @@ class ReviewTargetParams {
         endPage: endPage ?? this.endPage,
         reviewStyle: reviewStyle ?? this.reviewStyle,
         wordMaskMode: wordMaskMode ?? this.wordMaskMode,
+        mushafId: mushafId ?? this.mushafId,
       );
 
   /// Serialises to a JSON-compatible map for database storage.
@@ -136,6 +146,7 @@ class ReviewTargetParams {
         'endPage': endPage,
         'reviewStyle': reviewStyle.name,
         'wordMaskMode': wordMaskMode.name,
+        if (mushafId != null) 'mushafId': mushafId,
       };
 
   /// Deserialises from a JSON-compatible map.
@@ -156,6 +167,7 @@ class ReviewTargetParams {
             : (json['wordMaskMode'] == 'hidden'
                 ? WordMaskMode.hidden
                 : WordMaskMode.visible),
+        mushafId: json['mushafId'] as int?,
       );
 }
 

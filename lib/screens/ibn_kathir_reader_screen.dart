@@ -1591,8 +1591,8 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
                     _isContentThai
-                        ? 'ตัฟซีรอัลกุรอานิลอะซีม · อิมามอิบนุกะษีร (เราะฮิมะฮุลลอฮฺ)'
-                        : 'Tafsir al-Quran al-Azim · Imam Ibn Kathir',
+                        ? 'ตัฟซีรอิบนุกะษีร ฉบับย่อ (อัลมิศบาฮุล มุนีร · Darussalam) · แปลไทยและตรวจเทียบต้นฉบับอาหรับ'
+                        : 'Tafsir Ibn Kathir (Abridged · Al-Misbah al-Munir / Darussalam)',
                     textAlign: TextAlign.center,
                     style: _readingStyle(
                       fontSize: 12,

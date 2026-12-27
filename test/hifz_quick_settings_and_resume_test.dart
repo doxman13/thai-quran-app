@@ -19,6 +19,7 @@ import 'package:thai_quran_app/providers/recitation_tracker_provider.dart';
 import 'package:thai_quran_app/providers/settings_provider.dart';
 import 'package:thai_quran_app/providers/translation_manager_provider.dart';
 import 'package:thai_quran_app/screens/hifz_memorize_screen.dart';
+import 'package:thai_quran_app/widgets/mushaf_edition_picker_sheet.dart';
 import 'package:thai_quran_app/widgets/reciter_picker_sheet.dart';
 
 class _RecordingQuranFoundationRepository extends QuranFoundationRepository {
@@ -193,7 +194,7 @@ void main() {
         expect(find.text('ตั้งค่าด่วน'), findsOneWidget);
         expect(find.text('รายการ'), findsNothing);
         expect(find.text('ตั้งค่ามุมมองมุศหัฟ'), findsOneWidget);
-        expect(find.text('มุศหัฟตัจญ์วีด'), findsOneWidget);
+        expect(find.byType(MushafEditionPickerContent), findsOneWidget);
         expect(find.text('แสดงคำแปล'), findsNothing);
         expect(find.text('คำแปลทีละคำ (WBW)'), findsNothing);
         expect(find.byType(ReciterSelectorTile), findsOneWidget);
@@ -205,7 +206,7 @@ void main() {
         expect(find.text('ตั้งค่ามุมมองทีละอายะฮฺ'), findsOneWidget);
         expect(find.text('แสดงคำแปล'), findsOneWidget);
         expect(find.text('คำแปลทีละคำ (WBW)'), findsOneWidget);
-        expect(find.text('มุศหัฟตัจญ์วีด'), findsNothing);
+        expect(find.byType(MushafEditionPickerContent), findsNothing);
       },
     );
 
@@ -231,7 +232,7 @@ void main() {
         expect(find.text('Quick Settings'), findsOneWidget);
         expect(find.text('List'), findsNothing);
         expect(find.text('MUSHAF VIEW'), findsOneWidget);
-        expect(find.text('Tajweed Mushaf'), findsOneWidget);
+        expect(find.byType(MushafEditionPickerContent), findsOneWidget);
         expect(find.text('Show Translation'), findsNothing);
         expect(find.text('Word by Word (WBW)'), findsNothing);
         expect(find.byType(ReciterSelectorTile), findsOneWidget);
@@ -242,7 +243,7 @@ void main() {
         expect(find.text('AYAH-BY-AYAH VIEW'), findsOneWidget);
         expect(find.text('Show Translation'), findsOneWidget);
         expect(find.text('Word by Word (WBW)'), findsOneWidget);
-        expect(find.text('Tajweed Mushaf'), findsNothing);
+        expect(find.byType(MushafEditionPickerContent), findsNothing);
       },
     );
   });

@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/quran_foundation_repository.dart';
 import '../data/quran_repository.dart';
+import '../providers/mushaf_reading_provider.dart';
 import '../providers/settings_provider.dart';
 import '../database/hifz_repository.dart';
 import '../models/hifz_session_config.dart';
@@ -107,12 +108,21 @@ class _HifzNewVersesSetupScreenState extends State<HifzNewVersesSetupScreen>
 
     _loadChunkPreference();
 
+    int activeMushafId = 2;
+    try {
+      activeMushafId = context.read<MushafReadingProvider>().displayMushafId;
+    } catch (_) {}
+
     // Init page tab values
     if (!widget.initialIsSurahMode) {
-      _initFromPage(_page);
+      _initFromPage(_page, mushafId: activeMushafId);
     } else {
-      final pageForSurah = getMedinaMushafPageNumber(_surah, _startVerse);
-      _initFromPage(pageForSurah);
+      final pageForSurah = getMedinaMushafPageNumber(
+        _surah,
+        _startVerse,
+        mushafId: activeMushafId,
+      );
+      _initFromPage(pageForSurah, mushafId: activeMushafId);
     }
     
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -254,8 +264,14 @@ class _HifzNewVersesSetupScreenState extends State<HifzNewVersesSetupScreen>
     }
   }
 
-  void _initFromPage(int page) {
-    final pageItems = getMedinaMushafPageData(page);
+  void _initFromPage(int page, {int? mushafId}) {
+    int activeMushafId = mushafId ?? 2;
+    if (mushafId == null) {
+      try {
+        activeMushafId = context.read<MushafReadingProvider>().displayMushafId;
+      } catch (_) {}
+    }
+    final pageItems = getMedinaMushafPageData(page, mushafId: activeMushafId);
     if (pageItems.isNotEmpty) {
       _pageSurah = pageItems.first['surah']!;
       _pageStart = pageItems.first['start']!;
@@ -271,13 +287,21 @@ class _HifzNewVersesSetupScreenState extends State<HifzNewVersesSetupScreen>
   }
 
   Future<void> _confirmAndReturn() async {
+    int activeMushafId = 2;
+    try {
+      activeMushafId = context.read<MushafReadingProvider>().displayMushafId;
+    } catch (_) {}
     final isSurah = _tabController.index == 0;
     final selectedSurah = isSurah ? _surah : _pageSurah;
     final selectedRepeatStart = isSurah ? _repeatStart : _pageRepeatStart;
     final selectedStartVerse = isSurah ? _startVerse : _pageStart;
     final selectedEndVerse = isSurah ? _endVerse : _pageEnd;
     final selectedPage = isSurah
-        ? getMedinaMushafPageNumber(selectedSurah, selectedStartVerse)
+        ? getMedinaMushafPageNumber(
+            selectedSurah,
+            selectedStartVerse,
+            mushafId: activeMushafId,
+          )
         : _page;
 
     final prefs = await SharedPreferences.getInstance();
@@ -368,14 +392,25 @@ class _HifzNewVersesSetupScreenState extends State<HifzNewVersesSetupScreen>
             onChunkToggle: (val) => setState(() => _chunkLongVerses = val),
             quranRepository: widget.quranRepository,
             foundationRepository: widget.foundationRepository,
-            onChanged: (surah, start, end, repeat) => setState(() {
-              _surah = surah;
-              _startVerse = start;
-              _endVerse = end;
-              _repeatStart = repeat;
-              _page = getMedinaMushafPageNumber(surah, start);
-              _initFromPage(_page);
-            }),
+            onChanged: (surah, start, end, repeat) {
+              int activeMushafId = 2;
+              try {
+                activeMushafId =
+                    context.read<MushafReadingProvider>().displayMushafId;
+              } catch (_) {}
+              setState(() {
+                _surah = surah;
+                _startVerse = start;
+                _endVerse = end;
+                _repeatStart = repeat;
+                _page = getMedinaMushafPageNumber(
+                  surah,
+                  start,
+                  mushafId: activeMushafId,
+                );
+                _initFromPage(_page, mushafId: activeMushafId);
+              });
+            },
           ),
           _ByPageTab(
             page: _page,
@@ -793,7 +828,11 @@ class _ByPageTabState extends State<_ByPageTab> {
   void _notify() => widget.onChanged(_page, _pageSurah, _start, _end, _repeat);
 
   void _loadPage(int page) {
-    final items = getMedinaMushafPageData(page);
+    int activeMushafId = 2;
+    try {
+      activeMushafId = context.read<MushafReadingProvider>().displayMushafId;
+    } catch (_) {}
+    final items = getMedinaMushafPageData(page, mushafId: activeMushafId);
     if (items.isNotEmpty) {
       _page = page;
       _pageSurah = items.first['surah']!;
@@ -806,6 +845,10 @@ class _ByPageTabState extends State<_ByPageTab> {
   int get _totalVerses => qcf.getVerseCount(_pageSurah);
 
   Future<void> _openVisualPicker() async {
+    int activeMushafId = 2;
+    try {
+      activeMushafId = context.read<MushafReadingProvider>().displayMushafId;
+    } catch (_) {}
     final result = await Navigator.push<HifzMushafRangePickerResult>(
       context,
       MaterialPageRoute(
@@ -817,6 +860,7 @@ class _ByPageTabState extends State<_ByPageTab> {
           initialStartVerse: _start,
           initialEndVerse: _end,
           initialPage: _page,
+          mushafId: activeMushafId,
         ),
       ),
     );
@@ -833,9 +877,13 @@ class _ByPageTabState extends State<_ByPageTab> {
   }
 
   void _applyRangePreset(int count) {
+    int activeMushafId = 2;
+    try {
+      activeMushafId = context.read<MushafReadingProvider>().displayMushafId;
+    } catch (_) {}
     setState(() {
       if (count == -1) {
-        final items = getMedinaMushafPageData(_page);
+        final items = getMedinaMushafPageData(_page, mushafId: activeMushafId);
         if (items.isNotEmpty) {
           _start = items.first['start']!;
           _end = items.last['end']!;
@@ -929,14 +977,24 @@ class _ByPageTabState extends State<_ByPageTab> {
           ),
         ),
         const SizedBox(height: 20),
-        _LabeledDropdown<int>(
-          label: isThai ? 'หน้า' : 'Page',
-          value: _page,
-          items: List.generate(604, (i) => i + 1),
-          itemLabel: (v) => isThai ? 'หน้า $v' : 'Page $v',
-          onChanged: (v) {
-            setState(() => _loadPage(v));
-            _notify();
+        Builder(
+          builder: (context) {
+            int activeMushafId = 2;
+            try {
+              activeMushafId =
+                  context.watch<MushafReadingProvider>().displayMushafId;
+            } catch (_) {}
+            final totalPages = getPagesCountForMushaf(activeMushafId);
+            return _LabeledDropdown<int>(
+              label: isThai ? 'หน้า' : 'Page',
+              value: _page.clamp(1, totalPages),
+              items: List.generate(totalPages, (i) => i + 1),
+              itemLabel: (v) => isThai ? 'หน้า $v' : 'Page $v',
+              onChanged: (v) {
+                setState(() => _loadPage(v));
+                _notify();
+              },
+            );
           },
         ),
         const SizedBox(height: 16),
