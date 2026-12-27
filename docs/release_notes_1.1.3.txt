@@ -1,0 +1,13 @@
+=== ภาษาไทย (App Store / Google Play) ===
+อัปเดต v1.1.3
+• รองรับมุศหัฟหลายฉบับในโหมดท่องจำ (Hifz) ครบทั้ง 1405H, 1405H ตัจญ์วีด, 1422H, 1439H+ และมุศหัฟมะญีดี 15 บรรทัด (610 หน้า) พร้อมเทียบช่วงหน้าอัตโนมัติ
+• โหมดแสดงทีละอายะฮฺใน Hifz และมุมมองรายการซิงค์แบบอักษรตามฉบับมุศหัฟที่เลือก (รวมถึงอักษรมะญีดีและตัจญ์วีด)
+• ปรับโหมดซ่อนคำใน Hifz ให้สะอาดตาขึ้น และแก้ไขฟอนต์ภาษาไทยบนปุ่มเลือกช่วงอายะฮฺให้สม่ำเสมอ
+• ปรับปรุงรายละเอียดแหล่งอ้างอิงตัฟซีรอิบนุกะษีรฉบับย่อ และเสถียรภาพโดยรวม
+
+=== English (App Store / Google Play) ===
+What's New in v1.1.3
+• Added multi-edition Mushaf support across Hifz mode (1405H, 1405H Tajweed, 1422H, 1439H+, and 610-page IndoPak 15-Line Majeedi) with automatic page-range mapping.
+• Synced Hifz Ayah-by-Ayah and list views with your active Mushaf script (including Majeedi Nastaleeq and Tajweed).
+• Cleaner Hifz hidden-phase view without distracting word shadow blocks, plus unified Thai chip typography.
+• Updated Tafsir Ibn Kathir abridged attribution and general stability improvements.
