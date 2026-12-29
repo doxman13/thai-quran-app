@@ -48,3 +48,7 @@ Whenever creating, modifying, redesigning, or refining UI components, screens, o
 # Live Architecture & Upgrade Source of Truth
 - **`docs/LIVE_ARCHITECTURE_AND_UPGRADE_GUIDE.md`** is the live canonical documentation for how `thai-quran-web` and `thai-quran-app` work (fonts, translations, WBW, audio, SQLite `quran_offline.db`, OTA updates, Supabase sync, and upgrade playbooks).
 - Any time you upgrade or modify fonts, translations, data pipelines, storage keys, or Supabase sync behavior, you **MUST** update `docs/LIVE_ARCHITECTURE_AND_UPGRADE_GUIDE.md` (and keep `thai-quran-web/docs/LIVE_ARCHITECTURE_AND_UPGRADE_GUIDE.md` synchronized).
+
+# App Release & Supabase Update Prompt Rule (Mandatory)
+- On **every app release / version bump**, ALWAYS explicitly ask the user whether Supabase `public.app_version_config` (`latest_version` / `latest_build_number`) should be bumped to the new version or kept at the current milestone (never auto-bump or silently skip without asking).
+- Follow **`docs/APP_UPDATE_RUNBOOK.md`** (verify Store is Live first, keep canonical iOS `https://apps.apple.com/app/id6832418287` and Android Play Store URLs intact).

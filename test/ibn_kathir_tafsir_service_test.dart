@@ -152,13 +152,15 @@ void main() {
   });
 
   group('sanitizeUthmanicArabic & buildUthmanicArabicSpans', () {
-    test('normalizes problem glyphs and tanween pairs', () {
-      const raw = 'قَالَ\u06DF وَ\u06E0 \u06E3 \u06EB\u25CC\u06DD \u064B\u06ED \u064C\u06E2 \u064B\u06E2 \u064D\u06ED | ١';
+    test('normalizes problem glyphs and preserves Sifr Mustadir/Mustatil', () {
+      const raw = 'قَالَ\u06DF أَنَا\u06E0 تَذۡهَبۡ \u0654\u0652 \u06E3 \u06EB\u25CC\u06DD \u064B\u06ED \u064C\u06E2 \u064B\u06E2 \u064D\u06ED | ١';
       final cleaned = sanitizeUthmanicArabic(raw);
 
-      expect(cleaned, contains('\u06E1'));
+      expect(cleaned, contains('قَالَ\u0652'));
       expect(cleaned, isNot(contains('\u06DF')));
-      expect(cleaned, isNot(contains('\u06E0')));
+      expect(cleaned, contains('أَنَا\u06E0'));
+      expect(cleaned, contains('تَذۡهَبۡ'));
+      expect(cleaned, contains('\u0654\u06E1'));
       expect(cleaned, isNot(contains('\u06E3')));
       expect(cleaned, contains('\u06DC'));
       expect(cleaned, isNot(contains('\u06EB')));

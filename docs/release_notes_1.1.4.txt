@@ -1,0 +1,11 @@
+=== ภาษาไทย (App Store / Google Play) ===
+อัปเดต v1.1.4
+• ปรับปรุงการแสดงผลเครื่องหมายตัจญ์วีดและสุกูนตามต้นฉบับมุศหัฟมะดีนะฮฺ (KFGQPC HAFS) แยกชัดเจนระหว่างสุกูนปกติ (ۡ), ศิฟรุน มุสตะดีร (ْ) เช่น นะบะอ์ (6:34) และศิฟรุน มุสตะฏีล (۠) เช่น อะนา (58:21)
+• ปรับปรุงตำแหน่งขีดอะลิฟเล็ก (เช่น حَسَرَٰتٍ 35:8) และความถูกต้องของการแสดงผลอักษรอาหรับทั้งในตัฟซีรอิบนุกะษีรและหน้าอ่านหลัก
+• ปรับปรุงประสิทธิภาพและเสถียรภาพโดยรวม
+
+=== English (App Store / Google Play) ===
+What's New in v1.1.4
+• Improved Medina Mushaf (KFGQPC HAFS) orthographic accuracy, clearly distinguishing regular sukun (ۡ), Sifr Mustadir (ْ, e.g. 6:34), and Sifr Mustatil (۠, e.g. 58:21).
+• Fixed dagger alif positioning (e.g. 35:8) across Tafsir Ibn Kathir and the main Quran reader.
+• General performance and stability improvements.

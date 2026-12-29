@@ -332,15 +332,18 @@ IbnKathirTranslationSplit? splitIbnKathirLeadingTranslation(String text) {
   );
 }
 
-/// Normalizes Uthmanic Arabic glyphs so `UthmanicHafs` renders cleanly without
-/// dotted/black circle artifacts or floating meem marks (exact web parity).
+/// Normalizes Uthmanic Arabic glyphs so `UthmanicHafs` (KFGQPC HAFS v0.18) renders
+/// all three distinct Medina Mushaf marks cleanly (exact parity with `quran_translation_helper.dart`):
+/// - `U+06DF` (Sifr Mustadir rounded zero ۟) -> `U+0652` (KFGQPC rounded zero glyph)
+/// - `U+06E0` (Sifr Mustatil upright oval zero ۠, e.g. أَنَا۠) -> preserved intact
+/// - `U+06E1` (regular Sukun head-of-khah ۡ) -> preserved intact
 String sanitizeUthmanicArabic(String text) {
   if (text.isEmpty) return '';
   return text
-      .replaceAll('\u06DF', '\u06E1')
-      .replaceAll('\u06E0', '\u06E1')
+      .replaceAll('\u06DF', '\u0652')
       .replaceAll('\u06E3', '\u06DC')
       .replaceAll(RegExp(r'[\u06EB\u25CC\u06DD]'), '')
+      .replaceAll('\u0654\u0652', '\u0654\u06E1')
       .replaceAll('\u064B\u06ED', '\u064B')
       .replaceAll('\u064C\u06ED', '\u064C')
       .replaceAll('\u064D\u06E2', '\u064D')

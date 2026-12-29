@@ -1760,7 +1760,7 @@ class QuranFoundationRepository {
         // some fallback fonts render as heavy black dots in Tajweed text.
         // U+0670 is dagger/superscript alif; it can look like a black drop
         // with the fallback font used by the color Tajweed path.
-        .replaceAll('\u06df', '\u06e1')
+        .replaceAll('\u06df', '\u0652')
         .replaceAll('\u0672', '\u0670')
         .replaceAll(
           '\u06ed',
