@@ -12,6 +12,8 @@ import '../data/offline_surah_names.dart';
 import '../providers/supabase_provider.dart';
 import '../providers/thai_text_protection_provider.dart';
 import '../services/ibn_kathir_audio_controller.dart';
+import '../services/ibn_kathir_episodes.dart';
+import '../services/ibn_kathir_pages.dart';
 import '../services/ibn_kathir_tafsir_service.dart';
 import '../services/tafsir_book_audio_service.dart';
 import '../services/tafsir_book_sync_service.dart';
@@ -165,6 +167,9 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
   bool _showResumePill = false;
 
   Timer? _saveProgressDebounce;
+  List<IbnKathirBookPage> _pages = const <IbnKathirBookPage>[];
+  int _currentPageIndex = 0;
+  bool _readCompletedSent = false;
   List<_TocEntry> _tocEntries = const <_TocEntry>[];
   String? _activeHeadingTitle;
   final Map<String, GlobalKey> _audioBlockKeys = <String, GlobalKey>{};
@@ -172,6 +177,10 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
   bool _whispersyncDismissed = false;
   IbnKathirAudioController? _audioController;
   TafsirBookSyncService? _syncService;
+
+  IbnKathirBookPage? get _currentPage => _pages.isNotEmpty
+      ? _pages[_currentPageIndex.clamp(0, _pages.length - 1)]
+      : null;
 
   String get _tafsirLang =>
       (widget.tafsirLang ?? (widget.isThai ? 'th' : 'en')) == 'en'
@@ -291,9 +300,14 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
         activeBid != null &&
         activeBid != _lastAutoScrolledBlockId) {
       _lastAutoScrolledBlockId = activeBid;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _scrollToAudioBlock(activeBid);
-      });
+      final targetPage = findPageIndexForBlock(_pages, activeBid);
+      if (targetPage >= 0 && targetPage != _currentPageIndex) {
+        _goToPage(targetPage, scrollToTop: false, scrollToBlockId: activeBid);
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _scrollToAudioBlock(activeBid);
+        });
+      }
     }
   }
 
@@ -319,7 +333,13 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     final trackKey = audio.track!.passageKey;
     final cur = _currentPassage;
     if (cur != null && cur.passageKeyFor(widget.surahId) == trackKey) {
-      _scrollToAudioBlock(audio.activeBlockId);
+      final activeBid = audio.activeBlockId;
+      final targetPage = findPageIndexForBlock(_pages, activeBid);
+      if (targetPage >= 0 && targetPage != _currentPageIndex) {
+        _goToPage(targetPage, scrollToTop: false, scrollToBlockId: activeBid);
+      } else {
+        _scrollToAudioBlock(activeBid);
+      }
       return;
     }
     if (data != null && audio.track!.surahId == widget.surahId) {
@@ -327,9 +347,10 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
         (p) => p.passageKeyFor(widget.surahId) == trackKey,
       );
       if (target.isNotEmpty) {
-        _switchToPassage(target.first);
+        final activeBid = audio.activeBlockId;
+        _switchToPassage(target.first, initialBlockId: activeBid);
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _scrollToAudioBlock(audio.activeBlockId);
+          if (mounted) _scrollToAudioBlock(activeBid);
         });
       }
     }
@@ -516,16 +537,44 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     _rebuildToc(resolved);
   }
 
-  void _rebuildToc(IbnKathirPassage? passage) {
+  void _rebuildToc(IbnKathirPassage? passage, {String? initialBlockId}) {
     if (passage == null) {
+      _pages = const <IbnKathirBookPage>[];
+      _currentPageIndex = 0;
+      _readCompletedSent = false;
       _tocEntries = const <_TocEntry>[];
       _activeHeadingTitle = null;
       return;
     }
+    final fallbackTitle = widget.isThai
+        ? 'อายะฮฺ ${passage.verseRange}'
+        : 'Verses ${passage.verseRange}';
+    final builtPages = paginateIbnKathirBlocks(
+      passage.blocks,
+      fallbackTitle: fallbackTitle,
+      totalEstMinutes: passage.estMinutes,
+      isThai: _isContentThai,
+    );
+    _pages = builtPages;
+    _readCompletedSent = false;
+
+    var initialPage = 0;
+    final audio = _audioController;
+    final pKey = passage.passageKeyFor(widget.surahId);
+    final candidateBid = initialBlockId ??
+        ((audio?.track?.passageKey == pKey) ? audio?.activeBlockId : null);
+    if (candidateBid != null) {
+      final found = findPageIndexForBlock(builtPages, candidateBid);
+      if (found >= 0) initialPage = found;
+    }
+    _currentPageIndex = initialPage;
+
     final entries = <_TocEntry>[];
     for (var i = 0; i < passage.blocks.length; i++) {
       final b = passage.blocks[i];
-      if (b.type == 'h2' && b.text.trim().isNotEmpty) {
+      if (b.type == 'h2' &&
+          b.text.trim().isNotEmpty &&
+          !isRevelationOnlyHeading(b.text)) {
         final formatted = formatIbnKathirHeading(
           b.text,
           surahId: widget.surahId,
@@ -536,7 +585,78 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
       }
     }
     _tocEntries = entries;
-    _activeHeadingTitle = entries.isNotEmpty ? entries.first.title : null;
+    _activeHeadingTitle = builtPages.isNotEmpty
+        ? builtPages[initialPage].sectionTitle
+        : (entries.isNotEmpty ? entries.first.title : null);
+  }
+
+  void _goToPage(
+    int nextIndex, {
+    bool scrollToTop = true,
+    String? scrollToBlockId,
+    double? scrollToWithinPageRatio,
+  }) {
+    if (_pages.isEmpty) return;
+    final target = nextIndex.clamp(0, _pages.length - 1);
+    if (target == _currentPageIndex &&
+        scrollToBlockId == null &&
+        scrollToWithinPageRatio == null) {
+      if (scrollToTop && _scrollController.hasClients) {
+        _scrollController.jumpTo(0.0);
+      }
+      return;
+    }
+
+    final targetPage = _pages[target];
+    final overall = _pages.length > 1 ? target / _pages.length : 0.0;
+    final passage = _currentPassage;
+
+    setState(() {
+      _currentPageIndex = target;
+      _activeHeadingTitle = targetPage.sectionTitle;
+      _audioBlockKeys.clear();
+      _barsVisible = true;
+      _lastHeadingCheckOffset = 0.0;
+      _scrollProgress = overall;
+      _scrollProgressNotifier.value = overall;
+    });
+
+    if (passage != null) {
+      final pKey = passage.passageKeyFor(widget.surahId);
+      unawaited(
+        _service.saveProgress(
+          widget.surahId,
+          passage.id,
+          overall,
+          lang: _tafsirLang,
+        ),
+      );
+      _syncService?.updateState(
+        lastSurahId: widget.surahId,
+        lastPassageKey: pKey,
+        lastVerseRange: passage.verseRange,
+        lastBlockId: targetPage.firstBlockId,
+        scrollRatio: overall,
+      );
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (scrollToBlockId != null) {
+        _scrollToAudioBlock(scrollToBlockId);
+      } else if (scrollToWithinPageRatio != null &&
+          _scrollController.hasClients) {
+        final maxExt = _scrollController.position.maxScrollExtent;
+        final off = (maxExt * scrollToWithinPageRatio).clamp(0.0, maxExt);
+        _scrollController.animateTo(
+          off,
+          duration: const Duration(milliseconds: 400),
+          curve: Curves.easeOutCubic,
+        );
+      } else if (scrollToTop && _scrollController.hasClients) {
+        _scrollController.jumpTo(0.0);
+      }
+    });
   }
 
   Future<void> _loadData({bool forceRefresh = false}) async {
@@ -606,7 +726,10 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     final position = _scrollController.position;
     final offset = position.pixels;
     final maxExtent = position.maxScrollExtent;
-    final ratio = maxExtent > 0 ? (offset / maxExtent).clamp(0.0, 1.0) : 0.0;
+    final pageRatio = maxExtent > 0 ? (offset / maxExtent).clamp(0.0, 1.0) : 0.0;
+    final overallRatio = _pages.length > 1
+        ? ((_currentPageIndex + pageRatio) / _pages.length).clamp(0.0, 1.0)
+        : pageRatio;
 
     final delta = offset - _lastScrollOffset;
     var nextBarsVisible = _barsVisible;
@@ -621,13 +744,13 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
       nextBarsVisible = true;
     }
     _lastScrollOffset = offset;
-    _scrollProgress = ratio;
-    if ((ratio - _scrollProgressNotifier.value).abs() >= 0.002) {
-      _scrollProgressNotifier.value = ratio;
+    _scrollProgress = overallRatio;
+    if ((overallRatio - _scrollProgressNotifier.value).abs() >= 0.002) {
+      _scrollProgressNotifier.value = overallRatio;
     }
 
     String? nextHeading = _activeHeadingTitle;
-    if ((offset - _lastHeadingCheckOffset).abs() >= 32) {
+    if (_pages.length <= 1 && (offset - _lastHeadingCheckOffset).abs() >= 32) {
       _lastHeadingCheckOffset = offset;
       nextHeading = _detectActiveHeading();
     }
@@ -642,17 +765,41 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     }
 
     if (_currentPassage != null) {
-      final pid = _currentPassage!.id;
+      final passage = _currentPassage!;
+      final pid = passage.id;
+      final pKey = passage.passageKeyFor(widget.surahId);
+      final isLastPage =
+          _pages.isEmpty || _currentPageIndex >= _pages.length - 1;
+      if (isLastPage && pageRatio >= 0.92 && !_readCompletedSent) {
+        _readCompletedSent = true;
+        unawaited(
+          _syncService?.markPassageCompleted(
+            passageKey: pKey,
+            surahId: widget.surahId,
+            verseRange: passage.verseRange,
+            completedVia: 'read',
+          ),
+        );
+      }
       _saveProgressDebounce?.cancel();
       _saveProgressDebounce = Timer(const Duration(milliseconds: 600), () {
         unawaited(
           _service.saveProgress(
             widget.surahId,
             pid,
-            ratio,
+            overallRatio,
             lang: _tafsirLang,
           ),
         );
+        if (overallRatio >= 0.03) {
+          _syncService?.updateState(
+            lastSurahId: widget.surahId,
+            lastPassageKey: pKey,
+            lastVerseRange: passage.verseRange,
+            lastBlockId: _currentPage?.firstBlockId,
+            scrollRatio: overallRatio,
+          );
+        }
       });
     }
   }
@@ -682,7 +829,31 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     setState(() {
       _showResumePill = false;
     });
-    if (targetRatio == null || !_scrollController.hasClients) return;
+    if (targetRatio == null) return;
+    if (_pages.length > 1) {
+      final scaled = targetRatio * _pages.length;
+      final targetPage = scaled.floor().clamp(0, _pages.length - 1);
+      final withinPage = (scaled - targetPage).clamp(0.0, 1.0);
+      if (targetPage != _currentPageIndex) {
+        _goToPage(
+          targetPage,
+          scrollToTop: false,
+          scrollToWithinPageRatio: withinPage,
+        );
+        return;
+      }
+      if (!_scrollController.hasClients) return;
+      final targetOffset = (_scrollController.position.maxScrollExtent *
+              withinPage)
+          .clamp(0.0, _scrollController.position.maxScrollExtent);
+      _scrollController.animateTo(
+        targetOffset,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOutCubic,
+      );
+      return;
+    }
+    if (!_scrollController.hasClients) return;
     final targetOffset =
         (_scrollController.position.maxScrollExtent * targetRatio)
             .clamp(0.0, _scrollController.position.maxScrollExtent);
@@ -722,7 +893,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     }
   }
 
-  void _switchToPassage(IbnKathirPassage nextPassage) {
+  void _switchToPassage(IbnKathirPassage nextPassage, {String? initialBlockId}) {
     final prev = _currentPassage;
     if (prev != null) {
       _saveProgressDebounce?.cancel();
@@ -738,12 +909,15 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
 
     setState(() {
       _currentPassage = nextPassage;
-      _rebuildToc(nextPassage);
       _audioBlockKeys.clear();
+      _rebuildToc(nextPassage, initialBlockId: initialBlockId);
       _lastAutoScrolledBlockId = null;
       _barsVisible = true;
-      _scrollProgress = 0.0;
-      _scrollProgressNotifier.value = 0.0;
+      final initRatio = _pages.length > 1
+          ? _currentPageIndex / _pages.length
+          : 0.0;
+      _scrollProgress = initRatio;
+      _scrollProgressNotifier.value = initRatio;
       _lastHeadingCheckOffset = 0.0;
       _showResumePill = false;
       _resumeRatio = null;
@@ -752,17 +926,19 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
       lastSurahId: widget.surahId,
       lastPassageKey: nextPassage.passageKeyFor(widget.surahId),
       lastVerseRange: nextPassage.verseRange,
-      scrollRatio: 0.0,
+      lastBlockId: _currentPage?.firstBlockId,
+      scrollRatio: _scrollProgress,
     );
 
-    if (_scrollController.hasClients) {
+    if (_scrollController.hasClients && initialBlockId == null) {
       _scrollController.jumpTo(0.0);
     }
     unawaited(_loadProgressForPassage(nextPassage));
   }
 
   void _openTocSheet(_ReaderPalette palette) {
-    if (_tocEntries.isEmpty) return;
+    final usePages = _pages.length > 1;
+    if (!usePages && _tocEntries.isEmpty) return;
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: palette.surface,
@@ -803,9 +979,13 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              widget.isThai
-                                  ? 'สารบัญหัวข้อในตอนนี้'
-                                  : 'Table of Contents',
+                              usePages
+                                  ? (widget.isThai
+                                      ? 'สารบัญหน้า (${_pages.length} หน้า)'
+                                      : 'Pages (${_pages.length})')
+                                  : (widget.isThai
+                                      ? 'สารบัญหัวข้อในตอนนี้'
+                                      : 'Table of Contents'),
                               style: GoogleFonts.sarabun(
                                 fontSize: 16.5,
                                 fontWeight: FontWeight.w700,
@@ -830,7 +1010,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                   child: ListView.separated(
                     shrinkWrap: true,
                     padding: const EdgeInsets.symmetric(vertical: 8),
-                    itemCount: _tocEntries.length,
+                    itemCount: usePages ? _pages.length : _tocEntries.length,
                     separatorBuilder: (_, _) => Divider(
                       height: 1,
                       indent: 20,
@@ -838,6 +1018,68 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                       color: palette.border.withValues(alpha: 0.6),
                     ),
                     itemBuilder: (_, idx) {
+                      if (usePages) {
+                        final page = _pages[idx];
+                        final isActive = idx == _currentPageIndex;
+                        final contLabel = page.isContinuation
+                            ? (widget.isThai ? ' (ต่อ)' : ' (cont.)')
+                            : '';
+                        return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 2,
+                          ),
+                          selected: isActive,
+                          selectedTileColor: palette.primarySoft.withValues(alpha: 0.55),
+                          leading: Container(
+                            width: 32,
+                            height: 32,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: isActive
+                                  ? palette.primary
+                                  : palette.primarySoft,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '${page.pageNumber}',
+                              style: GoogleFonts.sarabun(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: isActive ? Colors.white : palette.primary,
+                              ),
+                            ),
+                          ),
+                          title: Text(
+                            '${page.sectionTitle}$contLabel',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: _readingStyle(
+                              fontSize: _isContentThai ? 15.0 : 14.0,
+                              height: _isContentThai ? 1.45 : 1.35,
+                              fontWeight:
+                                  isActive ? FontWeight.w700 : FontWeight.w500,
+                              color: isActive
+                                  ? palette.primary
+                                  : palette.inkStrong,
+                            ),
+                          ),
+                          trailing: Text(
+                            widget.isThai
+                                ? '~${page.estMinutes} นาที'
+                                : '~${page.estMinutes}m',
+                            style: GoogleFonts.sarabun(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: isActive ? palette.primary : palette.muted,
+                            ),
+                          ),
+                          onTap: () {
+                            Navigator.pop(sheetCtx);
+                            _goToPage(idx);
+                          },
+                        );
+                      }
                       final entry = _tocEntries[idx];
                       final isActive = entry.title == _activeHeadingTitle;
                       return ListTile(
@@ -881,6 +1123,13 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
   }
 
   void _jumpToTocEntry(_TocEntry entry) {
+    final targetPage =
+        findPageIndexForBlock(_pages, null, blockIndex: entry.blockIndex);
+    if (targetPage >= 0 && targetPage != _currentPageIndex) {
+      final blk = _currentPassage?.blocks[entry.blockIndex];
+      _goToPage(targetPage, scrollToTop: false, scrollToBlockId: blk?.blockId);
+      return;
+    }
     final targetCtx = entry.key.currentContext;
     if (targetCtx != null) {
       setState(() => _activeHeadingTitle = entry.title);
@@ -1757,7 +2006,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     ThaiTextProtectionProvider thaiProtection, {
     String? activeAudioBlockId,
   }) {
-    final blocks = passage.blocks;
+    final pageUnits = _currentPage?.units ?? const <IbnKathirUnit>[];
     final widgets = <Widget>[];
     final h2KeyByIndex = <int, GlobalKey>{
       for (final entry in _tocEntries) entry.blockIndex: entry.key,
@@ -1771,17 +2020,16 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
         blk?.blockId != null &&
         blk!.blockId == activeAudioBlockId;
 
-    var i = 0;
-    while (i < blocks.length) {
-      final b = blocks[i];
-      final blockIdx = i;
+    for (final unit in pageUnits) {
+      final b = unit.primaryBlock;
+      final blockIdx = unit.primaryIndex;
 
-      if (b.type == 'h1') {
+      if (unit.kind == IbnKathirUnitKind.heading && b.type == 'h1') {
         final formatted = formatIbnKathirHeading(
           b.text,
           surahId: widget.surahId,
           lang: _tafsirLang,
-          blockIdx: i,
+          blockIdx: blockIdx,
         );
         void onTapH1() => _openBlockActionSheet(
               passage: passage,
@@ -1825,16 +2073,15 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
             ),
           ),
         );
-        i++;
         continue;
       }
 
-      if (b.type == 'h2') {
+      if (unit.kind == IbnKathirUnitKind.heading) {
         final formatted = formatIbnKathirHeading(
           b.text,
           surahId: widget.surahId,
           lang: _tafsirLang,
-          blockIdx: i,
+          blockIdx: blockIdx,
         );
         void onTapH2() => _openBlockActionSheet(
               passage: passage,
@@ -1850,7 +2097,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
             palette: palette,
             blockId: b.blockId,
             child: Container(
-              key: h2KeyByIndex[i],
+              key: h2KeyByIndex[blockIdx],
               margin: const EdgeInsets.only(top: 24, bottom: 12),
               padding: const EdgeInsets.only(left: 12, top: 2, bottom: 2),
               decoration: BoxDecoration(
@@ -1876,20 +2123,30 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
             ),
           ),
         );
-        i++;
         continue;
       }
 
-      if (b.type == 'ar') {
-        final next = (i + 1 < blocks.length) ? blocks[i + 1] : null;
-        final paired = (next != null && next.type == 'p')
-            ? splitIbnKathirLeadingTranslation(next.text)
-            : null;
+      if (unit.kind == IbnKathirUnitKind.arCard) {
+        final next = unit.pairedBlock;
+        final nextIdx = unit.pairedIndex;
+        final paired = unit.pairedTranslation;
         final nextActive =
             paired != null && next != null && isBlockActive(next);
-        bool inPairedTrans = true;
-        if (nextActive && paired.rest.isNotEmpty) {
-          final transLen = paired.transText.length + (paired.ayahRef?.length ?? 0);
+        final arCombined = paired != null
+            ? '${b.text}\n${paired.transText}${paired.ayahRef != null ? ' (${paired.ayahRef})' : ''}'
+            : b.text;
+
+        void onTapAr() => _openBlockActionSheet(
+              passage: passage,
+              blockId: b.blockId,
+              blockIndex: blockIdx,
+              rawText: arCombined,
+              palette: palette,
+            );
+
+        if (nextActive && paired.rest.isNotEmpty && nextIdx != null) {
+          final transLen =
+              paired.transText.length + (paired.ayahRef?.length ?? 0);
           final restLen = paired.rest.length;
           final totalLen = transLen + restLen;
           final transFrac = totalLen > 0
@@ -1899,21 +2156,59 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
           final span = (next.blockId != null && audio != null)
               ? audio.blockTimeSpan(next.blockId!)
               : null;
-          if (span != null && audio != null) {
-            final progress =
-                ((audio.currentTime - span.start) / (span.end - span.start))
-                    .clamp(0.0, 1.0);
-            inPairedTrans = progress < transFrac;
-          } else {
-            inPairedTrans = false;
+
+          if (audio != null && span != null) {
+            widgets.add(
+              ValueListenableBuilder<double>(
+                valueListenable: audio.positionNotifier,
+                builder: (_, posSec, _) {
+                  final progress =
+                      ((posSec - span.start) / (span.end - span.start))
+                          .clamp(0.0, 1.0);
+                  final inPairedTrans = progress < transFrac;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildArabicQuoteCard(
+                        arabicText: b.text,
+                        paired: paired,
+                        palette: palette,
+                        thaiProtection: thaiProtection,
+                        isAudioActive: isBlockActive(b) || inPairedTrans,
+                        isSaved: isBlockSaved(b, blockIdx),
+                        blockId: b.blockId,
+                        onTapBlock: onTapAr,
+                      ),
+                      _wrapAudioHighlight(
+                        isActive: !inPairedTrans,
+                        isSaved: isBlockSaved(next, nextIdx),
+                        palette: palette,
+                        blockId: next.blockId,
+                        child: _buildProseParagraph(
+                          text: paired.rest,
+                          palette: palette,
+                          thaiProtection: thaiProtection,
+                          onTapBlock: () => _openBlockActionSheet(
+                            passage: passage,
+                            blockId: next.blockId,
+                            blockIndex: nextIdx,
+                            rawText: paired.rest,
+                            palette: palette,
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            );
+            continue;
           }
         }
+
         final arActive = isBlockActive(b) ||
-            (nextActive && (paired.rest.isEmpty || inPairedTrans));
-        final restActive = nextActive && paired.rest.isNotEmpty && !inPairedTrans;
-        final arCombined = paired != null
-            ? '${b.text}\n${paired.transText}${paired.ayahRef != null ? ' (${paired.ayahRef})' : ''}'
-            : b.text;
+            (nextActive && (paired.rest.isEmpty));
+        final restActive = nextActive && paired.rest.isNotEmpty;
 
         widgets.add(
           _buildArabicQuoteCard(
@@ -1924,43 +2219,31 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
             isAudioActive: arActive,
             isSaved: isBlockSaved(b, blockIdx),
             blockId: b.blockId,
-            onTapBlock: () => _openBlockActionSheet(
-              passage: passage,
-              blockId: b.blockId,
-              blockIndex: blockIdx,
-              rawText: arCombined,
-              palette: palette,
-            ),
+            onTapBlock: onTapAr,
           ),
         );
 
-        if (paired != null) {
-          if (paired.rest.isNotEmpty) {
-            final nextIdx = i + 1;
-            widgets.add(
-              _wrapAudioHighlight(
-                isActive: restActive,
-                isSaved: isBlockSaved(next, nextIdx),
+        if (paired != null && paired.rest.isNotEmpty && nextIdx != null) {
+          widgets.add(
+            _wrapAudioHighlight(
+              isActive: restActive,
+              isSaved: isBlockSaved(next, nextIdx),
+              palette: palette,
+              blockId: next?.blockId,
+              child: _buildProseParagraph(
+                text: paired.rest,
                 palette: palette,
-                blockId: next?.blockId,
-                child: _buildProseParagraph(
-                  text: paired.rest,
+                thaiProtection: thaiProtection,
+                onTapBlock: () => _openBlockActionSheet(
+                  passage: passage,
+                  blockId: next?.blockId,
+                  blockIndex: nextIdx,
+                  rawText: paired.rest,
                   palette: palette,
-                  thaiProtection: thaiProtection,
-                  onTapBlock: () => _openBlockActionSheet(
-                    passage: passage,
-                    blockId: next?.blockId,
-                    blockIndex: nextIdx,
-                    rawText: paired.rest,
-                    palette: palette,
-                  ),
                 ),
               ),
-            );
-          }
-          i += 2;
-        } else {
-          i++;
+            ),
+          );
         }
         continue;
       }
@@ -1985,7 +2268,6 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
           ),
         ),
       );
-      i++;
     }
 
     return widgets;
@@ -2312,8 +2594,8 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
               child: Container(height: 2, color: palette.primary),
             ),
           ),
-          // Current h2 section pill -> Table of Contents sheet
-          if (_tocEntries.isNotEmpty)
+          // Current page / h2 section pill -> Table of Contents / Page Outline sheet
+          if (_pages.length > 1 || _tocEntries.isNotEmpty)
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -2342,7 +2624,11 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          _activeHeadingTitle ?? _tocEntries.first.title,
+                          _currentPage?.sectionTitle ??
+                              _activeHeadingTitle ??
+                              (_tocEntries.isNotEmpty
+                                  ? _tocEntries.first.title
+                                  : ''),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.sarabun(
@@ -2354,9 +2640,13 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        widget.isThai
-                            ? 'สารบัญ (${_tocEntries.length})'
-                            : 'TOC (${_tocEntries.length})',
+                        _pages.length > 1
+                            ? (widget.isThai
+                                ? 'หน้า ${_currentPageIndex + 1}/${_pages.length}'
+                                : 'Page ${_currentPageIndex + 1}/${_pages.length}')
+                            : (widget.isThai
+                                ? 'สารบัญ (${_tocEntries.length})'
+                                : 'TOC (${_tocEntries.length})'),
                         style: GoogleFonts.sarabun(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
@@ -2556,7 +2846,8 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
         sync.state.audioSurahId == widget.surahId &&
         audio.hasAudioForPassage(widget.surahId, savedAudioKey);
 
-    final topPadding = _tocEntries.isNotEmpty ? 104.0 : 66.0;
+    final showSectionStrip = _pages.length > 1 || _tocEntries.isNotEmpty;
+    final topPadding = showSectionStrip ? 104.0 : 66.0;
     final bottomPadding = dockVisible ? 156.0 : 48.0;
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
@@ -2696,10 +2987,11 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                       ],
                     ),
                   ),
-                // Subtle passage metadata strip
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Wrap(
+                // Full passage metadata strip on Page 1; compact page banner on Page 2+
+                if (_currentPageIndex == 0 || _pages.length <= 1)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Wrap(
                     spacing: 8,
                     runSpacing: 6,
                     alignment: WrapAlignment.center,
@@ -2811,14 +3103,191 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                         ),
                     ],
                   ),
-                ),
+                )
+                else if (_currentPage != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 14),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: palette.border.withValues(alpha: 0.75),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.primarySoft,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            widget.isThai
+                                ? 'หน้า ${_currentPageIndex + 1} / ${_pages.length}'
+                                : 'Page ${_currentPageIndex + 1} / ${_pages.length}',
+                            style: GoogleFonts.sarabun(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: palette.primary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _currentPage!.sectionTitle +
+                                (_currentPage!.isContinuation
+                                    ? (widget.isThai ? ' (ต่อ)' : ' (cont.)')
+                                    : ''),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.sarabun(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: palette.ink,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          widget.isThai
+                              ? '~${_currentPage!.estMinutes} นาที'
+                              : '~${_currentPage!.estMinutes}m',
+                          style: GoogleFonts.sarabun(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: palette.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ..._buildBlockWidgets(
                   passage,
                   palette,
                   thaiProtection,
                   activeAudioBlockId: activeAudioBlockId,
                 ),
-                _buildPassageNavigator(palette),
+                if (_pages.length > 1)
+                  Container(
+                    margin: const EdgeInsets.only(top: 18, bottom: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: palette.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 44,
+                            child: OutlinedButton(
+                              onPressed: _currentPageIndex > 0
+                                  ? () => _goToPage(_currentPageIndex - 1)
+                                  : null,
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: palette.primary,
+                                disabledForegroundColor:
+                                    palette.muted.withValues(alpha: 0.45),
+                                side: BorderSide(
+                                  color: _currentPageIndex > 0
+                                      ? palette.primary.withValues(alpha: 0.4)
+                                      : palette.border,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              child: Text(
+                                widget.isThai ? '← หน้าก่อน' : '← Prev',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.sarabun(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => _openTocSheet(palette),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 10,
+                              ),
+                              child: Text(
+                                widget.isThai
+                                    ? 'หน้า ${_currentPageIndex + 1} / ${_pages.length}'
+                                    : '${_currentPageIndex + 1} / ${_pages.length}',
+                                style: GoogleFonts.sarabun(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: palette.inkStrong,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: SizedBox(
+                            height: 44,
+                            child: ElevatedButton(
+                              onPressed: _currentPageIndex < _pages.length - 1
+                                  ? () => _goToPage(_currentPageIndex + 1)
+                                  : null,
+                              style: ElevatedButton.styleFrom(
+                                elevation: 0,
+                                backgroundColor: palette.primary,
+                                foregroundColor: Colors.white,
+                                disabledBackgroundColor:
+                                    palette.border.withValues(alpha: 0.45),
+                                disabledForegroundColor:
+                                    palette.muted.withValues(alpha: 0.55),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              child: Text(
+                                widget.isThai ? 'หน้าถัดไป →' : 'Next →',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.sarabun(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_pages.length <= 1 ||
+                    _currentPageIndex >= _pages.length - 1)
+                  _buildPassageNavigator(palette),
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
