@@ -155,6 +155,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
   String _paperTone = 'system';
 
   bool _barsVisible = true;
+  bool _dockCollapsed = false;
   double _lastScrollOffset = 0.0;
   double _scrollProgress = 0.0;
 
@@ -2861,6 +2862,9 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     final dockVisible = kEnableIbnKathirBookAudio &&
         audio.track != null &&
         audio.phase != TafsirAudioPhase.idle;
+    final dockShowing = dockVisible && _barsVisible && !_dockCollapsed;
+    final showMiniAudioPill =
+        dockVisible && !dockShowing && (audio.isPlaying || _dockCollapsed);
     final showFollowPill = dockVisible &&
         audio.activeBlockId != null &&
         !audio.followEnabled;
@@ -2896,7 +2900,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
         child: Scaffold(
           backgroundColor: palette.background,
           body: SafeArea(
-            bottom: !dockVisible,
+            bottom: !dockShowing,
             child: Stack(
               children: [
                 Positioned.fill(child: _buildBodyState(palette)),
@@ -2920,9 +2924,9 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                 ),
                 if (showFollowPill)
                   Positioned(
-                    bottom: 132,
+                    bottom: dockShowing ? 132 : 20,
                     left: 0,
-                    right: 0,
+                    right: showMiniAudioPill ? 108 : 0,
                     child: Center(
                       child: Material(
                         color: palette.primary,
@@ -2967,20 +2971,106 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    child: IbnKathirAudioDock(
-                      audio: audio,
-                      sync: sync,
-                      palette: audioPalette,
-                      isThai: widget.isThai,
-                      onLocateActive: _handleLocateActiveAudio,
-                      onPrevPassage: _hasAdjacentAudioPassage(-1) ||
-                              (audio.phase == TafsirAudioPhase.tafsir &&
-                                  audio.currentTime > 5.0)
-                          ? () => _stepAudioPassage(-1)
-                          : null,
-                      onNextPassage: _hasAdjacentAudioPassage(1)
-                          ? () => _stepAudioPassage(1)
-                          : null,
+                    child: AnimatedSlide(
+                      offset: dockShowing ? Offset.zero : const Offset(0, 1),
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      child: AnimatedOpacity(
+                        opacity: dockShowing ? 1.0 : 0.0,
+                        duration: const Duration(milliseconds: 180),
+                        child: IgnorePointer(
+                          ignoring: !dockShowing,
+                          child: IbnKathirAudioDock(
+                            audio: audio,
+                            sync: sync,
+                            palette: audioPalette,
+                            isThai: widget.isThai,
+                            onLocateActive: _handleLocateActiveAudio,
+                            onMinimize: () =>
+                                setState(() => _dockCollapsed = true),
+                            onPrevPassage: _hasAdjacentAudioPassage(-1) ||
+                                    (audio.phase == TafsirAudioPhase.tafsir &&
+                                        audio.currentTime > 5.0)
+                                ? () => _stepAudioPassage(-1)
+                                : null,
+                            onNextPassage: _hasAdjacentAudioPassage(1)
+                                ? () => _stepAudioPassage(1)
+                                : null,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (showMiniAudioPill)
+                  Positioned(
+                    right: 14,
+                    bottom: 14,
+                    child: Material(
+                      color: palette.surface.withValues(alpha: 0.96),
+                      borderRadius: BorderRadius.circular(999),
+                      elevation: 5,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: audio.isPlaying
+                                ? palette.primary.withValues(alpha: 0.5)
+                                : palette.border,
+                          ),
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => setState(() {
+                            _dockCollapsed = false;
+                            _barsVisible = true;
+                          }),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(5, 4, 10, 4),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: () =>
+                                      unawaited(audio.togglePlayPause()),
+                                  child: Container(
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      color: audio.isPlaying
+                                          ? palette.primary
+                                          : palette.gold,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      audio.isPlaying
+                                          ? Icons.pause_rounded
+                                          : Icons.play_arrow_rounded,
+                                      size: 16,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  formatTafsirAudioTime(audio.currentTime),
+                                  style: GoogleFonts.sarabun(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: palette.inkStrong,
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                Icon(
+                                  Icons.keyboard_arrow_up_rounded,
+                                  size: 15,
+                                  color: palette.muted,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
               ],

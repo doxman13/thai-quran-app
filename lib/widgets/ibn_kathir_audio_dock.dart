@@ -47,6 +47,7 @@ class IbnKathirAudioDock extends StatelessWidget {
   final VoidCallback onLocateActive;
   final VoidCallback? onPrevPassage;
   final VoidCallback? onNextPassage;
+  final VoidCallback? onMinimize;
 
   const IbnKathirAudioDock({
     super.key,
@@ -57,6 +58,7 @@ class IbnKathirAudioDock extends StatelessWidget {
     required this.onLocateActive,
     this.onPrevPassage,
     this.onNextPassage,
+    this.onMinimize,
   });
 
   String _phaseLabel() {
@@ -542,6 +544,29 @@ class IbnKathirAudioDock extends StatelessWidget {
             ),
           ),
         ),
+        if (onMinimize != null) ...[
+          const SizedBox(width: 4),
+          Tooltip(
+            message: isThai ? 'ซ่อนตัวเล่น' : 'Hide player',
+            child: InkWell(
+              onTap: onMinimize,
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsets.all(5.5),
+                decoration: BoxDecoration(
+                  color: palette.background,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: palette.border),
+                ),
+                child: Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 15,
+                  color: palette.muted,
+                ),
+              ),
+            ),
+          ),
+        ],
       ],
     );
 
