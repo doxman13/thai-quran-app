@@ -2682,52 +2682,52 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                             : '~${passage.estMinutes} min read',
                       ),
                       if (hasAudio)
-                        InkWell(
-                          onTap: () {
-                            if (isThisTrack) {
-                              unawaited(audio.togglePlayPause());
-                            } else {
-                              unawaited(audio.playTrack(_trackForPassage(passage)));
-                            }
-                          },
-                          borderRadius: BorderRadius.circular(999),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 4.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isThisPlaying
-                                  ? palette.primary
-                                  : palette.primary.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  isThisPlaying
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
-                                  size: 15,
-                                  color: isThisPlaying
-                                      ? Colors.white
-                                      : palette.primary,
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: SizedBox(
+                            height: 40,
+                            child: ElevatedButton.icon(
+                              onPressed: () {
+                                if (isThisTrack) {
+                                  unawaited(audio.togglePlayPause());
+                                } else {
+                                  unawaited(
+                                    audio.playTrack(_trackForPassage(passage)),
+                                  );
+                                }
+                              },
+                              style: ElevatedButton.styleFrom(
+                                elevation: 0,
+                                backgroundColor: isThisPlaying
+                                    ? palette.primary
+                                    : palette.gold,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
                                 ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  isThisPlaying
-                                      ? (widget.isThai ? 'กำลังฟัง' : 'Playing')
-                                      : (widget.isThai ? 'ฟังเสียง' : 'Listen'),
-                                  style: GoogleFonts.sarabun(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: isThisPlaying
-                                        ? Colors.white
-                                        : palette.primary,
-                                  ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(999),
                                 ),
-                              ],
+                              ),
+                              icon: Icon(
+                                isThisPlaying
+                                    ? Icons.pause_circle_filled_rounded
+                                    : Icons.play_circle_filled_rounded,
+                                size: 19,
+                              ),
+                              label: Text(
+                                isThisPlaying
+                                    ? (widget.isThai
+                                        ? 'กำลังฟังเสียงบรรยาย'
+                                        : 'Playing audio')
+                                    : (widget.isThai
+                                        ? 'ฟังเสียงบรรยาย · ~${passage.estMinutes} นาที'
+                                        : 'Listen · ~${passage.estMinutes} min'),
+                                style: GoogleFonts.sarabun(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                             ),
                           ),
                         ),

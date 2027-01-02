@@ -27,6 +27,9 @@ import '../providers/stats_provider.dart';
 import '../providers/supabase_provider.dart';
 import '../providers/thai_text_protection_provider.dart';
 import '../services/app_update_service.dart';
+import '../services/ibn_kathir_audio_controller.dart';
+import '../services/tafsir_book_audio_service.dart';
+import '../services/tafsir_book_sync_service.dart';
 import '../shared/shared.dart';
 import '../theme/app_theme.dart';
 import '../theme/arabic_reading_typography.dart';
@@ -39,6 +42,7 @@ import 'goals_screen.dart';
 import 'hifz_landing_screen.dart';
 import 'hifz_memorize_screen.dart';
 import 'hifz_wizard_setup_screen.dart';
+import 'ibn_kathir_reader_screen.dart';
 import 'mushaf_reader_screen.dart';
 import 'reading_screen.dart';
 import 'settings_screen.dart';
@@ -373,12 +377,14 @@ class _ModeSelectionCard extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
+  final String? badgeText;
   final VoidCallback onTap;
 
   const _ModeSelectionCard({
     required this.icon,
     required this.title,
     required this.subtitle,
+    this.badgeText,
     required this.onTap,
   });
 
@@ -391,49 +397,82 @@ class _ModeSelectionCard extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppTheme.radius),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppTheme.radius),
-            border: Border.all(color: colorScheme.outline),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  icon,
-                  size: 24,
-                  color: colorScheme.onPrimaryContainer,
+        child: Stack(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppTheme.radius),
+                border: Border.all(
+                  color: badgeText != null
+                      ? const Color(0xFF8A6530).withValues(alpha: 0.45)
+                      : colorScheme.outline,
                 ),
               ),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: GoogleFonts.notoSansThai(
-                  color: colorScheme.onSurface,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colorScheme.primaryContainer,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      icon,
+                      size: 24,
+                      color: colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.notoSansThai(
+                      color: colorScheme.onSurface,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.notoSansThai(
+                      color: colorScheme.onSurfaceVariant,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (badgeText != null)
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF8A6530),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    badgeText!,
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                      height: 1.2,
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                textAlign: TextAlign.center,
-                style: GoogleFonts.notoSansThai(
-                  color: colorScheme.onSurfaceVariant,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
+          ],
         ),
       ),
     );
@@ -1511,6 +1550,20 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 12),
               Row(
                 children: [
+                  if (kEnableIbnKathirBookAudio) ...[
+                    Expanded(
+                      child: _ModeSelectionCard(
+                        icon: Icons.auto_stories_outlined,
+                        title: isThai
+                            ? 'ตัฟซีร อิบนุ กะษีร (ฉบับย่อ)'
+                            : 'Tafsir Ibn Kathir',
+                        subtitle: isThai ? 'อ่านและฟังเสียง' : 'Read & Listen',
+                        badgeText: isThai ? 'ใหม่' : 'NEW',
+                        onTap: () => Navigator.pop(sheetContext, 'tafsir'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                  ],
                   Expanded(
                     child: _ModeSelectionCard(
                       icon: Icons.psychology_outlined,
@@ -1548,6 +1601,23 @@ class _HomeScreenState extends State<HomeScreen> {
         pageNumber,
         surahContext: surah,
         highlightedVerseKey: '$surah:$verse',
+      );
+      return;
+    }
+    if (destination == 'tafsir') {
+      final isThai = context.read<SettingsProvider>().languageCode == 'th';
+      final surahName = surahDisplayName(surahId, isThai: isThai);
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => IbnKathirReaderScreen(
+            surahId: surah,
+            surahName: surahName,
+            initialVerseId: '$verse',
+            isThai: isThai,
+            tafsirLang: isThai ? 'th' : 'en',
+          ),
+        ),
       );
       return;
     }
@@ -2361,6 +2431,16 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
 
+          if (kEnableIbnKathirBookAudio) ...[
+            const SizedBox(height: 14),
+            _wrapHomeSection(
+              _buildIbnKathirHomeCard(
+                appColors: appColors,
+                isThai: isThai,
+              ),
+            ),
+          ],
+
           if (_activeHifzSession != null) ...[
             const SizedBox(height: 16),
             _wrapHomeSection(
@@ -2715,6 +2795,221 @@ class _HomeScreenState extends State<HomeScreen> {
             }
           : null,
       onSignInTap: !isSignedIn ? () => AuthBottomSheet.show(context) : null,
+    );
+  }
+
+  Widget _buildIbnKathirHomeCard({
+    required AppThemeColors appColors,
+    required bool isThai,
+  }) {
+    final sync = context.watch<TafsirBookSyncService>();
+    final audio = context.watch<IbnKathirAudioController>();
+    final state = sync.state;
+    final hasAudioHistory =
+        state.audioSurahId != null && state.audioPassageKey != null;
+    final hasReadHistory =
+        state.lastSurahId != null && state.lastPassageKey != null;
+
+    final int targetSurah = hasAudioHistory
+        ? state.audioSurahId!
+        : (hasReadHistory ? state.lastSurahId! : 1);
+    final String targetSurahName =
+        surahDisplayName(targetSurah.toString(), isThai: isThai);
+    final String subtitle = hasAudioHistory
+        ? (isThai
+            ? 'ฟังต่อ · ซูเราะฮฺ$targetSurahName'
+            : 'Continue listening · $targetSurahName')
+        : hasReadHistory
+            ? (isThai
+                ? 'อ่านต่อ · ซูเราะฮฺ$targetSurahName${state.lastVerseRange != null ? ' (${state.lastVerseRange})' : ''}'
+                : 'Continue reading · $targetSurahName')
+            : (isThai
+                ? 'อ่านและฟังเสียงบรรยายตัฟซีรทั้ง 114 ซูเราะฮฺ'
+                : 'Read & listen to Tafsir across 114 Surahs');
+
+    final bool canPlayNow = isThai &&
+        (hasAudioHistory
+            ? audio.hasAudioForPassage(
+                state.audioSurahId!,
+                state.audioPassageKey!,
+              )
+            : audio.hasAudioForPassage(1, '001_001_001'));
+
+    void openReader() {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => IbnKathirReaderScreen(
+            surahId: targetSurah,
+            surahName: targetSurahName,
+            initialVerseId: '1',
+            isThai: isThai,
+            tafsirLang: isThai ? 'th' : 'en',
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: appColors.mushafGoldSoft.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: appColors.mushafGold.withValues(alpha: 0.28),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: appColors.mushafGold.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.auto_stories_rounded,
+                  size: 19,
+                  color: appColors.mushafGold,
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            isThai
+                                ? 'ตัฟซีร อิบนุ กะษีร (ฉบับย่อ)'
+                                : 'Tafsir Ibn Kathir',
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.notoSansThai(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: appColors.textStrong,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: appColors.mushafGold,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            isThai ? 'ใหม่' : 'NEW',
+                            style: GoogleFonts.notoSansThai(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                              height: 1.2,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.notoSansThai(
+                        fontSize: 12,
+                        color: appColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: openReader,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: appColors.primary,
+                    side: BorderSide(
+                      color: appColors.primary.withValues(alpha: 0.35),
+                    ),
+                    backgroundColor: appColors.surface.withValues(alpha: 0.8),
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                  ),
+                  icon: const Icon(Icons.menu_book_rounded, size: 16),
+                  label: Text(
+                    isThai ? 'เปิดอ่าน' : 'Read',
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              if (canPlayNow) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      final pKey = hasAudioHistory
+                          ? state.audioPassageKey!
+                          : '001_001_001';
+                      final vRange =
+                          hasAudioHistory ? (state.lastVerseRange ?? '1:1') : '1:1';
+                      unawaited(
+                        audio.playTrack(
+                          TafsirActiveTrack(
+                            surahId: targetSurah,
+                            passageKey: pKey,
+                            verseRange: vRange,
+                            startAyah: 1,
+                            verses: const <String>[],
+                          ),
+                        ),
+                      );
+                      openReader();
+                    },
+                    style: ElevatedButton.styleFrom(
+                      elevation: 0,
+                      backgroundColor: appColors.primary,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                    ),
+                    icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                    label: Text(
+                      hasAudioHistory
+                          ? (isThai ? 'ฟังต่อ' : 'Resume')
+                          : (isThai ? 'เริ่มฟัง' : 'Listen'),
+                      style: GoogleFonts.notoSansThai(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -3132,6 +3427,23 @@ class _HomeScreenState extends State<HomeScreen> {
     final settings = context.read<SettingsProvider>();
     final isThai = settings.languageCode == 'th';
     final surahName = surahDisplayName(sId, isThai: isThai);
+
+    if (mode == 'tafsir') {
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => IbnKathirReaderScreen(
+            surahId: link.surahNumber,
+            surahName: surahName,
+            initialVerseId: '1',
+            isThai: isThai,
+            tafsirLang: isThai ? 'th' : 'en',
+          ),
+        ),
+      );
+      return;
+    }
 
     if (mode == 'hifz') {
       if (!mounted) return;

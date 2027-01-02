@@ -23,7 +23,9 @@ import '../theme/app_theme.dart';
 import '../shared/shared.dart';
 import '../widgets/voice_search_sheet.dart';
 import '../services/offline_quran_database_service.dart';
+import '../services/tafsir_book_audio_service.dart';
 import 'hifz_wizard_setup_screen.dart';
+import 'ibn_kathir_reader_screen.dart';
 import 'topic_verses_screen.dart';
 import 'mushaf_reader_screen.dart';
 import 'topics_screen.dart';
@@ -900,6 +902,117 @@ class BrowseScreenState extends State<BrowseScreen> {
                     ),
                   ),
                 ),
+                if (kEnableIbnKathirBookAudio) ...[
+                  const SizedBox(height: 10),
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(AppTheme.radius),
+                      onTap: () {
+                        Navigator.pop(modalCtx);
+                        final sId = int.tryParse(surahId) ?? 1;
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => IbnKathirReaderScreen(
+                              surahId: sId,
+                              surahName: surahDisplayName(surahId, isThai: isThai),
+                              initialVerseId: '1',
+                              isThai: isThai,
+                              tafsirLang: isThai ? 'th' : 'en',
+                            ),
+                          ),
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF8A6530).withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(AppTheme.radius),
+                          border: Border.all(
+                            color: const Color(0xFF8A6530).withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF8A6530),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(
+                                Icons.headphones_rounded,
+                                size: 20,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          isThai
+                                              ? 'ตัฟซีร อิบนุ กะษีร (ฉบับย่อ)'
+                                              : 'Tafsir Ibn Kathir',
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.notoSansThai(
+                                            fontSize: 14.5,
+                                            fontWeight: FontWeight.bold,
+                                            color: colors.textStrong,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 1.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF8A6530),
+                                          borderRadius: BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          isThai ? 'ใหม่' : 'NEW',
+                                          style: GoogleFonts.notoSansThai(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                            height: 1.2,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    isThai
+                                        ? 'อ่านและฟังเสียงบรรยายตัฟซีรทั้งซูเราะฮฺ'
+                                        : 'Read & listen to full Surah tafsir audio',
+                                    style: GoogleFonts.notoSansThai(
+                                      fontSize: 12,
+                                      color: colors.foreground.withValues(alpha: 0.65),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              Icons.arrow_forward_ios_rounded,
+                              size: 14,
+                              color: colors.foreground.withValues(alpha: 0.4),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Material(
                   color: Colors.transparent,
@@ -1180,6 +1293,104 @@ class BrowseScreenState extends State<BrowseScreen> {
                     ),
                   ),
                 ),
+                if (kEnableIbnKathirBookAudio) ...[
+                  const SizedBox(height: 10),
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(AppTheme.radius),
+                      onTap: () {
+                        Navigator.pop(modalCtx);
+                        final sId = int.tryParse(startSurahId) ?? 1;
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => IbnKathirReaderScreen(
+                              surahId: sId,
+                              surahName: surahDisplayName(startSurahId, isThai: isThai),
+                              initialVerseId: startAyah,
+                              isThai: isThai,
+                              tafsirLang: isThai ? 'th' : 'en',
+                            ),
+                          ),
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF8A6530).withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(AppTheme.radius),
+                          border: Border.all(
+                            color: const Color(0xFF8A6530).withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF8A6530),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Icon(Icons.headphones_rounded, size: 20, color: Colors.white),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          isThai
+                                              ? 'ตัฟซีร อิบนุ กะษีร (ฉบับย่อ)'
+                                              : 'Tafsir Ibn Kathir',
+                                          overflow: TextOverflow.ellipsis,
+                                          style: GoogleFonts.notoSansThai(
+                                            fontSize: 14.5,
+                                            fontWeight: FontWeight.bold,
+                                            color: colors.textStrong,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF8A6530),
+                                          borderRadius: BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          isThai ? 'ใหม่' : 'NEW',
+                                          style: GoogleFonts.notoSansThai(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                            height: 1.2,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    isThai ? 'อ่านและฟังเสียงบรรยายตัฟซีร' : 'Read & listen to tafsir audio',
+                                    style: GoogleFonts.notoSansThai(
+                                      fontSize: 12,
+                                      color: colors.foreground.withValues(alpha: 0.65),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(Icons.arrow_forward_ios_rounded, size: 14, color: colors.foreground.withValues(alpha: 0.4)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

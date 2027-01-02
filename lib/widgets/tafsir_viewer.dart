@@ -9,7 +9,9 @@ import '../providers/settings_provider.dart';
 import '../providers/thai_text_protection_provider.dart';
 import '../providers/translation_manager_provider.dart';
 import '../screens/ibn_kathir_reader_screen.dart';
+import '../services/ibn_kathir_audio_controller.dart';
 import '../services/ibn_kathir_tafsir_service.dart';
+import '../services/tafsir_book_audio_service.dart';
 import '../services/tazkirul_tafsir_service.dart';
 import '../shared/quran_translation_helper.dart';
 import '../theme/app_theme.dart';
@@ -870,30 +872,137 @@ class _TafsirViewerState extends State<TafsirViewer> {
           ),
         ],
         const SizedBox(height: 14),
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            onPressed: () => unawaited(_openIbnKathirBookReader()),
-            style: ElevatedButton.styleFrom(
-              elevation: 0,
-              backgroundColor: colors.primary,
-              foregroundColor: colors.textInverse,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            icon: const Icon(Icons.menu_book_rounded, size: 18),
-            label: Text(
-              widget.isThai
-                  ? 'เปิดอ่านเต็มหน้าจอ (โหมดหนังสือ)'
-                  : 'Open Full-Screen Book Mode',
-              style: GoogleFonts.notoSansThai(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
+        Builder(
+          builder: (ctx) {
+            final audio = kEnableIbnKathirBookAudio
+                ? ctx.watch<IbnKathirAudioController>()
+                : null;
+            final passageKey = passage.passageKeyFor(_surahNum);
+            final hasAudio = audio != null &&
+                isContentThai &&
+                audio.hasAudioForPassage(_surahNum, passageKey);
+            final isPlayingThis = hasAudio &&
+                audio.track?.passageKey == passageKey &&
+                audio.isPlaying;
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (hasAudio) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        if (audio.track?.passageKey == passageKey) {
+                          unawaited(audio.togglePlayPause());
+                        } else {
+                          unawaited(
+                            audio.playTrack(
+                              TafsirActiveTrack(
+                                surahId: _surahNum,
+                                passageKey: passageKey,
+                                verseRange: passage.verseRange,
+                                startAyah: passage.startAyah,
+                                verses: passage.verses,
+                              ),
+                            ),
+                          );
+                        }
+                        unawaited(_openIbnKathirBookReader());
+                      },
+                      style: ElevatedButton.styleFrom(
+                        elevation: 0,
+                        backgroundColor: colors.mushafGold,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12.5,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: Icon(
+                        isPlayingThis
+                            ? Icons.pause_circle_filled_rounded
+                            : Icons.play_circle_filled_rounded,
+                        size: 20,
+                      ),
+                      label: Text(
+                        isPlayingThis
+                            ? (widget.isThai
+                                ? 'กำลังฟังเสียงตัฟซีร (แตะเพื่อเปิด)'
+                                : 'Playing audio (tap to open)')
+                            : (widget.isThai
+                                ? 'ฟังเสียงตัฟซีร · ~${passage.estMinutes} นาที'
+                                : 'Listen to Tafsir · ~${passage.estMinutes} min'),
+                        style: GoogleFonts.notoSansThai(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                SizedBox(
+                  width: double.infinity,
+                  child: hasAudio
+                      ? OutlinedButton.icon(
+                          onPressed: () => unawaited(_openIbnKathirBookReader()),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: colors.primary,
+                            side: BorderSide(
+                              color: colors.primary.withValues(alpha: 0.4),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 11,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: const Icon(Icons.menu_book_rounded, size: 18),
+                          label: Text(
+                            widget.isThai
+                                ? 'เปิดอ่านเต็มหน้าจอ (โหมดหนังสือ)'
+                                : 'Open Full-Screen Book Mode',
+                            style: GoogleFonts.notoSansThai(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        )
+                      : ElevatedButton.icon(
+                          onPressed: () => unawaited(_openIbnKathirBookReader()),
+                          style: ElevatedButton.styleFrom(
+                            elevation: 0,
+                            backgroundColor: colors.primary,
+                            foregroundColor: colors.textInverse,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          icon: const Icon(Icons.menu_book_rounded, size: 18),
+                          label: Text(
+                            widget.isThai
+                                ? 'เปิดอ่านเต็มหน้าจอ (โหมดหนังสือ)'
+                                : 'Open Full-Screen Book Mode',
+                            style: GoogleFonts.notoSansThai(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                ),
+              ],
+            );
+          },
         ),
       ],
     );
