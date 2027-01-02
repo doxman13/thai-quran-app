@@ -104,6 +104,21 @@ class IbnKathirAudioController extends ChangeNotifier {
   Map<String, double> get blockStartTimes =>
       buildBlockStartTimeMap(_syncData?.segments ?? const <TafsirSyncSegment>[]);
 
+  ({double start, double end})? blockTimeSpan(String blockId) {
+    final segs = _syncData?.segments;
+    if (segs == null || segs.isEmpty) return null;
+    double? minStart;
+    double? maxEnd;
+    for (final s in segs) {
+      if (s.blockId == blockId && s.end > s.start) {
+        if (minStart == null || s.start < minStart) minStart = s.start;
+        if (maxEnd == null || s.end > maxEnd) maxEnd = s.end;
+      }
+    }
+    if (minStart == null || maxEnd == null || maxEnd <= minStart) return null;
+    return (start: minStart, end: maxEnd);
+  }
+
   bool hasAudioForPassage(int surahId, String passageKey) {
     if (!kEnableIbnKathirBookAudio) return false;
     return _manifest?.passages.containsKey(passageKey) ?? false;

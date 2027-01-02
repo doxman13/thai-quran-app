@@ -1872,8 +1872,32 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
         final paired = (next != null && next.type == 'p')
             ? splitIbnKathirLeadingTranslation(next.text)
             : null;
+        final nextActive =
+            paired != null && next != null && isBlockActive(next);
+        bool inPairedTrans = true;
+        if (nextActive && paired.rest.isNotEmpty) {
+          final transLen = paired.transText.length + (paired.ayahRef?.length ?? 0);
+          final restLen = paired.rest.length;
+          final totalLen = transLen + restLen;
+          final transFrac = totalLen > 0
+              ? (transLen / totalLen).clamp(0.12, 0.70)
+              : 0.35;
+          final audio = _audioController;
+          final span = (next.blockId != null && audio != null)
+              ? audio.blockTimeSpan(next.blockId!)
+              : null;
+          if (span != null && audio != null) {
+            final progress =
+                ((audio.currentTime - span.start) / (span.end - span.start))
+                    .clamp(0.0, 1.0);
+            inPairedTrans = progress < transFrac;
+          } else {
+            inPairedTrans = false;
+          }
+        }
         final arActive = isBlockActive(b) ||
-            (paired != null && paired.rest.isEmpty && isBlockActive(next));
+            (nextActive && (paired.rest.isEmpty || inPairedTrans));
+        final restActive = nextActive && paired.rest.isNotEmpty && !inPairedTrans;
         final arCombined = paired != null
             ? '${b.text}\n${paired.transText}${paired.ayahRef != null ? ' (${paired.ayahRef})' : ''}'
             : b.text;
@@ -1902,7 +1926,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
             final nextIdx = i + 1;
             widgets.add(
               _wrapAudioHighlight(
-                isActive: isBlockActive(next),
+                isActive: restActive,
                 isSaved: isBlockSaved(next, nextIdx),
                 palette: palette,
                 blockId: next?.blockId,
