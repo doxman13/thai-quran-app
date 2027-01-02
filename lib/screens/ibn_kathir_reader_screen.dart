@@ -3325,12 +3325,16 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
         children: [
           Icon(icon, size: 13.5, color: palette.primary),
           const SizedBox(width: 5),
-          Text(
-            label,
-            style: GoogleFonts.sarabun(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: palette.primary,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.sarabun(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: palette.primary,
+              ),
             ),
           ),
         ],

@@ -1560,7 +1560,7 @@ class _SegmentButton extends StatelessWidget {
       borderRadius: BorderRadius.circular(999),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(vertical: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
         decoration: BoxDecoration(
           color: active ? activeColor : Colors.transparent,
           borderRadius: BorderRadius.circular(999),
@@ -1571,14 +1571,16 @@ class _SegmentButton extends StatelessWidget {
             Icon(icon,
                 size: 16, color: active ? Colors.white : inactiveTextColor),
             const SizedBox(width: 6),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.sarabun(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: active ? Colors.white : inactiveTextColor,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.sarabun(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: active ? Colors.white : inactiveTextColor,
+                ),
               ),
             ),
           ],
