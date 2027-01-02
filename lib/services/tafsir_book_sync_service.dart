@@ -511,4 +511,133 @@ class TafsirBookSyncService extends ChangeNotifier {
       debugPrint('TafsirBookSyncService.addAudioBookmark failed: $err');
     }
   }
+
+  TafsirBookmarkEntry? findBlockBookmark(String passageKey, String blockId) {
+    for (final b in _bookmarks) {
+      if (b.passageKey == passageKey && b.blockId == blockId && b.audioSec == null) {
+        return b;
+      }
+    }
+    return null;
+  }
+
+  Future<TafsirBookmarkEntry> upsertBlockBookmark({
+    required int surahId,
+    required String passageKey,
+    required String verseRange,
+    required String blockId,
+    int? blockIndex,
+    String? excerpt,
+    String? note,
+  }) async {
+    final existing = findBlockBookmark(passageKey, blockId);
+    final trimmedNote = note?.trim();
+    final finalNote = (trimmedNote != null && trimmedNote.isNotEmpty)
+        ? trimmedNote
+        : (note == null ? existing?.note : null);
+    final finalExcerpt = excerpt ?? existing?.excerpt;
+
+    if (existing != null) {
+      final updated = TafsirBookmarkEntry(
+        id: existing.id,
+        surahId: existing.surahId,
+        passageKey: existing.passageKey,
+        verseRange: existing.verseRange,
+        blockId: existing.blockId,
+        blockIndex: blockIndex ?? existing.blockIndex,
+        audioSec: existing.audioSec,
+        excerpt: finalExcerpt,
+        note: finalNote,
+        createdAt: existing.createdAt,
+      );
+      final idx = _bookmarks.indexWhere((b) => b.id == existing.id);
+      if (idx >= 0) _bookmarks[idx] = updated;
+      unawaited(_saveLocalBookmarks());
+      notifyListeners();
+
+      if (_userId.isNotEmpty && !existing.id.startsWith('local_')) {
+        try {
+          await Supabase.instance.client
+              .from('user_tafsir_bookmarks')
+              .update(<String, dynamic>{
+                'note': finalNote,
+                'excerpt': finalExcerpt,
+                'block_index': ?blockIndex,
+              })
+              .eq('id', existing.id)
+              .eq('user_id', _userId);
+        } catch (err) {
+          debugPrint('TafsirBookSyncService.upsertBlockBookmark update failed: $err');
+        }
+      }
+      return updated;
+    }
+
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final localId = 'local_${DateTime.now().microsecondsSinceEpoch}';
+    final entry = TafsirBookmarkEntry(
+      id: localId,
+      surahId: surahId,
+      passageKey: passageKey,
+      verseRange: verseRange,
+      blockId: blockId,
+      blockIndex: blockIndex,
+      excerpt: finalExcerpt,
+      note: finalNote,
+      createdAt: nowIso,
+    );
+    _bookmarks.insert(0, entry);
+    unawaited(_saveLocalBookmarks());
+    notifyListeners();
+
+    if (_userId.isEmpty) return entry;
+    try {
+      final row = await Supabase.instance.client
+          .from('user_tafsir_bookmarks')
+          .insert(<String, dynamic>{
+            'user_id': _userId,
+            'tafsir_id': kDefaultTafsirId,
+            'surah_id': surahId,
+            'passage_key': passageKey,
+            'verse_range': verseRange,
+            'block_id': blockId,
+            'block_index': blockIndex,
+            'excerpt': finalExcerpt,
+            'note': finalNote,
+          })
+          .select()
+          .single();
+      final saved =
+          TafsirBookmarkEntry.fromJson(Map<String, dynamic>.from(row));
+      final idx = _bookmarks.indexWhere((b) => b.id == localId);
+      if (idx >= 0) {
+        _bookmarks[idx] = saved;
+        unawaited(_saveLocalBookmarks());
+        notifyListeners();
+      }
+      return saved;
+    } catch (err) {
+      debugPrint('TafsirBookSyncService.upsertBlockBookmark insert failed: $err');
+      return entry;
+    }
+  }
+
+  Future<void> removeBookmark(String id) async {
+    final before = _bookmarks.length;
+    _bookmarks.removeWhere((b) => b.id == id);
+    if (_bookmarks.length == before) return;
+    unawaited(_saveLocalBookmarks());
+    notifyListeners();
+
+    if (_userId.isEmpty || id.startsWith('local_')) return;
+    try {
+      await Supabase.instance.client
+          .from('user_tafsir_bookmarks')
+          .delete()
+          .eq('id', id)
+          .eq('user_id', _userId);
+    } catch (err) {
+      debugPrint('TafsirBookSyncService.removeBookmark failed: $err');
+    }
+  }
 }

@@ -5,6 +5,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../data/offline_surah_names.dart';
 import '../providers/supabase_provider.dart';
@@ -894,15 +896,582 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     };
   }
 
+  void _showSnack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  String _formatBlockCitation(IbnKathirPassage passage, String rawText) {
+    final surahName =
+        surahDisplayName(widget.surahId.toString(), isThai: _isContentThai);
+    final header = _isContentThai
+        ? 'ตัฟซีร อิบนุ กะษีร · ซูเราะฮฺ$surahName (${passage.verseRange})'
+        : 'Tafsir Ibn Kathir · Surah $surahName (${passage.verseRange})';
+    return '$rawText\n\n— $header';
+  }
+
+  Widget _buildSelectionContextMenu(
+    BuildContext context,
+    EditableTextState editableTextState, {
+    required VoidCallback onOpenBlockMenu,
+  }) {
+    final items = List<ContextMenuButtonItem>.from(
+      editableTextState.contextMenuButtonItems,
+    );
+    items.add(
+      ContextMenuButtonItem(
+        label: _isContentThai ? 'ตัวเลือก' : 'Actions',
+        onPressed: () {
+          ContextMenuController.removeAny();
+          onOpenBlockMenu();
+        },
+      ),
+    );
+    return AdaptiveTextSelectionToolbar.buttonItems(
+      anchors: editableTextState.contextMenuAnchors,
+      buttonItems: items,
+    );
+  }
+
+  Future<void> _openBlockActionSheet({
+    required IbnKathirPassage passage,
+    required String? blockId,
+    required int blockIndex,
+    required String rawText,
+    required _ReaderPalette palette,
+  }) async {
+    if (!mounted) return;
+    final cleanText = rawText.trim();
+    if (cleanText.isEmpty) return;
+
+    final sync = context.read<TafsirBookSyncService>();
+    final audio = context.read<IbnKathirAudioController>();
+    final passageKey = passage.passageKeyFor(widget.surahId);
+    final effectiveBlockId = blockId ?? 'blk_$blockIndex';
+    final hasAudio = kEnableIbnKathirBookAudio &&
+        _isContentThai &&
+        blockId != null &&
+        audio.hasAudioForPassage(widget.surahId, passageKey);
+    final existing = sync.findBlockBookmark(passageKey, effectiveBlockId);
+    final snippet =
+        cleanText.length > 140 ? '${cleanText.substring(0, 140)}…' : cleanText;
+    final excerpt =
+        cleanText.length > 220 ? cleanText.substring(0, 220) : cleanText;
+    final isSaved = existing != null;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: palette.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: palette.border,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: palette.quoteCard,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _isContentThai
+                            ? 'ช่วงอายะฮฺ ${passage.verseRange}'
+                            : 'Verses ${passage.verseRange}',
+                        style: _readingStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: palette.gold,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        snippet,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: _readingStyle(
+                          fontSize: 13,
+                          height: 1.45,
+                          color: palette.ink,
+                        ),
+                      ),
+                      if (existing?.note?.isNotEmpty == true) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          '${_isContentThai ? 'โน้ต: ' : 'Note: '}${existing!.note!}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: _readingStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: palette.primary,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (hasAudio)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(Icons.play_arrow_rounded, color: palette.primary),
+                    title: Text(
+                      _isContentThai ? 'เล่นเสียงจากย่อหน้านี้' : 'Play from here',
+                      style: _readingStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: palette.inkStrong,
+                      ),
+                    ),
+                    onTap: () {
+                      Navigator.of(sheetCtx).pop();
+                      unawaited(
+                        audio.playFromBlock(_trackForPassage(passage), blockId),
+                      );
+                    },
+                  ),
+                ListTile(
+                  dense: true,
+                  leading: Icon(
+                    isSaved
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    color: palette.gold,
+                  ),
+                  title: Text(
+                    isSaved
+                        ? (_isContentThai ? 'ยกเลิกการบันทึก' : 'Remove bookmark')
+                        : (_isContentThai ? 'บันทึกย่อหน้านี้' : 'Bookmark block'),
+                    style: _readingStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: palette.inkStrong,
+                    ),
+                  ),
+                  onTap: () async {
+                    Navigator.of(sheetCtx).pop();
+                    if (isSaved) {
+                      await sync.removeBookmark(existing.id);
+                      _showSnack(
+                        _isContentThai ? 'ลบออกจากที่บันทึกแล้ว' : 'Bookmark removed',
+                      );
+                    } else {
+                      await sync.upsertBlockBookmark(
+                        surahId: widget.surahId,
+                        passageKey: passageKey,
+                        verseRange: passage.verseRange,
+                        blockId: effectiveBlockId,
+                        blockIndex: blockIndex,
+                        excerpt: excerpt,
+                      );
+                      _showSnack(
+                        _isContentThai ? 'บันทึกย่อหน้าแล้ว' : 'Block bookmarked',
+                      );
+                    }
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: Icon(Icons.edit_note_rounded, color: palette.primary),
+                  title: Text(
+                    existing?.note?.isNotEmpty == true
+                        ? (_isContentThai ? 'แก้ไขโน้ต' : 'Edit note')
+                        : (_isContentThai ? 'จดโน้ตส่วนตัว' : 'Add note'),
+                    style: _readingStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: palette.inkStrong,
+                    ),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    unawaited(
+                      _openBlockNoteDialog(
+                        passage: passage,
+                        passageKey: passageKey,
+                        blockId: effectiveBlockId,
+                        blockIndex: blockIndex,
+                        excerpt: excerpt,
+                        initialNote: existing?.note ?? '',
+                        palette: palette,
+                      ),
+                    );
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: Icon(Icons.copy_rounded, color: palette.ink),
+                  title: Text(
+                    _isContentThai ? 'คัดลอกข้อความ' : 'Copy text',
+                    style: _readingStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: palette.inkStrong,
+                    ),
+                  ),
+                  onTap: () async {
+                    Navigator.of(sheetCtx).pop();
+                    await Clipboard.setData(
+                      ClipboardData(text: _formatBlockCitation(passage, cleanText)),
+                    );
+                    _showSnack(
+                      _isContentThai ? 'คัดลอกข้อความแล้ว' : 'Copied to clipboard',
+                    );
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: Icon(Icons.share_rounded, color: palette.ink),
+                  title: Text(
+                    _isContentThai ? 'แชร์ข้อความ' : 'Share text',
+                    style: _readingStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: palette.inkStrong,
+                    ),
+                  ),
+                  onTap: () async {
+                    Navigator.of(sheetCtx).pop();
+                    await SharePlus.instance.share(
+                      ShareParams(text: _formatBlockCitation(passage, cleanText)),
+                    );
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.flag_outlined, color: Color(0xFFB42318)),
+                  title: Text(
+                    _isContentThai ? 'แจ้งปัญหาเสียง / ข้อความ' : 'Flag issue',
+                    style: _readingStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: const Color(0xFFB42318),
+                    ),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    unawaited(
+                      _openBlockFlagDialog(
+                        passage: passage,
+                        passageKey: passageKey,
+                        blockId: effectiveBlockId,
+                        palette: palette,
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _openBlockNoteDialog({
+    required IbnKathirPassage passage,
+    required String passageKey,
+    required String blockId,
+    required int blockIndex,
+    required String excerpt,
+    required String initialNote,
+    required _ReaderPalette palette,
+  }) async {
+    final controller = TextEditingController(text: initialNote);
+    final sync = context.read<TafsirBookSyncService>();
+    try {
+      final result = await showDialog<String>(
+        context: context,
+        builder: (dlgCtx) {
+          return AlertDialog(
+            backgroundColor: palette.surface,
+            title: Text(
+              _isContentThai ? 'โน้ตส่วนตัว' : 'Personal Note',
+              style: _readingStyle(
+                fontSize: 16.5,
+                fontWeight: FontWeight.w700,
+                color: palette.inkStrong,
+              ),
+            ),
+            content: TextField(
+              controller: controller,
+              autofocus: true,
+              maxLines: 4,
+              minLines: 2,
+              style: _readingStyle(fontSize: 14.5, color: palette.inkStrong),
+              decoration: InputDecoration(
+                hintText: _isContentThai
+                    ? 'เขียนข้อคิดหรือสิ่งที่ต้องการจำ...'
+                    : 'Write a reflection or reminder...',
+                hintStyle: _readingStyle(fontSize: 13.5, color: palette.muted),
+                filled: true,
+                fillColor: palette.background,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: palette.border),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dlgCtx).pop(),
+                child: Text(
+                  _isContentThai ? 'ยกเลิก' : 'Cancel',
+                  style: TextStyle(color: palette.muted),
+                ),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: palette.primary,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => Navigator.of(dlgCtx).pop(controller.text),
+                child: Text(_isContentThai ? 'บันทึก' : 'Save'),
+              ),
+            ],
+          );
+        },
+      );
+      if (result == null) return;
+      await sync.upsertBlockBookmark(
+        surahId: widget.surahId,
+        passageKey: passageKey,
+        verseRange: passage.verseRange,
+        blockId: blockId,
+        blockIndex: blockIndex,
+        excerpt: excerpt,
+        note: result,
+      );
+      _showSnack(_isContentThai ? 'บันทึกโน้ตแล้ว' : 'Note saved');
+    } finally {
+      controller.dispose();
+    }
+  }
+
+  Future<void> _openBlockFlagDialog({
+    required IbnKathirPassage passage,
+    required String passageKey,
+    required String blockId,
+    required _ReaderPalette palette,
+  }) async {
+    final userId = context.read<SupabaseProvider>().user?.id;
+    if (userId == null || userId.isEmpty) {
+      _showSnack(
+        _isContentThai
+            ? 'กรุณาเข้าสู่ระบบก่อนแจ้งปัญหา'
+            : 'Please sign in to report an issue',
+      );
+      return;
+    }
+
+    final audio = context.read<IbnKathirAudioController>();
+    final isCurrentAudio = audio.track?.passageKey == passageKey;
+    final audioSec = isCurrentAudio ? audio.currentTime : 0.0;
+    String category = isCurrentAudio && audioSec > 0 ? 'audio' : 'text';
+    final controller = TextEditingController();
+    bool submitting = false;
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dlgCtx) {
+          return StatefulBuilder(
+            builder: (ctx, setDlgState) {
+              return AlertDialog(
+                backgroundColor: palette.surface,
+                title: Text(
+                  _isContentThai
+                      ? 'แจ้งปัญหาเสียง / ข้อความ'
+                      : 'Report Audio / Text Issue',
+                  style: _readingStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: palette.inkStrong,
+                  ),
+                ),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final opt in const [
+                            ('audio', 'เสียง', 'Audio'),
+                            ('text', 'ข้อความ', 'Text'),
+                            ('sync', 'Sync', 'Sync'),
+                          ])
+                            ChoiceChip(
+                              label: Text(_isContentThai ? opt.$2 : opt.$3),
+                              selected: category == opt.$1,
+                              selectedColor: palette.primarySoft,
+                              onSelected: (_) =>
+                                  setDlgState(() => category = opt.$1),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: controller,
+                        autofocus: true,
+                        maxLines: 3,
+                        minLines: 2,
+                        style: _readingStyle(
+                          fontSize: 14,
+                          color: palette.inkStrong,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: _isContentThai
+                              ? 'อธิบายสั้นๆ เช่น เสียงตัด คำสะกดผิด หรือ sync คลาด...'
+                              : 'Briefly describe the issue...',
+                          hintStyle: _readingStyle(
+                            fontSize: 13,
+                            color: palette.muted,
+                          ),
+                          filled: true,
+                          fillColor: palette.background,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: palette.border),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: submitting
+                        ? null
+                        : () => Navigator.of(dlgCtx).pop(),
+                    child: Text(
+                      _isContentThai ? 'ยกเลิก' : 'Cancel',
+                      style: TextStyle(color: palette.muted),
+                    ),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: palette.primary,
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: submitting
+                        ? null
+                        : () async {
+                            final note = controller.text.trim();
+                            if (note.isEmpty) return;
+                            setDlgState(() => submitting = true);
+                            try {
+                              final meta = <String>[
+                                '[${category.toUpperCase()}]',
+                                'passage=$passageKey',
+                                'range=${passage.verseRange}',
+                                'block=$blockId',
+                                if (audioSec > 0)
+                                  'at=${formatTafsirAudioTime(audioSec)}',
+                              ];
+                              await Supabase.instance.client
+                                  .from('translation_reports')
+                                  .insert(<String, dynamic>{
+                                'user_id': userId,
+                                'surah_id': widget.surahId.toString(),
+                                'verse_id': passage.startAyah.toString(),
+                                'translation_version': 'ibn_kathir_169',
+                                'issue_type':
+                                    category == 'text' ? 'typo' : 'other',
+                                'comment': '${meta.join(' | ')}\n$note',
+                                'suggested_text': null,
+                                'status': 'open',
+                                'source': 'flutter',
+                              });
+                              if (dlgCtx.mounted) Navigator.of(dlgCtx).pop();
+                              _showSnack(
+                                _isContentThai
+                                    ? 'ส่งรายงานเรียบร้อย ขอบคุณที่ช่วยตรวจสอบ'
+                                    : 'Report submitted — thank you',
+                              );
+                            } catch (err) {
+                              debugPrint('Block flag submit failed: $err');
+                              setDlgState(() => submitting = false);
+                              _showSnack(
+                                _isContentThai
+                                    ? 'ไม่สามารถส่งรายงานได้ในขณะนี้'
+                                    : 'Failed to submit report',
+                              );
+                            }
+                          },
+                    child: Text(_isContentThai ? 'ส่งรายงาน' : 'Submit'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      controller.dispose();
+    }
+  }
+
   Widget _wrapAudioHighlight({
     required Widget child,
     required bool isActive,
     required _ReaderPalette palette,
     String? blockId,
+    bool isSaved = false,
   }) {
     final key = blockId != null ? _keyForBlockId(blockId) : null;
+    Widget content = child;
+    if (isSaved) {
+      content = Stack(
+        children: [
+          child,
+          Positioned(
+            top: 2,
+            right: 0,
+            child: IgnorePointer(
+              child: Icon(
+                Icons.favorite_rounded,
+                size: 13,
+                color: palette.gold.withValues(alpha: 0.9),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     if (!isActive) {
-      return key != null ? KeyedSubtree(key: key, child: child) : child;
+      return key != null ? KeyedSubtree(key: key, child: content) : content;
     }
     return AnimatedContainer(
       key: key,
@@ -919,7 +1488,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
           left: BorderSide(color: palette.primary, width: 3),
         ),
       ),
-      child: child,
+      child: content,
     );
   }
 
@@ -928,6 +1497,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     required _ReaderPalette palette,
     required ThaiTextProtectionProvider thaiProtection,
     bool allowIndent = true,
+    VoidCallback? onTapBlock,
   }) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return const SizedBox.shrink();
@@ -948,6 +1518,14 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                   _isContentThai ? thaiProtection.protect(seg.text) : seg.text;
               return SelectableText(
                 protectedText,
+                onTap: onTapBlock,
+                contextMenuBuilder: onTapBlock == null
+                    ? null
+                    : (ctx, state) => _buildSelectionContextMenu(
+                          ctx,
+                          state,
+                          onOpenBlockMenu: onTapBlock,
+                        ),
                 style: _readingStyle(
                   fontSize: _bodyFontSize,
                   height: bodyHeight,
@@ -1007,6 +1585,14 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
       ),
       child: SelectableText(
         _isContentThai ? thaiProtection.protect(displayText) : displayText,
+        onTap: onTapBlock,
+        contextMenuBuilder: onTapBlock == null
+            ? null
+            : (ctx, state) => _buildSelectionContextMenu(
+                  ctx,
+                  state,
+                  onOpenBlockMenu: onTapBlock,
+                ),
         style: _readingStyle(
           fontSize: _bodyFontSize,
           height: bodyHeight,
@@ -1023,7 +1609,9 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     required _ReaderPalette palette,
     required ThaiTextProtectionProvider thaiProtection,
     bool isAudioActive = false,
+    bool isSaved = false,
     String? blockId,
+    VoidCallback? onTapBlock,
   }) {
     final arStyle = TextStyle(
       fontFamily: 'UthmanicHafs',
@@ -1032,7 +1620,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
       color: palette.inkStrong,
     );
 
-    return Container(
+    final card = Container(
       key: blockId != null ? _keyForBlockId(blockId) : null,
       margin: const EdgeInsets.symmetric(vertical: 16),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
@@ -1043,70 +1631,110 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
             ? Border.all(color: palette.primary, width: 1.5)
             : null,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Stack(
         children: [
-          Directionality(
-            textDirection: TextDirection.rtl,
-            child: SelectableText.rich(
-              TextSpan(children: buildUthmanicArabicSpans(arabicText, arStyle)),
-              textAlign: TextAlign.center,
-            ),
-          ),
-          if (paired != null) ...[
-            const SizedBox(height: 14),
-            Center(
-              child: Container(
-                width: 40,
-                height: 1,
-                color: palette.border.withValues(alpha: 0.75),
-              ),
-            ),
-            const SizedBox(height: 14),
-            SelectableText.rich(
-              TextSpan(
-                children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Directionality(
+                textDirection: TextDirection.rtl,
+                child: SelectableText.rich(
                   TextSpan(
-                    text: _isContentThai
-                        ? thaiProtection.protect(paired.transText)
-                        : paired.transText,
-                    style: _readingStyle(
-                      fontSize: _bodyFontSize - 1.0,
-                      height: _isContentThai ? 1.8 : 1.55,
-                      fontWeight: FontWeight.w500,
-                      color: palette.primary,
-                    ),
+                    children: buildUthmanicArabicSpans(arabicText, arStyle),
                   ),
-                  if (paired.ayahRef != null)
-                    WidgetSpan(
-                      alignment: PlaceholderAlignment.middle,
-                      child: Container(
-                        margin: const EdgeInsets.only(left: 6),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 1.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: palette.primarySoft,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          paired.ayahRef!,
-                          style: _readingStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: palette.primary,
+                  textAlign: TextAlign.center,
+                  onTap: onTapBlock,
+                  contextMenuBuilder: onTapBlock == null
+                      ? null
+                      : (ctx, state) => _buildSelectionContextMenu(
+                            ctx,
+                            state,
+                            onOpenBlockMenu: onTapBlock,
                           ),
+                ),
+              ),
+              if (paired != null) ...[
+                const SizedBox(height: 14),
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 1,
+                    color: palette.border.withValues(alpha: 0.75),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                SelectableText.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: _isContentThai
+                            ? thaiProtection.protect(paired.transText)
+                            : paired.transText,
+                        style: _readingStyle(
+                          fontSize: _bodyFontSize - 1.0,
+                          height: _isContentThai ? 1.8 : 1.55,
+                          fontWeight: FontWeight.w500,
+                          color: palette.primary,
                         ),
                       ),
-                    ),
-                ],
+                      if (paired.ayahRef != null)
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.middle,
+                          child: Container(
+                            margin: const EdgeInsets.only(left: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.primarySoft,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              paired.ayahRef!,
+                              style: _readingStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: palette.primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  textAlign: TextAlign.center,
+                  onTap: onTapBlock,
+                  contextMenuBuilder: onTapBlock == null
+                      ? null
+                      : (ctx, state) => _buildSelectionContextMenu(
+                            ctx,
+                            state,
+                            onOpenBlockMenu: onTapBlock,
+                          ),
+                ),
+              ],
+            ],
+          ),
+          if (isSaved)
+            Positioned(
+              top: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Icon(
+                  Icons.favorite_rounded,
+                  size: 14,
+                  color: palette.gold.withValues(alpha: 0.9),
+                ),
               ),
-              textAlign: TextAlign.center,
             ),
-          ],
         ],
       ),
+    );
+    if (onTapBlock == null) return card;
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: onTapBlock,
+      child: card,
     );
   }
 
@@ -1121,6 +1749,10 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     final h2KeyByIndex = <int, GlobalKey>{
       for (final entry in _tocEntries) entry.blockIndex: entry.key,
     };
+    final sync = context.watch<TafsirBookSyncService>();
+    final passageKey = passage.passageKeyFor(widget.surahId);
+    bool isBlockSaved(IbnKathirBlock? blk, int idx) =>
+        sync.findBlockBookmark(passageKey, blk?.blockId ?? 'blk_$idx') != null;
     bool isBlockActive(IbnKathirBlock? blk) =>
         activeAudioBlockId != null &&
         blk?.blockId != null &&
@@ -1129,6 +1761,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     var i = 0;
     while (i < blocks.length) {
       final b = blocks[i];
+      final blockIdx = i;
 
       if (b.type == 'h1') {
         final formatted = formatIbnKathirHeading(
@@ -1137,9 +1770,17 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
           lang: _tafsirLang,
           blockIdx: i,
         );
+        void onTapH1() => _openBlockActionSheet(
+              passage: passage,
+              blockId: b.blockId,
+              blockIndex: blockIdx,
+              rawText: formatted,
+              palette: palette,
+            );
         widgets.add(
           _wrapAudioHighlight(
             isActive: isBlockActive(b),
+            isSaved: isBlockSaved(b, blockIdx),
             palette: palette,
             blockId: b.blockId,
             child: Container(
@@ -1155,6 +1796,12 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
               child: SelectableText(
                 _isContentThai ? thaiProtection.protect(formatted) : formatted,
                 textAlign: TextAlign.center,
+                onTap: onTapH1,
+                contextMenuBuilder: (ctx, state) => _buildSelectionContextMenu(
+                  ctx,
+                  state,
+                  onOpenBlockMenu: onTapH1,
+                ),
                 style: _readingStyle(
                   fontSize: _bodyFontSize + 5.0,
                   height: _isContentThai ? 1.45 : 1.35,
@@ -1176,9 +1823,17 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
           lang: _tafsirLang,
           blockIdx: i,
         );
+        void onTapH2() => _openBlockActionSheet(
+              passage: passage,
+              blockId: b.blockId,
+              blockIndex: blockIdx,
+              rawText: formatted,
+              palette: palette,
+            );
         widgets.add(
           _wrapAudioHighlight(
             isActive: isBlockActive(b),
+            isSaved: isBlockSaved(b, blockIdx),
             palette: palette,
             blockId: b.blockId,
             child: Container(
@@ -1192,6 +1847,12 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
               ),
               child: SelectableText(
                 _isContentThai ? thaiProtection.protect(formatted) : formatted,
+                onTap: onTapH2,
+                contextMenuBuilder: (ctx, state) => _buildSelectionContextMenu(
+                  ctx,
+                  state,
+                  onOpenBlockMenu: onTapH2,
+                ),
                 style: _readingStyle(
                   fontSize: _bodyFontSize + 1.5,
                   height: _isContentThai ? 1.5 : 1.35,
@@ -1213,6 +1874,9 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
             : null;
         final arActive = isBlockActive(b) ||
             (paired != null && paired.rest.isEmpty && isBlockActive(next));
+        final arCombined = paired != null
+            ? '${b.text}\n${paired.transText}${paired.ayahRef != null ? ' (${paired.ayahRef})' : ''}'
+            : b.text;
 
         widgets.add(
           _buildArabicQuoteCard(
@@ -1221,21 +1885,38 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
             palette: palette,
             thaiProtection: thaiProtection,
             isAudioActive: arActive,
+            isSaved: isBlockSaved(b, blockIdx),
             blockId: b.blockId,
+            onTapBlock: () => _openBlockActionSheet(
+              passage: passage,
+              blockId: b.blockId,
+              blockIndex: blockIdx,
+              rawText: arCombined,
+              palette: palette,
+            ),
           ),
         );
 
         if (paired != null) {
           if (paired.rest.isNotEmpty) {
+            final nextIdx = i + 1;
             widgets.add(
               _wrapAudioHighlight(
                 isActive: isBlockActive(next),
+                isSaved: isBlockSaved(next, nextIdx),
                 palette: palette,
                 blockId: next?.blockId,
                 child: _buildProseParagraph(
                   text: paired.rest,
                   palette: palette,
                   thaiProtection: thaiProtection,
+                  onTapBlock: () => _openBlockActionSheet(
+                    passage: passage,
+                    blockId: next?.blockId,
+                    blockIndex: nextIdx,
+                    rawText: paired.rest,
+                    palette: palette,
+                  ),
                 ),
               ),
             );
@@ -1250,12 +1931,20 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
       widgets.add(
         _wrapAudioHighlight(
           isActive: isBlockActive(b),
+          isSaved: isBlockSaved(b, blockIdx),
           palette: palette,
           blockId: b.blockId,
           child: _buildProseParagraph(
             text: b.text,
             palette: palette,
             thaiProtection: thaiProtection,
+            onTapBlock: () => _openBlockActionSheet(
+              passage: passage,
+              blockId: b.blockId,
+              blockIndex: blockIdx,
+              rawText: b.text,
+              palette: palette,
+            ),
           ),
         ),
       );
