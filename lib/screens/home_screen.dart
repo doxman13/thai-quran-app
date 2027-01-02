@@ -42,6 +42,7 @@ import 'goals_screen.dart';
 import 'hifz_landing_screen.dart';
 import 'hifz_memorize_screen.dart';
 import 'hifz_wizard_setup_screen.dart';
+import 'ibn_kathir_hub_screen.dart';
 import 'ibn_kathir_reader_screen.dart';
 import 'mushaf_reader_screen.dart';
 import 'reading_screen.dart';
@@ -2853,6 +2854,18 @@ class _HomeScreenState extends State<HomeScreen> {
       );
     }
 
+    void openHub({bool podcast = false}) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => IbnKathirHubScreen(
+            isThai: isThai,
+            initialPodcastMode: podcast,
+          ),
+        ),
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       decoration: BoxDecoration(
@@ -2865,7 +2878,10 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          InkWell(
+            onTap: () => openHub(podcast: false),
+            borderRadius: BorderRadius.circular(10),
+            child: Row(
             children: [
               Container(
                 width: 36,
@@ -2935,7 +2951,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
               ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: appColors.textMuted,
+              ),
             ],
+            ),
           ),
           const SizedBox(height: 12),
           Row(
@@ -2964,8 +2985,33 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => openHub(podcast: true),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: appColors.mushafGold,
+                    side: BorderSide(
+                      color: appColors.mushafGold.withValues(alpha: 0.45),
+                    ),
+                    backgroundColor: appColors.surface.withValues(alpha: 0.8),
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                  ),
+                  icon: const Icon(Icons.headphones_rounded, size: 16),
+                  label: Text(
+                    isThai ? 'พอดแคสต์' : 'Podcast',
+                    style: GoogleFonts.notoSansThai(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
               if (canPlayNow) ...[
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: () {

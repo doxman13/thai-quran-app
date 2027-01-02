@@ -12,6 +12,7 @@ import '../screens/ibn_kathir_reader_screen.dart';
 import '../services/ibn_kathir_audio_controller.dart';
 import '../services/ibn_kathir_tafsir_service.dart';
 import '../services/tafsir_book_audio_service.dart';
+import '../services/tafsir_book_sync_service.dart';
 import '../services/tazkirul_tafsir_service.dart';
 import '../shared/quran_translation_helper.dart';
 import '../theme/app_theme.dart';
@@ -67,6 +68,9 @@ class _TafsirViewerState extends State<TafsirViewer> {
   bool _ibnKathirLoading = false;
   IbnKathirLoadException? _ibnKathirError;
   double _ibnKathirProgress = 0.0;
+  String _modalLastSentKey = '';
+  double _modalLastSentRatio = 0.0;
+  bool _modalCompletedSent = false;
 
   String _activeTafsirLang = 'th';
   bool _didInitDeps = false;
@@ -315,6 +319,63 @@ class _TafsirViewerState extends State<TafsirViewer> {
     }
   }
 
+  void _handleModalScroll(ScrollNotification notification) {
+    if (notification is! ScrollUpdateNotification) return;
+    if (_service.sourceNotifier.value != TafsirSourceId.ibnKathir) return;
+    final maxScroll = notification.metrics.maxScrollExtent;
+    if (maxScroll <= 40) return;
+    final sNum = _surahNum;
+    if (sNum < 1 || sNum > 114) return;
+    final data = _ibnKathirData ??
+        _ibnKathirService.getCachedSurah(sNum, lang: _activeTafsirLang);
+    final passage = data?.resolvePassage(sNum, widget.verseId);
+    if (passage == null) return;
+
+    final ratio = (notification.metrics.pixels / maxScroll).clamp(0.0, 1.0);
+    if (ratio < 0.03) return;
+    final pKey = passage.passageKeyFor(sNum);
+    if (_modalLastSentKey != pKey) {
+      _modalLastSentKey = pKey;
+      _modalLastSentRatio = 0.0;
+      _modalCompletedSent = false;
+    }
+    final hitComplete = ratio >= 0.92 && !_modalCompletedSent;
+    if (!hitComplete && (ratio - _modalLastSentRatio).abs() < 0.02) return;
+    _modalLastSentRatio = ratio;
+    if (hitComplete) _modalCompletedSent = true;
+
+    unawaited(
+      _ibnKathirService.saveProgress(
+        sNum,
+        passage.id,
+        ratio,
+        lang: _activeTafsirLang,
+      ),
+    );
+    try {
+      final sync = Provider.of<TafsirBookSyncService>(context, listen: false);
+      sync.updateState(
+        lastSurahId: sNum,
+        lastPassageKey: pKey,
+        lastVerseRange: passage.verseRange,
+        scrollRatio: ratio,
+        debounce: const Duration(milliseconds: 900),
+      );
+      if (hitComplete) {
+        unawaited(
+          sync.markPassageCompleted(
+            passageKey: pKey,
+            surahId: sNum,
+            verseRange: passage.verseRange,
+            completedVia: 'read',
+          ),
+        );
+      }
+    } catch (_) {
+      // Provider optional in isolated widget tests.
+    }
+  }
+
   void _openExpandedModal(BuildContext context) {
     final settings = Provider.of<SettingsProvider>(context, listen: false);
     final colors = settings.getAppColors();
@@ -407,18 +468,24 @@ class _TafsirViewerState extends State<TafsirViewer> {
                 ),
                 Divider(height: 1, color: colors.borderSoft),
                 Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(16),
-                    child: TafsirViewer(
-                      surahId: widget.surahId,
-                      surahName: widget.surahName,
-                      verseId: widget.verseId,
-                      shortTafsir: widget.shortTafsir,
-                      shortTafsirSource: widget.shortTafsirSource,
-                      surahSummaryText: widget.surahSummaryText,
-                      isThai: widget.isThai,
-                      allowExpand: false,
-                      isModal: true,
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: (n) {
+                      _handleModalScroll(n);
+                      return false;
+                    },
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: TafsirViewer(
+                        surahId: widget.surahId,
+                        surahName: widget.surahName,
+                        verseId: widget.verseId,
+                        shortTafsir: widget.shortTafsir,
+                        shortTafsirSource: widget.shortTafsirSource,
+                        surahSummaryText: widget.surahSummaryText,
+                        isThai: widget.isThai,
+                        allowExpand: false,
+                        isModal: true,
+                      ),
                     ),
                   ),
                 ),

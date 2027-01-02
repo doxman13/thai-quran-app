@@ -457,6 +457,25 @@ class TafsirBookSyncService extends ChangeNotifier {
     }
   }
 
+  Future<void> unmarkPassageCompleted(String passageKey) async {
+    final removed = _completedKeys.remove(passageKey);
+    if (!removed) return;
+    unawaited(_saveLocalCompleted());
+    notifyListeners();
+
+    if (_userId.isEmpty) return;
+    try {
+      await Supabase.instance.client
+          .from('user_tafsir_completed_passages')
+          .delete()
+          .eq('user_id', _userId)
+          .eq('tafsir_id', kDefaultTafsirId)
+          .eq('passage_key', passageKey);
+    } catch (err) {
+      debugPrint('TafsirBookSyncService.unmarkPassageCompleted failed: $err');
+    }
+  }
+
   Future<void> addAudioBookmark({
     required int surahId,
     required String passageKey,
