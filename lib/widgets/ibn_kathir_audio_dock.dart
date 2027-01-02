@@ -397,7 +397,6 @@ class IbnKathirAudioDock extends StatelessWidget {
         : (offlineSurahNamesEn[track.surahId.toString()] ??
             'Surah ${track.surahId}');
     final dur = audio.duration > 0 ? audio.duration : 1.0;
-    final cur = audio.currentTime.clamp(0.0, dur);
 
     final badgeColor = audio.phase == TafsirAudioPhase.ayahUmar
         ? palette.gold
@@ -691,59 +690,67 @@ class IbnKathirAudioDock extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Scrub bar
-                Row(
-                  children: [
-                    SizedBox(
-                      width: 42,
-                      child: Text(
-                        audio.phase == TafsirAudioPhase.tafsir
-                            ? formatTafsirAudioTime(cur)
-                            : '${track.surahId}:${track.startAyah}',
-                        textAlign: TextAlign.right,
-                        style: GoogleFonts.sarabun(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: palette.muted,
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: SliderTheme(
-                        data: SliderThemeData(
-                          trackHeight: 2.5,
-                          thumbShape: const RoundSliderThumbShape(
-                            enabledThumbRadius: 5.5,
+                // Scrub bar (isolated ValueListenableBuilder so 5Hz audio ticks never rebuild parent screens)
+                ValueListenableBuilder<double>(
+                  valueListenable: audio.positionNotifier,
+                  builder: (context, posSec, _) {
+                    final liveCur = posSec.clamp(0.0, dur);
+                    return Row(
+                      children: [
+                        SizedBox(
+                          width: 42,
+                          child: Text(
+                            audio.phase == TafsirAudioPhase.tafsir
+                                ? formatTafsirAudioTime(liveCur)
+                                : '${track.surahId}:${track.startAyah}',
+                            textAlign: TextAlign.right,
+                            style: GoogleFonts.sarabun(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: palette.muted,
+                            ),
                           ),
-                          overlayShape: const RoundSliderOverlayShape(
-                            overlayRadius: 12,
+                        ),
+                        Expanded(
+                          child: SliderTheme(
+                            data: SliderThemeData(
+                              trackHeight: 2.5,
+                              thumbShape: const RoundSliderThumbShape(
+                                enabledThumbRadius: 5.5,
+                              ),
+                              overlayShape: const RoundSliderOverlayShape(
+                                overlayRadius: 12,
+                              ),
+                              activeTrackColor: palette.primary,
+                              inactiveTrackColor: palette.border,
+                              thumbColor: palette.primary,
+                            ),
+                            child: Slider(
+                              value: audio.phase == TafsirAudioPhase.tafsir
+                                  ? liveCur
+                                  : 0,
+                              min: 0,
+                              max: dur,
+                              onChanged: audio.phase == TafsirAudioPhase.tafsir
+                                  ? (v) => unawaited(audio.seekTo(v))
+                                  : null,
+                            ),
                           ),
-                          activeTrackColor: palette.primary,
-                          inactiveTrackColor: palette.border,
-                          thumbColor: palette.primary,
                         ),
-                        child: Slider(
-                          value: audio.phase == TafsirAudioPhase.tafsir ? cur : 0,
-                          min: 0,
-                          max: dur,
-                          onChanged: audio.phase == TafsirAudioPhase.tafsir
-                              ? (v) => unawaited(audio.seekTo(v))
-                              : null,
+                        SizedBox(
+                          width: 42,
+                          child: Text(
+                            formatTafsirAudioTime(audio.duration),
+                            style: GoogleFonts.sarabun(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: palette.muted,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 42,
-                      child: Text(
-                        formatTafsirAudioTime(audio.duration),
-                        style: GoogleFonts.sarabun(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: palette.muted,
-                        ),
-                      ),
-                    ),
-                  ],
+                      ],
+                    );
+                  },
                 ),
                 if (isNarrowPortrait) ...[
                   Row(children: [trackInfo, const SizedBox(width: 8), utilityRow]),

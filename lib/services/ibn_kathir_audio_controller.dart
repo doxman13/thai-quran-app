@@ -77,6 +77,8 @@ class IbnKathirAudioController extends ChangeNotifier {
   StreamSubscription<PlayerState>? _stateSub;
   Timer? _sleepTimer;
 
+  final ValueNotifier<double> positionNotifier = ValueNotifier<double>(0.0);
+
   TafsirAudioManifest? get manifest => _manifest;
   TafsirSyncData? get syncData => _syncData;
   TafsirActiveTrack? get track => _track;
@@ -477,6 +479,7 @@ class IbnKathirAudioController extends ChangeNotifier {
     _activeAyahKey = null;
     _activeCaption = '';
     _errorMessage = null;
+    positionNotifier.value = _currentTime;
     notifyListeners();
   }
 
@@ -485,6 +488,7 @@ class IbnKathirAudioController extends ChangeNotifier {
     final maxDur = duration > 0 ? duration : seconds;
     final clamped = seconds.clamp(0.0, maxDur);
     _currentTime = clamped;
+    positionNotifier.value = clamped;
     await _player.seek(Duration(milliseconds: (clamped * 1000).round()));
     notifyListeners();
   }
@@ -498,6 +502,7 @@ class IbnKathirAudioController extends ChangeNotifier {
     final t = _track!;
     final sec = pos.inMilliseconds / 1000.0;
     _currentTime = sec;
+    positionNotifier.value = sec;
 
     final sync = _syncData;
     var changed = false;
@@ -536,7 +541,7 @@ class IbnKathirAudioController extends ChangeNotifier {
       );
     }
 
-    if (changed || _isPlaying) {
+    if (changed) {
       notifyListeners();
     }
   }
@@ -620,6 +625,7 @@ class IbnKathirAudioController extends ChangeNotifier {
     _posSub?.cancel();
     _durSub?.cancel();
     _stateSub?.cancel();
+    positionNotifier.dispose();
     _player.dispose();
     super.dispose();
   }

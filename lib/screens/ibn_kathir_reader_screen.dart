@@ -158,6 +158,8 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
   bool _dockCollapsed = false;
   double _lastScrollOffset = 0.0;
   double _scrollProgress = 0.0;
+  final ValueNotifier<double> _scrollProgressNotifier = ValueNotifier<double>(0.0);
+  double _lastHeadingCheckOffset = 0.0;
 
   double? _resumeRatio;
   bool _showResumePill = false;
@@ -261,6 +263,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     }
     _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
+    _scrollProgressNotifier.dispose();
     super.dispose();
   }
 
@@ -593,6 +596,8 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
         _showResumePill = false;
       }
       _scrollProgress = 0.0;
+      _scrollProgressNotifier.value = 0.0;
+      _lastHeadingCheckOffset = 0.0;
     });
   }
 
@@ -616,15 +621,20 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
       nextBarsVisible = true;
     }
     _lastScrollOffset = offset;
+    _scrollProgress = ratio;
+    if ((ratio - _scrollProgressNotifier.value).abs() >= 0.002) {
+      _scrollProgressNotifier.value = ratio;
+    }
 
-    final nextHeading = _detectActiveHeading();
-    final progressChanged = (ratio - _scrollProgress).abs() >= 0.002;
+    String? nextHeading = _activeHeadingTitle;
+    if ((offset - _lastHeadingCheckOffset).abs() >= 32) {
+      _lastHeadingCheckOffset = offset;
+      nextHeading = _detectActiveHeading();
+    }
     if (nextBarsVisible != _barsVisible ||
-        progressChanged ||
-        nextHeading != _activeHeadingTitle) {
+        (nextHeading != null && nextHeading != _activeHeadingTitle)) {
       setState(() {
         _barsVisible = nextBarsVisible;
-        _scrollProgress = ratio;
         if (nextHeading != null) {
           _activeHeadingTitle = nextHeading;
         }
@@ -733,6 +743,8 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
       _lastAutoScrolledBlockId = null;
       _barsVisible = true;
       _scrollProgress = 0.0;
+      _scrollProgressNotifier.value = 0.0;
+      _lastHeadingCheckOffset = 0.0;
       _showResumePill = false;
       _resumeRatio = null;
     });
@@ -2285,14 +2297,18 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
               ],
             ),
           ),
-          // Sticky 2px emerald reading progress bar
+          // Sticky 2px emerald reading progress bar (ValueListenable avoids full-page rebuild on scroll)
           Container(
             height: 2,
             width: double.infinity,
             color: palette.border.withValues(alpha: 0.55),
             alignment: Alignment.centerLeft,
-            child: FractionallySizedBox(
-              widthFactor: _scrollProgress.clamp(0.0, 1.0),
+            child: ValueListenableBuilder<double>(
+              valueListenable: _scrollProgressNotifier,
+              builder: (_, val, child) => FractionallySizedBox(
+                widthFactor: val.clamp(0.0, 1.0),
+                child: child,
+              ),
               child: Container(height: 2, color: palette.primary),
             ),
           ),
@@ -3052,12 +3068,15 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 6),
-                                Text(
-                                  formatTafsirAudioTime(audio.currentTime),
-                                  style: GoogleFonts.sarabun(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: palette.inkStrong,
+                                ValueListenableBuilder<double>(
+                                  valueListenable: audio.positionNotifier,
+                                  builder: (_, sec, _) => Text(
+                                    formatTafsirAudioTime(sec),
+                                    style: GoogleFonts.sarabun(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.inkStrong,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 2),

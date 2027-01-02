@@ -42,6 +42,7 @@ class _IbnKathirHubScreenState extends State<IbnKathirHubScreen> {
 
   final TextEditingController _searchCtrl = TextEditingController();
   IbnKathirBookIndex? _bookIndex;
+  List<VirtualEpisode> _allEpisodes = const <VirtualEpisode>[];
   bool _loading = true;
   bool _loadFailed = false;
 
@@ -119,6 +120,7 @@ class _IbnKathirHubScreenState extends State<IbnKathirHubScreen> {
     if (!mounted) return;
     setState(() {
       _bookIndex = loaded;
+      _allEpisodes = buildAllVirtualEpisodes(loaded);
       _loading = false;
       _loadFailed = loaded == null;
     });
@@ -483,7 +485,7 @@ class _IbnKathirHubScreenState extends State<IbnKathirHubScreen> {
     required Color inkMuted,
   }) {
     final isThai = widget.isThai;
-    final allEpisodes = buildAllVirtualEpisodes(index);
+    final allEpisodes = _allEpisodes;
     final activePassageKey = audio.track?.passageKey ?? sync.state.audioPassageKey;
     final activePosSec = audio.track != null
         ? audio.currentTime
