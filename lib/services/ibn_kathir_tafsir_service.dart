@@ -35,28 +35,34 @@ class IbnKathirLoadException implements Exception {
 class IbnKathirBlock {
   final String type;
   final String text;
+  final String? blockId;
 
   const IbnKathirBlock({
     required this.type,
     required this.text,
+    this.blockId,
   });
 
   factory IbnKathirBlock.fromJson(Map<String, dynamic> json) {
+    final rawBid = json['block_id']?.toString().trim();
     return IbnKathirBlock(
       type: json['type']?.toString() ?? 'p',
       text: json['text']?.toString() ?? '',
+      blockId: (rawBid != null && rawBid.isNotEmpty) ? rawBid : null,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'type': type,
         'text': text,
+        if (blockId != null) 'block_id': blockId,
       };
 }
 
 /// A single commentary passage (may span one or multiple consecutive ayahs).
 class IbnKathirPassage {
   final int id;
+  final String? rawPassageKey;
   final String verseRange;
   final List<String> verses;
   final int estMinutes;
@@ -64,11 +70,51 @@ class IbnKathirPassage {
 
   const IbnKathirPassage({
     required this.id,
+    this.rawPassageKey,
     required this.verseRange,
     required this.verses,
     required this.estMinutes,
     required this.blocks,
   });
+
+  /// Canonical passage key matching Web & R2 (`SSS_AAA_BBB`, e.g. `055_001_013`).
+  String passageKeyFor(int surahId) {
+    final explicit = rawPassageKey?.trim();
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    final nums = <int>[];
+    for (final v in verses) {
+      final parts = v.split(':');
+      final ayah = int.tryParse(parts.length > 1 ? parts[1] : parts[0]);
+      if (ayah != null && ayah > 0) nums.add(ayah);
+    }
+    var a1 = 1;
+    var a2 = 1;
+    if (nums.isNotEmpty) {
+      nums.sort();
+      a1 = nums.first;
+      a2 = nums.last;
+    } else {
+      final m = RegExp(r'(\d+)\s*:\s*(\d+)(?:\s*-\s*(?:\d+\s*:\s*)?(\d+))?')
+          .firstMatch(verseRange);
+      if (m != null) {
+        a1 = int.tryParse(m.group(2) ?? '') ?? 1;
+        a2 = int.tryParse(m.group(3) ?? '') ?? a1;
+      }
+    }
+    return '${surahId.toString().padLeft(3, '0')}_'
+        '${a1.toString().padLeft(3, '0')}_'
+        '${a2.toString().padLeft(3, '0')}';
+  }
+
+  int get startAyah {
+    if (verses.isNotEmpty) {
+      final parts = verses.first.split(':');
+      final parsed = int.tryParse(parts.length > 1 ? parts[1] : parts[0]);
+      if (parsed != null && parsed > 0) return parsed;
+    }
+    final m = RegExp(r':(\d+)').firstMatch(verseRange);
+    return int.tryParse(m?.group(1) ?? '') ?? 1;
+  }
 
   bool get isMultiVerseRange => verses.length > 1 || verseRange.contains('-');
 
@@ -94,8 +140,10 @@ class IbnKathirPassage {
   factory IbnKathirPassage.fromJson(Map<String, dynamic> json) {
     final rawVerses = json['verses'];
     final rawBlocks = json['blocks'];
+    final rawKey = json['passage_key']?.toString().trim();
     return IbnKathirPassage(
       id: (json['id'] as num?)?.toInt() ?? 0,
+      rawPassageKey: (rawKey != null && rawKey.isNotEmpty) ? rawKey : null,
       verseRange: json['verse_range']?.toString() ?? '',
       verses: rawVerses is List
           ? rawVerses.map((e) => e.toString()).toList(growable: false)

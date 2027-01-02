@@ -25,6 +25,8 @@ import 'services/background_download_service.dart';
 import 'services/remote_content_service.dart';
 import 'services/footnote_service.dart';
 import 'services/in_app_purchase_service.dart';
+import 'services/tafsir_book_sync_service.dart';
+import 'services/ibn_kathir_audio_controller.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -118,6 +120,13 @@ class ThaiQuranBootstrap extends StatelessWidget {
                     ),
             ),
             ChangeNotifierProvider(create: (_) => RecitationTrackerProvider()),
+            ChangeNotifierProvider(create: (_) => TafsirBookSyncService()),
+            ChangeNotifierProxyProvider<TafsirBookSyncService,
+                IbnKathirAudioController>(
+              create: (_) => IbnKathirAudioController(),
+              update: (_, sync, audio) =>
+                  (audio ?? IbnKathirAudioController())..attachSyncService(sync),
+            ),
           ],
           child: ThaiQuranApp(repository: repository),
         );

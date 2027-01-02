@@ -7,10 +7,15 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 import '../data/offline_surah_names.dart';
+import '../providers/supabase_provider.dart';
 import '../providers/thai_text_protection_provider.dart';
+import '../services/ibn_kathir_audio_controller.dart';
 import '../services/ibn_kathir_tafsir_service.dart';
+import '../services/tafsir_book_audio_service.dart';
+import '../services/tafsir_book_sync_service.dart';
 import '../services/tazkirul_tafsir_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ibn_kathir_audio_dock.dart';
 import '../widgets/offline_tafsir_sheet.dart';
 
 class _ReaderPalette {
@@ -157,6 +162,11 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
   Timer? _saveProgressDebounce;
   List<_TocEntry> _tocEntries = const <_TocEntry>[];
   String? _activeHeadingTitle;
+  final Map<String, GlobalKey> _audioBlockKeys = <String, GlobalKey>{};
+  String? _lastAutoScrolledBlockId;
+  bool _whispersyncDismissed = false;
+  IbnKathirAudioController? _audioController;
+  TafsirBookSyncService? _syncService;
 
   String get _tafsirLang =>
       (widget.tafsirLang ?? (widget.isThai ? 'th' : 'en')) == 'en'
@@ -212,10 +222,29 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     super.initState();
     _scrollController.addListener(_handleScroll);
     _initPrefsAndData();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final supa = context.read<SupabaseProvider>();
+      final sync = context.read<TafsirBookSyncService>();
+      final audio = context.read<IbnKathirAudioController>();
+      _syncService = sync;
+      _audioController = audio;
+      audio.attachSyncService(sync);
+      audio.addListener(_onAudioUpdate);
+      audio.onPassageEnded = _handleAudioPassageEnded;
+      unawaited(sync.ensureHydrated(userId: supa.userId));
+      if (kEnableIbnKathirBookAudio) {
+        unawaited(audio.ensureManifestLoaded());
+      }
+    });
   }
 
   @override
   void dispose() {
+    _audioController?.removeListener(_onAudioUpdate);
+    if (_audioController?.onPassageEnded == _handleAudioPassageEnded) {
+      _audioController?.onPassageEnded = null;
+    }
     _saveProgressDebounce?.cancel();
     if (_currentPassage != null) {
       unawaited(
@@ -230,6 +259,222 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
     super.dispose();
+  }
+
+  GlobalKey _keyForBlockId(String blockId) =>
+      _audioBlockKeys.putIfAbsent(blockId, GlobalKey.new);
+
+  TafsirActiveTrack _trackForPassage(IbnKathirPassage passage) =>
+      TafsirActiveTrack(
+        surahId: widget.surahId,
+        passageKey: passage.passageKeyFor(widget.surahId),
+        verseRange: passage.verseRange,
+        startAyah: passage.startAyah,
+        verses: passage.verses,
+      );
+
+  void _onAudioUpdate() {
+    if (!mounted) return;
+    final audio = _audioController;
+    final cur = _currentPassage;
+    if (audio == null || cur == null) return;
+    final curKey = cur.passageKeyFor(widget.surahId);
+    if (audio.track?.passageKey != curKey) return;
+    final activeBid = audio.activeBlockId;
+    if (audio.followEnabled &&
+        activeBid != null &&
+        activeBid != _lastAutoScrolledBlockId) {
+      _lastAutoScrolledBlockId = activeBid;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToAudioBlock(activeBid);
+      });
+    }
+  }
+
+  void _scrollToAudioBlock(String? blockId) {
+    if (blockId == null) return;
+    final key = _audioBlockKeys[blockId];
+    final ctx = key?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+        alignment: 0.4,
+      );
+    }
+  }
+
+  void _handleLocateActiveAudio() {
+    final audio = _audioController;
+    final data = _data;
+    if (audio == null || audio.track == null) return;
+    audio.setFollowEnabled(true);
+    final trackKey = audio.track!.passageKey;
+    final cur = _currentPassage;
+    if (cur != null && cur.passageKeyFor(widget.surahId) == trackKey) {
+      _scrollToAudioBlock(audio.activeBlockId);
+      return;
+    }
+    if (data != null && audio.track!.surahId == widget.surahId) {
+      final target = data.passages.where(
+        (p) => p.passageKeyFor(widget.surahId) == trackKey,
+      );
+      if (target.isNotEmpty) {
+        _switchToPassage(target.first);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _scrollToAudioBlock(audio.activeBlockId);
+        });
+      }
+    }
+  }
+
+  Future<void> _handleAudioPassageEnded(TafsirActiveTrack finished) async {
+    final data = _data;
+    final audio = _audioController;
+    if (data == null || audio == null || finished.surahId != widget.surahId) {
+      await audio?.stopPlayback();
+      return;
+    }
+    final idx = data.passages.indexWhere(
+      (p) => p.passageKeyFor(widget.surahId) == finished.passageKey,
+    );
+    if (idx < 0) {
+      await audio.stopPlayback();
+      return;
+    }
+    for (var j = idx + 1; j < data.passages.length; j++) {
+      final cand = data.passages[j];
+      final pk = cand.passageKeyFor(widget.surahId);
+      if (audio.hasAudioForPassage(widget.surahId, pk)) {
+        if (mounted) _switchToPassage(cand);
+        await audio.playTrack(_trackForPassage(cand), startSec: 0.0);
+        return;
+      }
+    }
+    await audio.stopPlayback();
+  }
+
+  void _stepAudioPassage(int delta) {
+    final data = _data;
+    final audio = _audioController;
+    if (data == null || audio == null || audio.track == null) return;
+    final idx = data.passages.indexWhere(
+      (p) => p.passageKeyFor(widget.surahId) == audio.track!.passageKey,
+    );
+    if (idx < 0) return;
+    if (delta < 0 &&
+        audio.phase == TafsirAudioPhase.tafsir &&
+        audio.currentTime > 5.0) {
+      unawaited(audio.seekTo(0.0));
+      return;
+    }
+    for (var j = idx + delta; j >= 0 && j < data.passages.length; j += delta) {
+      final cand = data.passages[j];
+      if (audio.hasAudioForPassage(
+        widget.surahId,
+        cand.passageKeyFor(widget.surahId),
+      )) {
+        _switchToPassage(cand);
+        unawaited(audio.playTrack(_trackForPassage(cand), startSec: 0.0));
+        return;
+      }
+    }
+  }
+
+  bool _hasAdjacentAudioPassage(int delta) {
+    final data = _data;
+    final audio = _audioController;
+    if (data == null || audio == null || audio.track == null) return false;
+    final idx = data.passages.indexWhere(
+      (p) => p.passageKeyFor(widget.surahId) == audio.track!.passageKey,
+    );
+    if (idx < 0) return false;
+    for (var j = idx + delta; j >= 0 && j < data.passages.length; j += delta) {
+      if (audio.hasAudioForPassage(
+        widget.surahId,
+        data.passages[j].passageKeyFor(widget.surahId),
+      )) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<void> _confirmAndClose(_ReaderPalette palette) async {
+    final audio = _audioController;
+    if (audio == null || !audio.isPlaying) {
+      if (audio != null && audio.phase != TafsirAudioPhase.idle) {
+        await audio.stopPlayback();
+      }
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
+
+    final shouldStop = await showDialog<bool>(
+      context: context,
+      builder: (dlgCtx) => AlertDialog(
+        backgroundColor: palette.background,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: palette.border),
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.volume_up_rounded, size: 20, color: palette.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                widget.isThai ? 'กำลังเล่นเสียงตัฟซีรอยู่' : 'Tafsir audio is playing',
+                style: GoogleFonts.sarabun(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: palette.inkStrong,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          widget.isThai
+              ? 'ต้องการหยุดเล่นเสียงและปิดหน้าต่างนี้หรือไม่? ระบบจะบันทึกตำแหน่งที่ฟังไว้ให้อัตโนมัติ'
+              : 'Stop playback and close this reader? Your listening position is saved automatically.',
+          style: GoogleFonts.sarabun(
+            fontSize: 13.5,
+            height: 1.55,
+            color: palette.muted,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dlgCtx).pop(true),
+            child: Text(
+              widget.isThai ? 'หยุดและปิด' : 'Stop & close',
+              style: GoogleFonts.sarabun(
+                fontWeight: FontWeight.w700,
+                color: palette.inkStrong,
+              ),
+            ),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dlgCtx).pop(false),
+            style: FilledButton.styleFrom(
+              backgroundColor: palette.primary,
+              foregroundColor: Colors.white,
+            ),
+            child: Text(
+              widget.isThai ? 'ฟังต่อ' : 'Keep listening',
+              style: GoogleFonts.sarabun(fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (shouldStop == true) {
+      await audio.stopPlayback();
+      if (mounted) Navigator.of(context).pop();
+    }
   }
 
   Future<void> _initPrefsAndData() async {
@@ -481,11 +726,19 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     setState(() {
       _currentPassage = nextPassage;
       _rebuildToc(nextPassage);
+      _audioBlockKeys.clear();
+      _lastAutoScrolledBlockId = null;
       _barsVisible = true;
       _scrollProgress = 0.0;
       _showResumePill = false;
       _resumeRatio = null;
     });
+    _syncService?.updateState(
+      lastSurahId: widget.surahId,
+      lastPassageKey: nextPassage.passageKeyFor(widget.surahId),
+      lastVerseRange: nextPassage.verseRange,
+      scrollRatio: 0.0,
+    );
 
     if (_scrollController.hasClients) {
       _scrollController.jumpTo(0.0);
@@ -641,6 +894,35 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     };
   }
 
+  Widget _wrapAudioHighlight({
+    required Widget child,
+    required bool isActive,
+    required _ReaderPalette palette,
+    String? blockId,
+  }) {
+    final key = blockId != null ? _keyForBlockId(blockId) : null;
+    if (!isActive) {
+      return key != null ? KeyedSubtree(key: key, child: child) : child;
+    }
+    return AnimatedContainer(
+      key: key,
+      duration: const Duration(milliseconds: 220),
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.fromLTRB(10, 4, 8, 2),
+      decoration: BoxDecoration(
+        color: palette.primarySoft,
+        borderRadius: const BorderRadius.only(
+          topRight: Radius.circular(10),
+          bottomRight: Radius.circular(10),
+        ),
+        border: Border(
+          left: BorderSide(color: palette.primary, width: 3),
+        ),
+      ),
+      child: child,
+    );
+  }
+
   Widget _buildProseParagraph({
     required String text,
     required _ReaderPalette palette,
@@ -740,6 +1022,8 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     required IbnKathirTranslationSplit? paired,
     required _ReaderPalette palette,
     required ThaiTextProtectionProvider thaiProtection,
+    bool isAudioActive = false,
+    String? blockId,
   }) {
     final arStyle = TextStyle(
       fontFamily: 'UthmanicHafs',
@@ -749,11 +1033,15 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
     );
 
     return Container(
+      key: blockId != null ? _keyForBlockId(blockId) : null,
       margin: const EdgeInsets.symmetric(vertical: 16),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
       decoration: BoxDecoration(
-        color: palette.quoteCard,
+        color: isAudioActive ? palette.primarySoft : palette.quoteCard,
         borderRadius: BorderRadius.circular(16),
+        border: isAudioActive
+            ? Border.all(color: palette.primary, width: 1.5)
+            : null,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -825,13 +1113,18 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
   List<Widget> _buildBlockWidgets(
     IbnKathirPassage passage,
     _ReaderPalette palette,
-    ThaiTextProtectionProvider thaiProtection,
-  ) {
+    ThaiTextProtectionProvider thaiProtection, {
+    String? activeAudioBlockId,
+  }) {
     final blocks = passage.blocks;
     final widgets = <Widget>[];
     final h2KeyByIndex = <int, GlobalKey>{
       for (final entry in _tocEntries) entry.blockIndex: entry.key,
     };
+    bool isBlockActive(IbnKathirBlock? blk) =>
+        activeAudioBlockId != null &&
+        blk?.blockId != null &&
+        blk!.blockId == activeAudioBlockId;
 
     var i = 0;
     while (i < blocks.length) {
@@ -845,24 +1138,29 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
           blockIdx: i,
         );
         widgets.add(
-          Container(
-            margin: const EdgeInsets.only(top: 6, bottom: 18),
-            padding: const EdgeInsets.only(bottom: 12),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: palette.goldBorder.withValues(alpha: 0.75),
+          _wrapAudioHighlight(
+            isActive: isBlockActive(b),
+            palette: palette,
+            blockId: b.blockId,
+            child: Container(
+              margin: const EdgeInsets.only(top: 6, bottom: 18),
+              padding: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(
+                    color: palette.goldBorder.withValues(alpha: 0.75),
+                  ),
                 ),
               ),
-            ),
-            child: SelectableText(
-              _isContentThai ? thaiProtection.protect(formatted) : formatted,
-              textAlign: TextAlign.center,
-              style: _readingStyle(
-                fontSize: _bodyFontSize + 5.0,
-                height: _isContentThai ? 1.45 : 1.35,
-                fontWeight: FontWeight.w700,
-                color: palette.primary,
+              child: SelectableText(
+                _isContentThai ? thaiProtection.protect(formatted) : formatted,
+                textAlign: TextAlign.center,
+                style: _readingStyle(
+                  fontSize: _bodyFontSize + 5.0,
+                  height: _isContentThai ? 1.45 : 1.35,
+                  fontWeight: FontWeight.w700,
+                  color: palette.primary,
+                ),
               ),
             ),
           ),
@@ -879,22 +1177,27 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
           blockIdx: i,
         );
         widgets.add(
-          Container(
-            key: h2KeyByIndex[i],
-            margin: const EdgeInsets.only(top: 24, bottom: 12),
-            padding: const EdgeInsets.only(left: 12, top: 2, bottom: 2),
-            decoration: BoxDecoration(
-              border: Border(
-                left: BorderSide(color: palette.primary, width: 3.5),
+          _wrapAudioHighlight(
+            isActive: isBlockActive(b),
+            palette: palette,
+            blockId: b.blockId,
+            child: Container(
+              key: h2KeyByIndex[i],
+              margin: const EdgeInsets.only(top: 24, bottom: 12),
+              padding: const EdgeInsets.only(left: 12, top: 2, bottom: 2),
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: palette.primary, width: 3.5),
+                ),
               ),
-            ),
-            child: SelectableText(
-              _isContentThai ? thaiProtection.protect(formatted) : formatted,
-              style: _readingStyle(
-                fontSize: _bodyFontSize + 1.5,
-                height: _isContentThai ? 1.5 : 1.35,
-                fontWeight: FontWeight.w700,
-                color: palette.primary,
+              child: SelectableText(
+                _isContentThai ? thaiProtection.protect(formatted) : formatted,
+                style: _readingStyle(
+                  fontSize: _bodyFontSize + 1.5,
+                  height: _isContentThai ? 1.5 : 1.35,
+                  fontWeight: FontWeight.w700,
+                  color: palette.primary,
+                ),
               ),
             ),
           ),
@@ -908,6 +1211,8 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
         final paired = (next != null && next.type == 'p')
             ? splitIbnKathirLeadingTranslation(next.text)
             : null;
+        final arActive = isBlockActive(b) ||
+            (paired != null && paired.rest.isEmpty && isBlockActive(next));
 
         widgets.add(
           _buildArabicQuoteCard(
@@ -915,16 +1220,23 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
             paired: paired,
             palette: palette,
             thaiProtection: thaiProtection,
+            isAudioActive: arActive,
+            blockId: b.blockId,
           ),
         );
 
         if (paired != null) {
           if (paired.rest.isNotEmpty) {
             widgets.add(
-              _buildProseParagraph(
-                text: paired.rest,
+              _wrapAudioHighlight(
+                isActive: isBlockActive(next),
                 palette: palette,
-                thaiProtection: thaiProtection,
+                blockId: next?.blockId,
+                child: _buildProseParagraph(
+                  text: paired.rest,
+                  palette: palette,
+                  thaiProtection: thaiProtection,
+                ),
               ),
             );
           }
@@ -936,10 +1248,15 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
       }
 
       widgets.add(
-        _buildProseParagraph(
-          text: b.text,
+        _wrapAudioHighlight(
+          isActive: isBlockActive(b),
           palette: palette,
-          thaiProtection: thaiProtection,
+          blockId: b.blockId,
+          child: _buildProseParagraph(
+            text: b.text,
+            palette: palette,
+            thaiProtection: thaiProtection,
+          ),
         ),
       );
       i++;
@@ -1077,7 +1394,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
             width: double.infinity,
             child: OutlinedButton.icon(
               key: const ValueKey('ibn_kathir_bottom_close_button'),
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: () => unawaited(_confirmAndClose(palette)),
               icon: Icon(
                 Icons.arrow_back_rounded,
                 size: 16,
@@ -1129,7 +1446,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
             child: Row(
               children: [
                 IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
+                  onPressed: () => unawaited(_confirmAndClose(palette)),
                   icon: Icon(
                     Icons.arrow_back_ios_new_rounded,
                     size: 19,
@@ -1487,7 +1804,30 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
       );
     }
 
+    final audio = context.watch<IbnKathirAudioController>();
+    final sync = context.watch<TafsirBookSyncService>();
+    final passageKey = passage.passageKeyFor(widget.surahId);
+    final hasAudio = _isContentThai &&
+        audio.hasAudioForPassage(widget.surahId, passageKey);
+    final isThisTrack = audio.track?.passageKey == passageKey &&
+        audio.phase != TafsirAudioPhase.idle;
+    final isThisPlaying = isThisTrack && audio.isPlaying;
+    final activeAudioBlockId = isThisTrack ? audio.activeBlockId : null;
+    final dockVisible = audio.track != null &&
+        audio.phase != TafsirAudioPhase.idle;
+    final savedAudioKey = sync.state.audioPassageKey;
+    final savedAudioPos = sync.state.audioPositionSec;
+    final showWhispersync = !_whispersyncDismissed &&
+        !audio.isPlaying &&
+        _isContentThai &&
+        savedAudioKey != null &&
+        savedAudioKey != passageKey &&
+        savedAudioPos >= 5.0 &&
+        sync.state.audioSurahId == widget.surahId &&
+        audio.hasAudioForPassage(widget.surahId, savedAudioKey);
+
     final topPadding = _tocEntries.isNotEmpty ? 104.0 : 66.0;
+    final bottomPadding = dockVisible ? 156.0 : 48.0;
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onTap: () {
@@ -1497,7 +1837,7 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
       },
       child: SingleChildScrollView(
         controller: _scrollController,
-        padding: EdgeInsets.fromLTRB(20, topPadding, 20, 48),
+        padding: EdgeInsets.fromLTRB(20, topPadding, 20, bottomPadding),
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 680),
@@ -1556,6 +1896,76 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                       ],
                     ),
                   ),
+                if (showWhispersync && _data != null)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.goldSoft,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: palette.goldBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.volume_up_rounded,
+                          size: 16,
+                          color: palette.gold,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () {
+                              setState(() => _whispersyncDismissed = true);
+                              final matches = _data!.passages.where(
+                                (p) =>
+                                    p.passageKeyFor(widget.surahId) ==
+                                    savedAudioKey,
+                              );
+                              if (matches.isNotEmpty) {
+                                final target = matches.first;
+                                _switchToPassage(target);
+                                unawaited(
+                                  audio.playTrack(
+                                    _trackForPassage(target),
+                                    startSec: savedAudioPos,
+                                    skipAyahIntro: true,
+                                  ),
+                                );
+                              }
+                            },
+                            child: Text(
+                              widget.isThai
+                                  ? 'เสียงอ่านล่าสุดค้างอยู่ที่ ${formatTafsirAudioTime(savedAudioPos)} · ฟังต่อ →'
+                                  : 'Audio stopped at ${formatTafsirAudioTime(savedAudioPos)} · Resume →',
+                              style: GoogleFonts.sarabun(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: palette.inkStrong,
+                              ),
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () =>
+                              setState(() => _whispersyncDismissed = true),
+                          icon: Icon(
+                            Icons.close_rounded,
+                            size: 16,
+                            color: palette.muted,
+                          ),
+                          constraints: const BoxConstraints(
+                            minWidth: 28,
+                            minHeight: 28,
+                          ),
+                          padding: EdgeInsets.zero,
+                        ),
+                      ],
+                    ),
+                  ),
                 // Subtle passage metadata strip
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
@@ -1582,10 +1992,65 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                             ? 'อ่าน ~${passage.estMinutes} นาที'
                             : '~${passage.estMinutes} min read',
                       ),
+                      if (hasAudio)
+                        InkWell(
+                          onTap: () {
+                            if (isThisTrack) {
+                              unawaited(audio.togglePlayPause());
+                            } else {
+                              unawaited(audio.playTrack(_trackForPassage(passage)));
+                            }
+                          },
+                          borderRadius: BorderRadius.circular(999),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isThisPlaying
+                                  ? palette.primary
+                                  : palette.primary.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  isThisPlaying
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  size: 15,
+                                  color: isThisPlaying
+                                      ? Colors.white
+                                      : palette.primary,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  isThisPlaying
+                                      ? (widget.isThai ? 'กำลังฟัง' : 'Playing')
+                                      : (widget.isThai ? 'ฟังเสียง' : 'Listen'),
+                                  style: GoogleFonts.sarabun(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: isThisPlaying
+                                        ? Colors.white
+                                        : palette.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
-                ..._buildBlockWidgets(passage, palette, thaiProtection),
+                ..._buildBlockWidgets(
+                  passage,
+                  palette,
+                  thaiProtection,
+                  activeAudioBlockId: activeAudioBlockId,
+                ),
                 _buildPassageNavigator(palette),
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -1641,40 +2106,135 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
   Widget build(BuildContext context) {
     final platformBrightness = Theme.of(context).brightness;
     final palette = _ReaderPalette.resolve(_paperTone, platformBrightness);
+    final audio = context.watch<IbnKathirAudioController>();
+    final sync = context.watch<TafsirBookSyncService>();
+    final dockVisible = kEnableIbnKathirBookAudio &&
+        audio.track != null &&
+        audio.phase != TafsirAudioPhase.idle;
+    final showFollowPill = dockVisible &&
+        audio.activeBlockId != null &&
+        !audio.followEnabled;
+    final audioPalette = IbnKathirAudioPalette(
+      background: palette.background,
+      surface: palette.surface,
+      border: palette.border,
+      ink: palette.ink,
+      inkStrong: palette.inkStrong,
+      muted: palette.muted,
+      primary: palette.primary,
+      primarySoft: palette.primarySoft,
+      gold: palette.gold,
+      goldSoft: palette.goldSoft,
+      goldBorder: palette.goldBorder,
+    );
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness:
-            palette.isDark ? Brightness.light : Brightness.dark,
-        statusBarBrightness:
-            palette.isDark ? Brightness.dark : Brightness.light,
-      ),
-      child: Scaffold(
-        backgroundColor: palette.background,
-        body: SafeArea(
-          child: Stack(
-            children: [
-              Positioned.fill(child: _buildBodyState(palette)),
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: AnimatedSlide(
-                  offset: _barsVisible ? Offset.zero : const Offset(0, -1),
-                  duration: const Duration(milliseconds: 220),
-                  curve: Curves.easeOutCubic,
-                  child: AnimatedOpacity(
-                    opacity: _barsVisible ? 1.0 : 0.0,
-                    duration: const Duration(milliseconds: 180),
-                    child: IgnorePointer(
-                      ignoring: !_barsVisible,
-                      child: _buildTopChrome(palette),
+    return PopScope(
+      canPop: !audio.isPlaying,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          unawaited(_confirmAndClose(palette));
+        }
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness:
+              palette.isDark ? Brightness.light : Brightness.dark,
+          statusBarBrightness:
+              palette.isDark ? Brightness.dark : Brightness.light,
+        ),
+        child: Scaffold(
+          backgroundColor: palette.background,
+          body: SafeArea(
+            bottom: !dockVisible,
+            child: Stack(
+              children: [
+                Positioned.fill(child: _buildBodyState(palette)),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: AnimatedSlide(
+                    offset: _barsVisible ? Offset.zero : const Offset(0, -1),
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    child: AnimatedOpacity(
+                      opacity: _barsVisible ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 180),
+                      child: IgnorePointer(
+                        ignoring: !_barsVisible,
+                        child: _buildTopChrome(palette),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+                if (showFollowPill)
+                  Positioned(
+                    bottom: 132,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: Material(
+                        color: palette.primary,
+                        borderRadius: BorderRadius.circular(999),
+                        elevation: 4,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: _handleLocateActiveAudio,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.volume_up_rounded,
+                                  size: 15,
+                                  color: Colors.white,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  widget.isThai
+                                      ? 'ไปจุดที่กำลังฟัง'
+                                      : 'Jump to playing text',
+                                  style: GoogleFonts.sarabun(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (dockVisible)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: IbnKathirAudioDock(
+                      audio: audio,
+                      sync: sync,
+                      palette: audioPalette,
+                      isThai: widget.isThai,
+                      onLocateActive: _handleLocateActiveAudio,
+                      onPrevPassage: _hasAdjacentAudioPassage(-1) ||
+                              (audio.phase == TafsirAudioPhase.tafsir &&
+                                  audio.currentTime > 5.0)
+                          ? () => _stepAudioPassage(-1)
+                          : null,
+                      onNextPassage: _hasAdjacentAudioPassage(1)
+                          ? () => _stepAudioPassage(1)
+                          : null,
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
