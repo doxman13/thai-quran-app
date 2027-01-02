@@ -944,6 +944,39 @@ class _TafsirViewerState extends State<TafsirViewer> {
                     ),
                   ),
                   const SizedBox(height: 8),
+                ] else if (audio != null && isContentThai) ...[
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: null,
+                      style: OutlinedButton.styleFrom(
+                        disabledForegroundColor: colors.textMuted,
+                        backgroundColor: colors.surface,
+                        side: BorderSide(color: colors.borderSoft),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 11,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: const Icon(
+                        Icons.volume_off_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        widget.isThai
+                            ? 'เสียงเร็วๆ นี้'
+                            : 'Audio coming soon',
+                        style: GoogleFonts.notoSansThai(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                 ],
                 SizedBox(
                   width: double.infinity,

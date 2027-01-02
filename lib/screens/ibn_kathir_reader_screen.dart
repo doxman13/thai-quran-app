@@ -2754,6 +2754,43 @@ class _IbnKathirReaderScreenState extends State<IbnKathirReaderScreen> {
                               ),
                             ),
                           ),
+                        )
+                      else if (kEnableIbnKathirBookAudio && _isContentThai)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: SizedBox(
+                            height: 40,
+                            child: OutlinedButton.icon(
+                              onPressed: null,
+                              style: OutlinedButton.styleFrom(
+                                disabledForegroundColor: palette.muted,
+                                side: BorderSide(
+                                  color: palette.border.withValues(alpha: 0.9),
+                                ),
+                                backgroundColor:
+                                    palette.surface.withValues(alpha: 0.6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 18,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.volume_off_rounded,
+                                size: 17,
+                              ),
+                              label: Text(
+                                widget.isThai
+                                    ? 'เสียงเร็วๆ นี้'
+                                    : 'Audio coming soon',
+                                style: GoogleFonts.sarabun(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                     ],
                   ),
