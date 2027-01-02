@@ -47,6 +47,7 @@ class _TadabburCommunityScreenState extends State<TadabburCommunityScreen> {
   List<TadabburNote> _feed = [];
   List<TadabburNote> _qrFeed = [];
   bool _loading = true;
+  bool _loadFailed = false;
   String _sourceFilter = 'th';
   bool _hasUserSelectedSource = false;
   int _qrPage = 1;
@@ -94,7 +95,10 @@ class _TadabburCommunityScreenState extends State<TadabburCommunityScreen> {
   }
 
   Future<void> _loadFeed() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _loadFailed = false;
+    });
     try {
       final results = await Future.wait([
         _repo.getBlockedUserIds(),
@@ -103,7 +107,7 @@ class _TadabburCommunityScreenState extends State<TadabburCommunityScreen> {
           page: 1,
           limit: 50,
         ),
-      ]);
+      ]).timeout(const Duration(seconds: 8));
       final blockedUsers = results[0] as Set<String>;
       final data = results[1] as List<TadabburNote>;
       final qrResult =
@@ -133,10 +137,16 @@ class _TadabburCommunityScreenState extends State<TadabburCommunityScreen> {
             _filterVerseId = null;
           }
           _loading = false;
+          _loadFailed = false;
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _loadFailed = true;
+        });
+      }
     }
   }
 
@@ -1529,6 +1539,71 @@ class _TadabburCommunityScreenState extends State<TadabburCommunityScreen> {
     AppThemeColors colors, {
     required bool isThai,
   }) {
+    if (_loadFailed) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: colors.mushafGoldSoft,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: colors.mushafGold.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Center(
+                  child: Icon(
+                    Icons.wifi_off_rounded,
+                    size: 26,
+                    color: colors.mushafGold,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                isThai
+                    ? 'ไม่มีการเชื่อมต่ออินเทอร์เน็ต'
+                    : 'No internet connection',
+                style: GoogleFonts.notoSansThai(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: colors.foreground,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                isThai
+                    ? 'กรุณาตรวจสอบสัญญาณอินเทอร์เน็ตแล้วลองใหม่อีกครั้ง'
+                    : 'Please check your connection and try again.',
+                style: GoogleFonts.notoSansThai(
+                  fontSize: 12.5,
+                  color: colors.textMuted,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: _loadFeed,
+                style: FilledButton.styleFrom(
+                  backgroundColor: colors.primary,
+                  foregroundColor: Colors.white,
+                ),
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: Text(
+                  isThai ? 'ลองใหม่' : 'Retry',
+                  style: GoogleFonts.notoSansThai(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),

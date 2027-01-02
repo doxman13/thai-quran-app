@@ -79,13 +79,17 @@ class IbnKathirAudioDock extends StatelessWidget {
       TafsirAudioPhase.ayahUmar => isThai
           ? 'คำแปลไทย (คุณอุมัร) · อายะฮฺ ${track.surahId}:$ayahNum'
           : 'Thai (Umar) · ${track.surahId}:$ayahNum',
-      _ => audio.isBuffering
-          ? (isThai ? 'กำลังโหลดเสียง...' : 'Buffering...')
-          : (audio.activeCaption.isNotEmpty
-              ? audio.activeCaption
-              : (isThai
-                  ? 'เสียงบรรยายตัฟซีร อิบนุ กะษีร'
-                  : 'Tafsir Ibn Kathir Audiobook')),
+      _ => audio.errorMessage != null
+          ? (isThai
+              ? 'ไม่มีการเชื่อมต่ออินเทอร์เน็ต — แตะเล่นเพื่อลองใหม่'
+              : 'No internet — tap play to retry')
+          : audio.isBuffering
+              ? (isThai ? 'กำลังโหลดเสียง...' : 'Buffering...')
+              : (audio.activeCaption.isNotEmpty
+                  ? audio.activeCaption
+                  : (isThai
+                      ? 'เสียงบรรยายตัฟซีร อิบนุ กะษีร'
+                      : 'Tafsir Ibn Kathir Audiobook')),
     };
   }
 

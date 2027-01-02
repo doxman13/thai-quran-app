@@ -514,6 +514,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<TadabburNote> _communityPool = [];
   int _communityIndex = 0;
   bool _loadingCommunity = true;
+  bool _communityLoadFailed = false;
 
   // Active Hifz midway session for Home resume banner
   ActiveSessionSnapshot? _activeHifzSession;
@@ -597,7 +598,7 @@ class _HomeScreenState extends State<HomeScreen> {
           '0',
           limit: 25,
         ),
-      ]);
+      ]).timeout(const Duration(seconds: 8));
       final blockedUsers = results[0] as Set<String>;
       final rawThaiNotes = results[1] as List<TadabburNote>;
       final thaiNotes = rawThaiNotes
@@ -610,9 +611,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
       List<TadabburNote> englishFallback = const [];
       if (thaiNotes.isEmpty) {
-        englishFallback = await _tadabburRepository.fetchQuranReflectNotes(
-          limit: 50,
-        );
+        englishFallback = await _tadabburRepository
+            .fetchQuranReflectNotes(limit: 50)
+            .timeout(const Duration(seconds: 8));
       }
 
       final selected = selectHomepageCommunityNotes(
@@ -632,11 +633,13 @@ class _HomeScreenState extends State<HomeScreen> {
         _communityPool = selected;
         _communityIndex = nextIndex;
         _loadingCommunity = false;
+        _communityLoadFailed = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _loadingCommunity = false;
+        _communityLoadFailed = _communityPool.isEmpty;
       });
     }
   }
@@ -3185,8 +3188,16 @@ class _HomeScreenState extends State<HomeScreen> {
       translationText: translationText,
       authorName: featuredNote?.authorNameFor(isThai: isThai) ?? '',
       loading: _loadingCommunity,
+      isOffline: _communityLoadFailed,
       isThai: isThai,
       appColors: appColors,
+      onRetry: () {
+        setState(() {
+          _loadingCommunity = true;
+          _communityLoadFailed = false;
+        });
+        unawaited(_loadCommunityPreview(randomize: true));
+      },
       onViewAll: () {
         Navigator.push(
           context,

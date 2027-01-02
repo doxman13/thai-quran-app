@@ -62,6 +62,7 @@ class IbnKathirAudioController extends ChangeNotifier {
   String? _activeBlockId;
   String? _activeAyahKey;
   String _activeCaption = '';
+  String? _errorMessage;
   bool _followEnabled = true;
   bool _includeUmarThai = true;
   int? _sleepMinutes; // null = off, -1 = end of passage, >0 = minutes
@@ -89,6 +90,7 @@ class IbnKathirAudioController extends ChangeNotifier {
   String? get activeBlockId => _activeBlockId;
   String? get activeAyahKey => _activeAyahKey;
   String get activeCaption => _activeCaption;
+  String? get errorMessage => _errorMessage;
   bool get followEnabled => _followEnabled;
   bool get includeUmarThai => _includeUmarThai;
   int? get sleepMinutes => _sleepMinutes;
@@ -236,6 +238,7 @@ class IbnKathirAudioController extends ChangeNotifier {
     _track = nextTrack;
     _activeCaption = '';
     _activeBlockId = null;
+    _errorMessage = null;
     _lastSavedSec = resumeSec;
     _autoCompletedKey = null;
     notifyListeners();
@@ -385,22 +388,28 @@ class IbnKathirAudioController extends ChangeNotifier {
     final url = _audioService.getTafsirAudioUrl(t.surahId, t.passageKey);
     _phase = TafsirAudioPhase.tafsir;
     _activeAyahKey = null;
+    _errorMessage = null;
     _currentTime = startSec;
     notifyListeners();
     try {
       await _player.setSpeed(speed);
-      await _player.setAudioSource(
-        AudioSource.uri(
-          Uri.parse(url),
-          tag: _mediaItemFor(t, 'ตัฟซีร อิบนุ กะษีร'),
-        ),
-        initialPosition:
-            startSec > 0 ? Duration(milliseconds: (startSec * 1000).round()) : null,
-      );
+      await _player
+          .setAudioSource(
+            AudioSource.uri(
+              Uri.parse(url),
+              tag: _mediaItemFor(t, 'ตัฟซีร อิบนุ กะษีร'),
+            ),
+            initialPosition: startSec > 0
+                ? Duration(milliseconds: (startSec * 1000).round())
+                : null,
+          )
+          .timeout(const Duration(seconds: 12));
       await _player.play();
     } catch (err) {
       debugPrint('IbnKathirAudioController._startTafsirForTrack failed: $err');
+      _isBuffering = false;
       _isPlaying = false;
+      _errorMessage = 'offline';
       notifyListeners();
     }
   }
@@ -410,6 +419,8 @@ class IbnKathirAudioController extends ChangeNotifier {
     if (t == null) return;
     if (_isPlaying) {
       await pause();
+    } else if (_errorMessage != null) {
+      await _startTafsirForTrack(t, _currentTime);
     } else if (_phase == TafsirAudioPhase.idle) {
       await playTrack(t);
     } else {
@@ -450,6 +461,7 @@ class IbnKathirAudioController extends ChangeNotifier {
     _activeBlockId = null;
     _activeAyahKey = null;
     _activeCaption = '';
+    _errorMessage = null;
     notifyListeners();
   }
 

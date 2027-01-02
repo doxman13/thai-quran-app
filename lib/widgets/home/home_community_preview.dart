@@ -14,10 +14,12 @@ class HomeCommunityPreview extends StatelessWidget {
   final String translationText;
   final String authorName;
   final bool loading;
+  final bool isOffline;
   final bool isThai;
   final AppThemeColors appColors;
   final VoidCallback onViewAll;
   final VoidCallback? onOpenEmpty;
+  final VoidCallback? onRetry;
   final VoidCallback? onRandomTap;
   final ValueChanged<TadabburNote>? onOpenNote;
   final ValueChanged<TadabburNote>? onShareNote;
@@ -29,10 +31,12 @@ class HomeCommunityPreview extends StatelessWidget {
     required this.translationText,
     required this.authorName,
     required this.loading,
+    this.isOffline = false,
     required this.isThai,
     required this.appColors,
     required this.onViewAll,
     this.onOpenEmpty,
+    this.onRetry,
     this.onRandomTap,
     this.onOpenNote,
     this.onShareNote,
@@ -137,6 +141,79 @@ class HomeCommunityPreview extends StatelessWidget {
                   color: appColors.primary,
                 ),
               ),
+            ),
+          )
+        else if (featuredNote == null && isOffline)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: appColors.surface,
+              borderRadius: BorderRadius.circular(AppTheme.radius),
+              border: Border.all(color: appColors.borderSoft),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: appColors.mushafGoldSoft,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.wifi_off_rounded,
+                    size: 19,
+                    color: appColors.mushafGold,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isThai
+                            ? 'ไม่มีการเชื่อมต่ออินเทอร์เน็ต'
+                            : 'No internet connection',
+                        style: GoogleFonts.notoSansThai(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: appColors.textStrong,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        isThai
+                            ? 'เชื่อมต่อเพื่อโหลดข้อคิดตะดับบุรจากชุมชน'
+                            : 'Reconnect to load community reflections',
+                        style: GoogleFonts.notoSansThai(
+                          fontSize: 12,
+                          color: appColors.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (onRetry != null)
+                  TextButton(
+                    onPressed: onRetry,
+                    style: TextButton.styleFrom(
+                      foregroundColor: appColors.primary,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      minimumSize: const Size(0, 34),
+                    ),
+                    child: Text(
+                      isThai ? 'ลองใหม่' : 'Retry',
+                      style: GoogleFonts.notoSansThai(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           )
         else if (featuredNote == null)
